@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -42,6 +43,22 @@ async def _pg_adapter() -> AsyncIterator[Adapter]:
     store = PgStore(dsn)
     try:
         yield Adapter("pg", store, dim)
+    finally:
+        await store.close()
+
+
+@asynccontextmanager
+async def exact_scan(adapter: Adapter) -> AsyncIterator[Store]:
+    """The adapter's store, or on Postgres a second store on the same
+    database whose sessions never plan an index scan: for a case whose
+    answer holds only for an exact scan, which the planner may or may not
+    pick for a handful of rows."""
+    if adapter.kind != "pg":
+        yield adapter.store
+        return
+    store = PgStore(Settings().database_url + "?enable_indexscan=off")
+    try:
+        yield store
     finally:
         await store.close()
 
