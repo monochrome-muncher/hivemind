@@ -298,6 +298,58 @@ def test_launcher_runs_hermes_when_no_live_gateway_is_up(tmp_path: Path, case: s
     assert "ENABLED=false" in _launch(tmp_path, env, "hermes")
 
 
+def _opencode_service(state_dir: Path, pid: int) -> None:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "service.json").write_text(
+        json.dumps({"id": "svc", "pid": pid, "url": "http://127.0.0.1:1", "password": "pw_secret"})
+    )
+
+
+def test_launcher_refuses_opencode_while_a_service_is_running(tmp_path: Path) -> None:
+    env = _fake_harness(tmp_path, "opencode")
+    _opencode_service(tmp_path / ".local" / "state" / "opencode", os.getpid())
+    out = _run_launcher(tmp_path, env, "opencode", "run", "hi")
+    assert out.returncode == 1
+    assert out.stdout == ""
+    assert f"an OpenCode background service is running (pid {os.getpid()})" in out.stderr
+    assert "opencode service stop" in out.stderr
+    assert "pw_secret" not in out.stderr
+
+
+def test_launcher_runs_opencode_standalone_while_a_service_is_running(tmp_path: Path) -> None:
+    env = _fake_harness(tmp_path, "opencode")
+    _opencode_service(tmp_path / ".local" / "state" / "opencode", os.getpid())
+    assert "INCOGNITO=1" in _launch(tmp_path, env, "opencode", "run", "--standalone", "hi")
+
+
+def test_launcher_refuses_opencode_for_a_service_under_xdg_state_home(tmp_path: Path) -> None:
+    env = _fake_harness(tmp_path, "opencode")
+    env["XDG_STATE_HOME"] = str(tmp_path / "state")
+    _opencode_service(tmp_path / "state" / "opencode", os.getpid())
+    assert _run_launcher(tmp_path, env, "opencode").returncode == 1
+
+
+def test_launcher_ignores_the_home_service_record_when_xdg_state_home_is_set(
+    tmp_path: Path,
+) -> None:
+    env = _fake_harness(tmp_path, "opencode")
+    env["XDG_STATE_HOME"] = str(tmp_path / "state")
+    _opencode_service(tmp_path / ".local" / "state" / "opencode", os.getpid())
+    assert "INCOGNITO=1" in _launch(tmp_path, env, "opencode")
+
+
+@pytest.mark.parametrize("case", ["no file", "dead pid", "bad file"])
+def test_launcher_runs_opencode_when_no_live_service_is_up(tmp_path: Path, case: str) -> None:
+    env = _fake_harness(tmp_path, "opencode")
+    state_dir = tmp_path / ".local" / "state" / "opencode"
+    if case == "dead pid":
+        _opencode_service(state_dir, _dead_pid())
+    elif case == "bad file":
+        state_dir.mkdir(parents=True)
+        (state_dir / "service.json").write_text("not json")
+    assert "INCOGNITO=1" in _launch(tmp_path, env, "opencode")
+
+
 def test_launcher_warns_when_the_hermes_env_file_would_override_it(tmp_path: Path) -> None:
     """Hermes loads ~/.hermes/.env over the environment, so a
     HIVEMIND_ENABLED there beats the launcher's false; the docs must not

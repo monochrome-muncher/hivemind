@@ -754,6 +754,12 @@ How well it works depends on the agent:
   `hermes gateway stop` first. The gateway an incognito launch starts is
   reused by later normal sessions until it exits when idle; run
   `hermes gateway stop` afterwards to get Hivemind back at once.
+- **OpenCode v2**: OpenCode can run a background service (`opencode
+  service start`) that sessions attach to with the environment it started
+  with, so the launcher refuses while one is alive: run
+  `opencode service stop`, or add `--standalone` for a private server. A
+  service started by an incognito session is reused by later normal
+  sessions; run `opencode service stop` afterwards to get Hivemind back.
 - **Antigravity** (`agy`): the tools stay listed, but every call to them
   is refused for that session. The server still sees a connection at
   startup, with your key, because Antigravity can't switch one plugin off
