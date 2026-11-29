@@ -17,7 +17,7 @@ import secrets
 
 import asyncpg
 import pytest
-from tests.pg import ensure_migrated, reset_tables
+from tests.pg import ensure_migrated, exec_sql, reset_tables
 from tests.unit.test_key_format import KEY_FORMAT
 
 from hivemind.config import Settings
@@ -28,6 +28,7 @@ from hivemind.store.keys import (
     _issue_admin,
     _issue_agent,
     _revoke_admin,
+    _rotate_agent,
     _rotate_org,
 )
 
@@ -65,6 +66,11 @@ async def test_cli_keys_have_the_servers_format(pg) -> None:
     dsn = _dsn()
     assert KEY_FORMAT.fullmatch(await _issue_admin(dsn))
     assert KEY_FORMAT.fullmatch(await _rotate_org(dsn))
+    await exec_sql(
+        dsn, "INSERT INTO agents (name, status, trust_level) VALUES ('alice', 'active', 2)"
+    )
+    assert KEY_FORMAT.fullmatch(await _issue_agent(dsn, "alice", actor="test"))
+    assert KEY_FORMAT.fullmatch(await _rotate_agent(dsn, "alice", actor="test"))
 
 
 async def test_a_key_in_the_cli_s_earlier_hex_format_keeps_working(pg) -> None:
