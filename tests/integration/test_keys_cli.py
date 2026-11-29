@@ -19,7 +19,7 @@ from tests.pg import ensure_migrated, reset_tables
 
 from hivemind.config import Settings
 from hivemind.store import PgAuthenticator
-from hivemind.store.auth import key_hash
+from hivemind.store.credential_sql import key_hash
 from hivemind.store.keys import (
     AgentNotRegistered,
     _issue_admin,

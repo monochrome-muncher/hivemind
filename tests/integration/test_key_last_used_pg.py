@@ -21,7 +21,7 @@ from hivemind.domain.access import TrustLevel
 from hivemind.ports import Credential
 from hivemind.services.access import AccessService
 from hivemind.store import PgAuthenticator, PgStore
-from hivemind.store.auth import key_hash
+from hivemind.store.credential_sql import key_hash
 
 ADMIN = Credential(user_id="admin", is_admin=True)
 

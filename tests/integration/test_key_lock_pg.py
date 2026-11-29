@@ -24,7 +24,7 @@ from hivemind.domain.audit import ActorKind, AuditAction, AuditFilters
 from hivemind.ports import Credential
 from hivemind.services.access import AccessService
 from hivemind.store import PgAuthenticator, PgStore
-from hivemind.store.auth import key_hash
+from hivemind.store.credential_sql import key_hash
 from hivemind.store.keys import _rotate_agent
 
 ADMIN = Credential(user_id="admin", is_admin=True, key_id="adminfinger1")

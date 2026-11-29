@@ -3,7 +3,6 @@ hashes (SPEC §8.1); the pool opens lazily, like ``PgStore``'s."""
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import secrets
 import time
@@ -22,14 +21,13 @@ from hivemind.domain.audit import ActorKind, AuditAction, key_fingerprint
 from hivemind.ports import Credential, KeyReplacement
 from hivemind.store.credential_sql import (
     DELETE_AGENT_KEYS,
-    DELETE_AGENT_KEYS_RETURNING,
-    DELETE_ORG_KEYS,
-    ISSUE_ADMIN_KEY,
     ISSUE_AGENT_KEY,
-    ISSUE_ORG_KEY,
     LOCK_AGENT_STATUS,
-    ORG_KEY_LOCK,
+    insert_admin_key,
     insert_audit,
+    key_hash,
+    replace_org_key,
+    swap_agent_key,
 )
 from hivemind.store.inheritance import INHERITED_FROM_AGENT_ROW
 from hivemind.store.pool import LazyPool, PoolTimeouts
@@ -77,11 +75,6 @@ _LOCK_AGENT_KEY = (
 def _generate_key() -> str:
     """A fresh API key, returned to the caller once; only its hash is persisted."""
     return "hm_" + secrets.token_urlsafe(32)
-
-
-def key_hash(key: str) -> str:
-    """The SHA-256 hex digest of a raw API key: the stored identifier."""
-    return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
 async def _record_use(conn: asyncpg.Connection, stored_hash: str, key_id: str) -> None:
@@ -216,20 +209,14 @@ class PgAuthenticator:
         under the agent row's lock: never zero or two keys, and a racing revoke leaves none (ADR
         0039)."""
         raw_key = _generate_key()
-        new_hash = key_hash(raw_key)
         async with self._pool.transaction() as conn:
             status = await conn.fetchval(LOCK_AGENT_STATUS, agent_name)
             if status is None:
                 raise UnknownAgent(f"unknown agent: {agent_name}")
             if status != AgentStatus.ACTIVE:
                 raise InvalidAgentStatus(agent_name, AgentStatus(status), "replace the key of")
-            old = await conn.fetch(DELETE_AGENT_KEYS_RETURNING, agent_name)
-            await conn.execute(ISSUE_AGENT_KEY, new_hash, agent_name)
-            replacement = KeyReplacement(
-                raw_key,
-                key_fingerprint(new_hash),
-                key_fingerprint(old[0]["key_hash"]) if old else None,
-            )
+            new_key_id, old_key_id = await swap_agent_key(conn, agent_name, raw_key)
+            replacement = KeyReplacement(raw_key, new_key_id, old_key_id)
             await insert_audit(
                 conn,
                 audit_actor_kind,
@@ -269,14 +256,12 @@ class PgAuthenticator:
         working."""
         raw_key = _generate_key()
         async with self._pool.transaction() as conn:
-            await conn.execute(ORG_KEY_LOCK)
-            await conn.execute(DELETE_ORG_KEYS)
-            await conn.execute(ISSUE_ORG_KEY, key_hash(raw_key), "org")
+            await replace_org_key(conn, raw_key)
         return raw_key
 
     async def issue_admin_key(self) -> str:
         """Issue an admin key; return the raw secret once."""
         raw_key = _generate_key()
         async with self._pool.acquire() as conn:
-            await conn.execute(ISSUE_ADMIN_KEY, key_hash(raw_key), "admin")
+            await insert_admin_key(conn, raw_key)
         return raw_key

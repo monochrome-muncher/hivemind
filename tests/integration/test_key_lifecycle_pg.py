@@ -28,11 +28,11 @@ from hivemind.domain.audit import ActorKind
 from hivemind.services.access import AccessService
 from hivemind.services.fleet_merge import FleetMergeService
 from hivemind.store import PgAuthenticator
-from hivemind.store.auth import key_hash
+from hivemind.store.credential_sql import key_hash
 from hivemind.store.keys import (
     AgentKeyExists,
     AgentNeedsActivation,
-    AgentNotActive,
+    AgentNotActiveForRotation,
     FleetMergedError,
     _issue_admin,
     _issue_agent,
@@ -561,7 +561,7 @@ async def test_cli_rotate_agent_replaces_the_key_and_audits_as_cli(
 async def test_cli_rotate_agent_refuses_non_active_and_unknown(pool, monkeypatch, capsys) -> None:
     dsn, store, _ = pool
     await store.register_agent("bob")
-    with pytest.raises(AgentNotActive):
+    with pytest.raises(AgentNotActiveForRotation):
         await _rotate_agent(dsn, "bob", actor="t")
     with pytest.raises(SystemExit) as exc:
         await _cli(monkeypatch, "rotate-agent", "--name", "bob")

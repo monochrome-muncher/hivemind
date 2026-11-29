@@ -1,15 +1,17 @@
 """The credential and audit-insert SQL shared by the authenticator (``auth.py``), the
-``hivemind-keys`` CLI (``keys.py``) and the migration runner. A module of its own, importing nothing
-heavy, so ``migrate.py`` stays importable at container start."""
+``hivemind-keys`` CLI (``keys.py``) and the migration runner, with ``key_hash`` and the key steps the
+authenticator and the CLI both run. A module of its own, importing nothing heavy, so ``migrate.py``
+stays importable at container start."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping
 
 import asyncpg
 
-from hivemind.domain.audit import ActorKind, AuditAction
+from hivemind.domain.audit import ActorKind, AuditAction, key_fingerprint
 
 # Rows ``verify`` can never resolve (ADR 0039): inert, but live again on a rollback to a release
 # that does not join ``agents``.
@@ -52,3 +54,34 @@ async def insert_audit(
     await conn.execute(
         INSERT_AUDIT, actor_kind.value, actor, action.value, target, json.dumps(detail or {})
     )
+
+
+def key_hash(key: str) -> str:
+    """The SHA-256 hex digest of a raw API key: the stored identifier."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+async def swap_agent_key(
+    conn: asyncpg.Connection, agent_name: str, raw_key: str
+) -> tuple[str, str | None]:
+    """Replace the agent's key with ``raw_key`` on ``conn``'s open transaction, after the caller
+    locked the agent row and checked it is active. Returns the new and the old key's fingerprint
+    (``None`` if it had none), for the caller's audit row."""
+    new_hash = key_hash(raw_key)
+    old = await conn.fetch(DELETE_AGENT_KEYS_RETURNING, agent_name)
+    await conn.execute(ISSUE_AGENT_KEY, new_hash, agent_name)
+    return key_fingerprint(new_hash), key_fingerprint(old[0]["key_hash"]) if old else None
+
+
+async def replace_org_key(conn: asyncpg.Connection, raw_key: str) -> None:
+    """Make ``raw_key`` the only org key, on ``conn``'s open transaction."""
+    await conn.execute(ORG_KEY_LOCK)
+    await conn.execute(DELETE_ORG_KEYS)
+    await conn.execute(ISSUE_ORG_KEY, key_hash(raw_key), "org")
+
+
+async def insert_admin_key(conn: asyncpg.Connection, raw_key: str) -> str:
+    """Store ``raw_key`` as an admin key; returns its fingerprint, for the caller's audit row."""
+    stored_hash = key_hash(raw_key)
+    await conn.execute(ISSUE_ADMIN_KEY, stored_hash, "admin")
+    return key_fingerprint(stored_hash)

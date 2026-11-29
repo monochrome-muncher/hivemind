@@ -14,7 +14,8 @@ from hivemind.domain import (
     key_fingerprint,
 )
 from hivemind.ports import Credential
-from hivemind.store.auth import PgAuthenticator, key_hash
+from hivemind.store.auth import PgAuthenticator
+from hivemind.store.credential_sql import key_hash
 
 # -- Credential.key_id (ADR 0027) ---------------------------------------------
 
