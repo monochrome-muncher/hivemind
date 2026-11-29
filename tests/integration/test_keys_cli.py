@@ -13,13 +13,16 @@ between tests.
 
 from __future__ import annotations
 
+import secrets
+
 import asyncpg
 import pytest
 from tests.pg import ensure_migrated, reset_tables
+from tests.unit.test_key_format import KEY_FORMAT
 
 from hivemind.config import Settings
 from hivemind.store import PgAuthenticator
-from hivemind.store.credential_sql import key_hash
+from hivemind.store.credential_sql import insert_admin_key, key_hash
 from hivemind.store.keys import (
     AgentNotRegistered,
     _issue_admin,
@@ -56,6 +59,28 @@ async def test_issued_admin_key_verifies(pg) -> None:
     credential = await pg.verify(raw_key)
     assert credential is not None
     assert credential.is_admin is True
+
+
+async def test_cli_keys_have_the_servers_format(pg) -> None:
+    dsn = _dsn()
+    assert KEY_FORMAT.fullmatch(await _issue_admin(dsn))
+    assert KEY_FORMAT.fullmatch(await _rotate_org(dsn))
+
+
+async def test_a_key_in_the_cli_s_earlier_hex_format_keeps_working(pg) -> None:
+    """Up to 2.34.1 the CLI issued ``hm_`` + 64 hex characters. Only the hash is stored and
+    nothing parses a key's shape, so such keys verify and revoke as before."""
+    dsn = _dsn()
+    hex_key = "hm_" + secrets.token_hex(32)
+    conn = await asyncpg.connect(dsn)
+    try:
+        await insert_admin_key(conn, hex_key)
+    finally:
+        await conn.close()
+    credential = await pg.verify(hex_key)
+    assert credential is not None and credential.is_admin is True
+    assert await _revoke_admin(dsn, raw_key=hex_key) is True
+    assert await pg.verify(hex_key) is None
 
 
 async def test_rotate_org_replaces_the_shared_key(pg) -> None:

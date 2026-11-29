@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import secrets
 from collections.abc import Mapping
 
 import asyncpg
@@ -54,6 +55,12 @@ async def insert_audit(
     await conn.execute(
         INSERT_AUDIT, actor_kind.value, actor, action.value, target, json.dumps(detail or {})
     )
+
+
+def new_raw_key() -> str:
+    """A fresh API key of every kind, from the API and the CLI alike: ``hm_`` and 32 random bytes,
+    URL-safe base64. Returned to the caller once; only its hash is persisted."""
+    return "hm_" + secrets.token_urlsafe(32)
 
 
 def key_hash(key: str) -> str:
