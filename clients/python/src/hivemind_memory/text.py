@@ -1,4 +1,5 @@
-"""The texts shipped with the package: the Hivemind skill and the end-of-task reminder."""
+"""The texts shipped with the package: the agent instructions, the end-of-task reminder and the
+line for after a compaction."""
 
 from __future__ import annotations
 
@@ -15,9 +16,13 @@ def skill_body() -> str:
     """The skill without its YAML front matter."""
     skill = _read("skill.md")
     if not skill.startswith("---\n"):
-        return skill
+        return skill.strip()
     _, _, body = skill.partition(_FRONT_MATTER_END)
-    return body.lstrip("\n")
+    return body.strip()
 
 
 REMINDER = _read("reminder.txt")
+COMPACTED = _read("compacted.txt")
+
+
+INSTRUCTIONS = f"{_read('instructions.txt').strip()}\n\n{skill_body()}"

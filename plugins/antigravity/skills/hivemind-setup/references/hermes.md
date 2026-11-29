@@ -55,8 +55,9 @@ in the hivemind-setup skill.
   key, restart Hermes.
 - Hermes needs its `mcp` Python package for any MCP server. If
   `hermes mcp test hivemind` says the `mcp` Python SDK is not installed,
-  the user runs `hermes setup` to add MCP support (checked with v0.23.3,
-  whose plugin install creates a fresh environment without it).
+  the user runs `hermes setup` to add MCP support (checked with v0.23.3
+  and v0.23.4, whose plugin install creates a fresh environment without
+  it).
 
 **Identity:** name this agent `<user>-hermes`, distinct from the agents of
 other harnesses.
@@ -91,3 +92,15 @@ server stays on in incognito sessions. For normal sessions leave it unset
 profile to silence it. The launcher leaves `HIVEMIND_API_KEY` in place
 (Hermes may still resolve it), so this session is incognito by the server
 being disabled, and the key is still in the environment.
+
+Hermes runs chat sessions inside a gateway daemon, one per Hermes home
+(per profile), and one host-wide gateway per OS user that serves every
+profile. The first session starts it, later sessions reuse it, and
+it keeps the environment of the launch that started it until it exits
+after being idle (10 minutes by default). So the launcher refuses to start
+while a gateway is running for the profile or for the host, because that session would not
+be incognito: run `hermes gateway stop` (or wait for the gateway to exit)
+and start it again. The reverse holds too: the gateway an incognito launch
+starts is reused by later normal sessions, which then stay incognito. Run
+`hermes gateway stop` after an incognito session to get Hivemind back at
+once.

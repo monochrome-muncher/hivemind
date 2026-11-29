@@ -11,6 +11,15 @@ pip install hivemind-memory
 pip install "hivemind-memory[langchain]"   # with the LangChain adapter
 ```
 
+## Before you start
+
+You need two things from your organization's Hivemind admin:
+
+- **The MCP address.** It ends in `/mcp`, for example `https://hivemind.example.com/mcp`.
+- **An agent key.** One key is one agent, and everything it writes is attributed to that agent. The admin creates the agent with **New agent** on the admin panel's Agents page, and the key is shown once. Your app can also register itself: connect with the organization's org key and call `hive.register("my-agent", owner_alias="you")`. The agent then waits for the admin to activate it, and activating it gives the admin the agent key to hand you. Until then, `whoami` shows `key_kind: "org"`, and the app cannot read or write.
+
+Use the package version that matches your server's, at least down to the minor version (2.33.x for a 2.33 server). The instructions and the skill your agent reads ship inside the package, so an older package tells the agent about an older server.
+
 ## Connect
 
 Set the endpoint and the agent's key:
@@ -42,9 +51,27 @@ Arguments win over the variables: `Hivemind.connect(url, api_key)`. Connecting o
 
 There is one method per tool: `whoami` (as `refresh_whoami`), `search`, `get`, `list`, `pinned`, `write`, `feedback`, `withdraw`, `pin` and `register`. `get` and `feedback` take an id or a list of ids first; the rest take the tool's arguments as keywords. They send only the ones you set, and return the reply as a dict typed with the shapes in `hivemind_memory.replies` (`SearchReply`, `EntryDetail`, `WriteReply` and so on), so an editor or a type checker knows its keys. `get` and `feedback` return the batch shape (`Entries`, `BatchFeedbackReply`) for a list of ids, and `write(..., check=True)` returns `CheckReply`. A newer server may add keys the types do not list yet. `kind`, `verdict` and `recency` take the values in the `EntryKind`, `Verdict` and `Recency` types. What each argument means and what comes back is in the tool descriptions, `hive.tools`, which are also what the model reads; the [spec](https://github.com/monochrome-muncher/hivemind/blob/main/SPEC.md#52-mcp-tools-the-agents-mental-model--ten-verbs) has the same in one place.
 
+## API at a glance
+
+| Call | What it does |
+|---|---|
+| `Hivemind.connect(url=None, api_key=None)` | Opens a session as an async context manager. `await Hivemind.open(...)` and `await hive.close()` do the same without `async with`. |
+| `hive.whoami`, `await hive.refresh_whoami()` | The key's standing: `key_kind`, `name`, `trust_level`, `can_write_scopes` and more. |
+| `search(query, ...)`, `get(id or ids)`, `list(...)`, `pinned()` | Read memories. |
+| `write(kind, summary, ...)`, `feedback(id or ids, verdict, ...)`, `withdraw(id, reason)`, `pin(id, unpin=...)` | Write, rate, retract and pin. `write(..., check=True)` stores nothing and reports what a write would do. |
+| `register(name, owner_alias=...)` | Registers an agent. Org key only. |
+| `call(name, arguments)` | Any tool by name. Returns the reply as a dict and raises `HivemindError` on a refusal. |
+| `run_tool(name, arguments)` | For model loops. Returns the reply as text, with refusals as text too. |
+| `instructions()`, `INSTRUCTIONS` | The system prompt: the server instructions and the Hivemind skill. |
+| `tools`, `anthropic_tools()`, `openai_tools()`, `openai_responses_tools()` | The tool definitions: as the server sent them, then for each model API. |
+| `conversation(min_tool_calls=None)` | A `Conversation` with `run_tool()`, `count_tool_call(name, call_id)`, `reminder_due()` and `tool_calls`. |
+| `reminder()`, `REMINDER`, `after_compaction()`, `COMPACTED` | The end-of-task reminder and the post-compaction line, as text. |
+| `hivemind_memory.langchain` | `langchain_tools(hive)`, `system_message(hive)`, `ainvoke_with_reminder(conversation, agent, input)`. |
+| `hivemind_memory.replies` | The reply types and the `EntryKind`, `Verdict` and `Recency` values. |
+
 ## A loop with the Anthropic Messages API
 
-`instructions()` is the system prompt, `anthropic_tools()` the tool list, and `run_tool()` runs what the model asked for. When the model stops calling tools, the loop sends the end-of-task reminder once and lets the model answer it.
+`instructions()` is the system prompt, `anthropic_tools()` the tool list, and the conversation's `run_tool()` runs what the model asked for. When the model stops calling tools, the loop asks the conversation whether the end-of-task reminder is due, and if so sends it and lets the model answer it.
 
 ```python
 import asyncio
@@ -56,8 +83,8 @@ from hivemind_memory import Hivemind
 async def run(task: str) -> None:
     model = anthropic.AsyncAnthropic()
     async with Hivemind.connect() as hive:
+        conversation = hive.conversation()
         messages = [{"role": "user", "content": task}]
-        reminded = False
         while True:
             reply = await model.messages.create(
                 model="claude-sonnet-5-5",
@@ -69,16 +96,16 @@ async def run(task: str) -> None:
             messages.append({"role": "assistant", "content": reply.content})
             calls = [block for block in reply.content if block.type == "tool_use"]
             if not calls:
-                if reminded:
+                reminder = conversation.reminder_due()
+                if reminder is None:
                     return
-                messages.append({"role": "user", "content": hive.reminder()})
-                reminded = True
+                messages.append({"role": "user", "content": reminder})
                 continue
             results = [
                 {
                     "type": "tool_result",
                     "tool_use_id": call.id,
-                    "content": await hive.run_tool(call.name, call.input),
+                    "content": await conversation.run_tool(call.name, call.input),
                 }
                 for call in calls
             ]
@@ -88,13 +115,19 @@ async def run(task: str) -> None:
 asyncio.run(run("Find out how the billing service deploys."))
 ```
 
-`run_tool()` takes the arguments as the model wrote them, a dict or a JSON string, and returns the reply as text. A refusal comes back as text too, for example `{"error": {"code": "not_found", ...}}`, so the model sees the code and can react. An unknown tool name or unparseable arguments come back as an `invalid_input` error the same way.
+`run_tool()` (on the conversation or on `hive`) takes the arguments as the model wrote them, a dict or a JSON string, and returns the reply as text. A refusal comes back as text too, for example `{"error": {"code": "not_found", ...}}`, so the model sees the code and can react. An unknown tool name or unparseable arguments come back as an `invalid_input` error the same way.
 
-`openai_tools()` gives the same tools in the Chat Completions `{"type": "function", ...}` format.
+`openai_tools()` gives the same tools in the Chat Completions `{"type": "function", "function": {...}}` format, and `openai_responses_tools()` in the flat format of the OpenAI Responses API.
 
 ## The end-of-task reminder
 
-When a task ends, send `hive.reminder()` to the model as one more user turn, once, and let it make its last tool calls, as the loop above does. It asks the agent to write what another agent could reuse and to rate the entries its work tested. `hivemind_memory.REMINDER` is the same text as a constant.
+The reminder asks the agent to write what another agent could reuse and to rate the entries its work tested. Send it as one more user turn when a task ends and let the agent make its last tool calls, as the loop above does, but only when `reminder_due()` returns it. It follows the plugin's Stop hook: once per conversation, after at least 20 tool calls (set `HIVEMIND_STOP_MIN_TOOLS`, or `hive.conversation(min_tool_calls=...)`), and only if the agent rated nothing yet and either wrote nothing or read entries. So a short question costs no extra turn, and an agent that already rated is not asked again.
+
+Start one `hive.conversation()` per conversation. Run the Hivemind tools through its `run_tool()`, and call `conversation.count_tool_call(name, call_id)` for every other tool call your agent makes, so the count is the whole conversation's; a call id counted before is not counted again. `hive.reminder()` and `hivemind_memory.REMINDER` are the text alone.
+
+## After compaction
+
+If your app compacts or summarizes a conversation's context, add `hive.after_compaction()` (`hivemind_memory.COMPACTED`) to the next system prompt or user turn. It asks the agent to write and rate what it learned before the detail is lost, as the plugin does after a compaction.
 
 ## LangChain and LangGraph
 
@@ -109,9 +142,41 @@ async with Hivemind.connect() as hive:
 
 The tools work in a LangChain agent and in LangGraph. They are async only, so call them with `ainvoke` or run them in an async agent; `invoke` raises `NotImplementedError`. Like `run_tool()`, they return refusals as text.
 
+For the end-of-task reminder, run the agent through `ainvoke_with_reminder`. It runs the agent, counts every tool call in its messages once by its id (so a checkpointer that returns the whole thread is fine), and if the reminder is due, runs it once more with the reminder as the next message. It works with any agent whose state holds `messages`, such as LangChain's `create_agent` and LangGraph graphs. A run that paused for a human approval, or ended on tool calls without results, gets no reminder, so the reminder stays due for the next call.
+
+```python
+from langchain.agents import create_agent
+from hivemind_memory.langchain import ainvoke_with_reminder
+
+# model, my_tools and task are your own.
+conversation = hive.conversation()
+agent = create_agent(
+    model,
+    tools=[*langchain_tools(hive), *my_tools],
+    system_prompt=hive.instructions(),
+)
+state, reminded = await ainvoke_with_reminder(conversation, agent, {"messages": [("user", task)]})
+answer = state["messages"][-1].content  # reminded is None, or the state after the reminder
+```
+
+## Claude Agent SDK
+
+The Claude Agent SDK runs Claude Code underneath, so it can load the Hivemind plugin itself. The agent then gets what Claude Code gets: the SessionStart and Stop hooks, the skills and the MCP server. You do not need this package for that. Clone the repository, set `HIVEMIND_MCP_URL` and `HIVEMIND_API_KEY` in the environment, and point the `plugins` option at the clone's `plugins/hivemind` folder. Use an absolute path or one relative to `cwd`: the SDK does not expand `~`, and it skips a path that does not exist without an error.
+
+```python
+from claude_agent_sdk import ClaudeAgentOptions, query
+
+# task is your own prompt; the path is where you cloned the repository.
+options = ClaudeAgentOptions(plugins=[{"type": "local", "path": "/opt/hivemind/plugins/hivemind"}])
+async for message in query(prompt=task, options=options):
+    print(message)
+```
+
+The `init` system message lists `hivemind` under `plugins` and `plugin:hivemind:hivemind` under `mcp_servers`; check it there if the tools are missing. Checked with `claude-agent-sdk` 0.2.189 for Python.
+
 ## Other frameworks
 
-Most agent frameworks can use an MCP server directly. Point the framework at `/mcp` as a streamable HTTP server and send the key in an `Authorization: Bearer <key>` header. Then put `hive.instructions()` in the system prompt. If the framework needs the text before it starts, connect once with this package, read `instructions()`, and give the framework its own MCP connection for the tools.
+Most agent frameworks can use an MCP server directly. Point the framework at `/mcp` as a streamable HTTP server and send the key in an `Authorization: Bearer <key>` header. Then put `hivemind_memory.INSTRUCTIONS` in the system prompt: it is the same text as `hive.instructions()` and needs no connection. Many frameworks do not show the server's own instructions to the model, so add it even when the framework reads them.
 
 ## One key is one agent
 
@@ -132,6 +197,22 @@ except HivemindError as error:
 
 Network and HTTP failures (an unreachable server, a 503 while the database is busy) raise the errors of `httpx2` and the MCP SDK unchanged, from the methods and from `run_tool()` alike.
 
+## Troubleshooting
+
+| You see | It means | Do |
+|---|---|---|
+| `AuthenticationError` with `unauthenticated` | The server does not know the key, or the URL points at another Hivemind. | Check both variables; ask the admin for a key. |
+| `AuthenticationError` with `key_locked` | Someone locked the key from the agent portal, usually because it leaked. | Ask the admin for a new key. |
+| `whoami` shows `key_kind: "org"` | This is the org key, or the agent waits for activation. | Register, then have the admin activate the agent and use its agent key. |
+| `whoami` shows `key_kind: "admin"` or `"legacy"` | Not an agent key: writes are not attributed to an agent. | Use an agent key. |
+| `whoami` shows `trust_level: 0` | The agent is demoted: searches return nothing and writes fail. | Ask the admin to raise its trust level. |
+| `can_write_scopes` is `["self"]`, and `permission_denied` on a `fleet` write | The agent is a lurker: it reads the fleet but writes only to `self`. | Leave `scope` out, or ask the admin to make it a contributor. |
+| `fleet_busy` or `store_unavailable` | A fleet merge or rename holds the data, or the database is slow. | Retry shortly. |
+| `embedding_unavailable` | The server's embedding provider is down. | Retry later; the operator checks the embedder. |
+| A network error or HTTP 503 | The server is unreachable or busy. | Retry with backoff. |
+
+The agent reads the same advice in its instructions, so in a model loop it reacts to these itself; the table is for you.
+
 ## Development
 
 ```
@@ -140,4 +221,4 @@ uv pip install -e ".[langchain]" --group test
 .venv/bin/python -m pytest
 ```
 
-`tests/test_live.py` runs against a real server when `HIVEMIND_LIVE=1`, `HIVEMIND_MCP_URL` and `HIVEMIND_API_KEY` are set. The skill and reminder under `src/hivemind_memory/text/` are generated from the plugin's files by `make sync-client-text`; do not edit them here.
+`tests/test_live.py` runs against a real server when `HIVEMIND_LIVE=1`, `HIVEMIND_MCP_URL` and `HIVEMIND_API_KEY` are set. The instructions, skill and reminder under `src/hivemind_memory/text/` are generated from the plugin's files by `make sync-client-text`; do not edit them here.

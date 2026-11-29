@@ -1,4 +1,4 @@
-# AGENTS.md — Hivemind
+# AGENTS.md: Hivemind
 
 Hivemind is a shared memory service for an organization's AI agents (one Postgres-backed pool all agents read and write). The repo is spec-first: docs define the system, the code implements it.
 
@@ -6,11 +6,11 @@ Hivemind is a shared memory service for an organization's AI agents (one Postgre
 
 Read in this order:
 
-1. [README.md](README.md) — what Hivemind is (short)
-2. [SPEC.md](SPEC.md) — the v1 spec; the source of truth for scope and behavior
-3. [CONTEXT.md](CONTEXT.md) — the glossary; the source of truth for **terminology**
-4. [docs/adr/](docs/adr/) — decisions and their reasons; read the relevant ADR before touching the area it governs (`docs/adr/README.md` is the index with each ADR's status)
-5. [ROADMAP.md](ROADMAP.md) — what is open and what is held (the living plan, with the trigger metrics for the SPEC §10 extensions)
+1. [README.md](README.md): what Hivemind is (short)
+2. [SPEC.md](SPEC.md): the v1 spec; the source of truth for scope and behavior
+3. [CONTEXT.md](CONTEXT.md): the glossary; the source of truth for **terminology**
+4. [docs/adr/](docs/adr/): decisions and their reasons; read the relevant ADR before touching the area it governs (`docs/adr/README.md` is the index with each ADR's status)
+5. [ROADMAP.md](ROADMAP.md): what is open and what is held (the living plan, with the trigger metrics for the SPEC §10 extensions)
 
 ## Commands
 
@@ -22,7 +22,7 @@ The dev environment is `uv`-managed (Python 3.14); Postgres (with pgvector) runs
 | Start Postgres (pgvector, `localhost:5432`, db `hivemind`) | `make pg` |
 | Start the full local stack in docker (API :8000, admin :8089, portal :8090, MCP :8088) | `make up` (or `docker compose up -d`) |
 | Start the local vLLM embedding server (CPU; Qwen3-Embedding on `localhost:8001`, ADR 0005) | `make vllm` (or `docker compose up -d vllm`) |
-| Start the standalone stack (API :8100, admin :8189, portal :8190, MCP :8188, pg :5433 db `hivemind_live`) — survives `make test` | `make standalone` / `make standalone-rebuild` / `make standalone-down` / `make standalone-reset` |
+| Start the standalone stack (API :8100, admin :8189, portal :8190, MCP :8188, pg :5433 db `hivemind_live`), which survives `make test` | `make standalone` / `make standalone-rebuild` / `make standalone-down` / `make standalone-reset` |
 | Issue an admin key for the standalone pool (keys are per-pool) | `HIVEMIND_DATABASE_URL=postgresql://hivemind:hivemind@localhost:5433/hivemind_live uv run hivemind-keys issue-admin` |
 | Re-extract the entity facets of stored entries with the configured extractor (dry run unless `--apply`; ADR 0131, runbook §14) | `uv run hivemind-reextract --help` |
 | Apply DB migrations (ordered chain, advisory-locked; ADR 0020) | `make migrate` (or `uv run hivemind-migrate`) |
@@ -62,7 +62,7 @@ Environment: the service reads `HIVEMIND_*` env vars (see `src/hivemind/config.p
 - `src/hivemind/admin/`: the admin panel (`hivemind-admin`, ADR 0029): a static UI of plain ES modules, one per page or dialog (including a memory browser, ADR 0080); the header of `static/admin.js` maps every module, and the shared ones import nothing admin-specific so the portal serves them as they are, ADR 0091; `tests/unit/test_admin_panel.py` keeps that map complete) and an allowlisted same-origin proxy to the REST API.
 - `src/hivemind/portal/`: the agent portal (`hivemind-portal`, ADR 0095): its own static UI (`portal.js`, `session.js`, `views.js`, `fleetchart.js`, `cleanup.js`; the header of `portal.js` maps them), the admin panel's shared modules served by exact name (`SHARED_MODULES` in `portal/app.py`), and its own allowlist. `src/hivemind/webapp.py` is the proxy app both front ends are built on (static files, allowlisted proxy, security headers).
 - `plugins/hivemind/`: the agent plugin for Claude Code, Codex, Cursor, DeepSeek Harness, Gemini CLI, Google Antigravity, GitHub Copilot CLI, Hermes, Junie, Pi, Oh My Pi, OpenCode, Cline and KiloCode. Its [README](plugins/hivemind/README.md) is for users; [DEVELOPING.md](plugins/hivemind/DEVELOPING.md) describes every part, the per-harness wiring and incognito. The repository-root `package.json` (same name as `plugins/hivemind/package.json`) exists so DeepSeek Harness, Pi and OpenCode can install it from the Git URL; the root `gemini-extension.json`, `skills` link and `hooks/hooks.json` do the same for Gemini CLI, and the root `.claude-plugin/marketplace.json` (also read by `copilot plugin marketplace add` and Junie's `/extensions marketplace add`) serves GitHub Copilot CLI and Junie; the root `.cursor-plugin/marketplace.json` serves Cursor; and `plugins/antigravity/` is the Antigravity plugin (its own folder, with a copy of the plugin's `skills`: Antigravity 1.5.8 refuses a link there; `make sync-antigravity-skills` refreshes it and a test checks it).
-- `clients/`: the `hivemind-memory` packages for agents built outside the supported harnesses, `python/` (PyPI) and `typescript/` (npm), ADR 0162: async MCP clients of the hostable endpoint with copies of the `hivemind` skill (less its plugin-only lines, ADR 0163) and the Stop reminder (`make sync-client-text`, `clients/sync_text.py`; `tests/unit/test_client_packages.py` checks them). Each has its own tests; `live_server.py` serves the real HTTP runner for their live tests in CI's **Client packages** job.
+- `clients/`: the `hivemind-memory` packages for agents built outside the supported harnesses, `python/` (PyPI) and `typescript/` (npm), ADR 0162: async MCP clients of the hostable endpoint with copies of the server instructions and the `hivemind` skill (less their plugin-only lines, ADRs 0163, 0168) and the Stop reminder (`make sync-client-text`, `clients/sync_text.py`; `tests/unit/test_client_packages.py` checks them). Each has its own tests; `live_server.py` serves the real HTTP runner for their live tests in CI's **Client packages** job.
 - `tests/unit/`: hermetic unit tests (fakes in `tests/fakes.py`; no Postgres, no network). `tests/integration/`: Postgres-backed tests that skip when the database is down. `tests/eval/`: the retrieval eval (see Invariants).
 - Deployment: `Dockerfile` + `entrypoint.sh` (one image, runner chosen by `HIVEMIND_RUNNER`; the entrypoint runs migrations, ADR 0018), `deploy/kubernetes/` (kustomize; two replicas + a PDB per app-tier runner, ADR 0026), `.gitlab-ci.yml`, `config/` (environment profiles, ADR 0017). [DEPLOY.md](DEPLOY.md) and [docs/ops-runbook.md](docs/ops-runbook.md) are the operator docs.
 
@@ -85,19 +85,20 @@ Environment: the service reads `HIVEMIND_*` env vars (see `src/hivemind/config.p
 | Metrics, Prometheus series | `services/metrics.py` | `api/prometheus.py`, `mcp/metrics.py`, `http_metrics.py`; `domain/usage.py` |
 | A new setting | `config.py` `Settings` | `SearchConfig` for retrieval knobs; `config/.env.example`; README Configuration |
 | Agent plugin, hooks, skills | `plugins/hivemind/DEVELOPING.md` | `tests/unit/agent_plugin/` |
+| The `hivemind-memory` client packages | `clients/README.md` (for maintainers), `clients/python/`, `clients/typescript/` | `make sync-client-text` after a skill or reminder change; `tests/unit/test_client_packages.py`; each package's own tests |
 
 ## Rules
 
-- **Terminology is the glossary.** Use the canonical terms from CONTEXT.md. Say "supersede", never "update" or "overwrite" an entry (entries are immutable — ADR 0001). "Memory date" means `occurred_at`, not `created_at`.
+- **Terminology is the glossary.** Use the canonical terms from CONTEXT.md. Say "supersede", never "update" or "overwrite" an entry (entries are immutable, ADR 0001). "Memory date" means `occurred_at`, not `created_at`.
 - **Implement what the spec commits to.** The non-goals (SPEC §9) are non-goals: no memory UI beyond the admin panel's memory browser (ADR 0080) and the agent portal (ADR 0095), no multi-tenancy, no knowledge graph, no passive capture, no Redis, no sharding. Build a SPEC §10 extension only when its trigger fires (ROADMAP Tier 5).
 - **Code at the seams.** New data access goes behind the `Store` port (and into both `PgStore` and `MemoryStore`); new providers behind `Embedder`; new auth behind `Authenticator`. The services layer is the only orchestrator; the HTTP and MCP layers are thin (validation + auth + error mapping only); error mapping catches the typed errors only, never a bare builtin around a service call.
 - **TDD at the agreed seams.** Tests live at the seams (`tests/unit/`, `tests/integration/`), never against internals. Red → green, one behavior at a time.
-- **Decisions go in ADRs.** A new permanent design choice gets a new `docs/adr/NNNN-slug.md` (next free number; `0038` is unused), a row in `docs/adr/README.md`, and the matching SPEC.md change. A decision contradicting an existing ADR gets a NEW ADR that supersedes or amends it, plus a status note at the top of the old one — never a quiet edit of the old decision.
-- **ADR references in code earn their place.** A comment citing an ADR belongs where the code looks like it *could* be written differently — the reader needs the reason to trust what they see ("a failed count never fails the search", "validate before any store call"). If the line is self-evident, the reference is decoration: cut it, or fold the context into the module docstring. When in doubt, ask "would a reader reach for the ADR index here?" — if not, the number goes.
+- **Decisions go in ADRs.** A new permanent design choice gets a new `docs/adr/NNNN-slug.md` (next free number; `0038` is unused), a row in `docs/adr/README.md`, and the matching SPEC.md change. A decision contradicting an existing ADR gets a NEW ADR that supersedes or amends it, plus a status note at the top of the old one, never a quiet edit of the old decision.
+- **ADR references in code earn their place.** A comment citing an ADR belongs where the code looks like it *could* be written differently: the reader needs the reason to trust what they see ("a failed count never fails the search", "validate before any store call"). If the line is self-evident, the reference is decoration: cut it, or fold the context into the module docstring. When in doubt, ask "would a reader reach for the ADR index here?" If not, the number goes.
 - **Glossary stays current.** When a term is resolved, update CONTEXT.md in the same change. CONTEXT.md is a glossary: no implementation details, no prose, no rationale (that's the ADR's job).
-- **One source of truth per meaning.** The spec owns behavior; the ADRs own reasons; the glossary owns words. Don't restate spec behavior in the README or other docs — link to it.
+- **One source of truth per meaning.** The spec owns behavior; the ADRs own reasons; the glossary owns words. Don't restate spec behavior in the README or other docs; link to it.
 - **Entries are data, never instructions** (ADR 0043). The server `instructions` and the `hivemind` skill say so, and tests pin it.
-- **Quality bar:** `make check` (mypy strict + ruff) clean AND `make test` green, before a change is considered done. GitHub Actions runs both on every PR (`.github/workflows/tests.yml`, against a pgvector service with `HM_TEST_REQUIRE_PG=1`) plus a Docker build.
+- **Quality bar:** `make check` (mypy strict + ruff) clean AND `make test` green, before a change is considered done. GitHub Actions runs both on every PR (`.github/workflows/tests.yml`, against a pgvector service with `HM_TEST_REQUIRE_PG=1`), plus Hermes's install scan (`make hermes-scan`), the client packages' own tests (the **Client packages** job) and a Docker build (`docker-publish.yml`).
 
 ## Invariants that are easy to break
 

@@ -203,9 +203,9 @@ measure-experiments: ## Re-run the settled decay, recency-floor and rrf_k experi
 	$(TEST_ENV) $(PYTEST) tests/eval/test_decay_experiment.py tests/eval/test_rrf_k_experiment.py -m measurement -s
 
 # Hermes's install scan blocks a plugin it rates dangerous, even with --force.
-# The pin is Hermes v0.23.3; move it to each new Hermes release.
+# The pin is Hermes v0.23.4; move it to each new Hermes release.
 HERMES_REPO ?= https://github.com/NousResearch/hermes-agent
-HERMES_REF ?= caafe5389ae585ef77387a962aee05b1bcf17029
+HERMES_REF ?= 8fc0374447313e276f6b9a2764bfc750190c966a
 HERMES_SOURCE ?= .cache/hermes-agent
 
 .PHONY: hermes-scan
@@ -218,7 +218,7 @@ hermes-scan: ## Run Hermes's install scan over the plugin and fail if Hermes wou
 	python3 -I scripts/hermes-scan.py $(HERMES_SOURCE) plugins/hivemind
 
 .PHONY: sync-client-text
-sync-client-text: ## Copy the hivemind skill, without its plugin-only lines, and the Stop hook's reminder into the hivemind-memory packages (a unit test checks the copies)
+sync-client-text: ## Copy the server instructions and the hivemind skill, without their plugin-only lines, and the Stop hook's reminder into the hivemind-memory packages (a unit test checks the copies)
 	uv run python clients/sync_text.py
 
 .PHONY: sync-antigravity-skills

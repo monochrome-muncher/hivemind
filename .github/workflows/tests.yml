@@ -21,7 +21,7 @@ concurrency:
 env:
   # Same uv as the Dockerfile. Python is pinned to a stable release: an old
   # uv once resolved "3.14" to a release candidate that breaks pydantic.
-  UV_VERSION: "0.13.9"
+  UV_VERSION: "0.13.10"
   PYTHON_VERSION: "3.14.10"
   UV_PYTHON: "3.14.10"
   UV_PYTHON_PREFERENCE: only-managed
@@ -56,8 +56,22 @@ jobs:
         run: make hermes-scan
 
   test:
-    name: Unit + Postgres tests
+    # The suite is CPU-bound: the xdist workers and Postgres share the
+    # runner's four CPUs, so a fifth worker buys nothing but a second runner
+    # does. Each shard runs its own part of `tests/`; together they cover it,
+    # and anything added outside `tests/integration` lands in the first.
+    name: Unit + Postgres tests (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: unit
+            paths: tests --ignore=tests/integration
+          - shard: integration
+            paths: tests/integration --ignore=tests/integration/test_migration.py
+          - shard: migrations
+            paths: tests/integration/test_migration.py
     services:
       postgres:
         # Same image family as docker-compose.yaml (`make pg`), pinned.
@@ -103,15 +117,13 @@ jobs:
             -c "ALTER SYSTEM SET full_page_writes = off" \
             -c "SELECT pg_reload_conf()"
 
-      - name: Apply migrations
-        run: uv run hivemind-migrate
-
       # One xdist worker per CPU (at most 4, so the pools stay under the
       # service's max_connections), each on its own database (`hivemind_gw0`,
-      # ...) created next to the service database; idle workers steal
-      # queued tests from busy ones (`worksteal`).
+      # ...) created next to the service database and migrated by the first
+      # test that needs it; idle workers steal queued tests from busy ones
+      # (`worksteal`).
       - name: Run the test suite
-        run: uv run pytest -rs -n auto --maxprocesses=4 --dist worksteal
+        run: uv run pytest -rs -n auto --maxprocesses=4 --dist worksteal ${{ matrix.paths }}
 
   clients:
     # The hivemind-memory packages (ADR 0162): their unit tests on the oldest

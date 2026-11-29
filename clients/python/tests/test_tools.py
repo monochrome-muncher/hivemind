@@ -8,7 +8,7 @@ import pytest
 import hivemind_memory
 from hivemind_memory import AuthenticationError, HivemindError
 from hivemind_memory.text import skill_body
-from tests.conftest import SERVER_INSTRUCTIONS, Connected
+from tests.conftest import Connected
 
 
 async def test_call_returns_the_parsed_reply(connected: Connected) -> None:
@@ -148,15 +148,16 @@ async def test_whoami_can_be_refreshed(connected: Connected) -> None:
         assert hive.whoami["name"] == "fake-agent"
 
 
-async def test_instructions_are_the_server_text_then_the_skill_without_front_matter(
+async def test_instructions_are_the_shipped_server_text_then_the_skill_without_front_matter(
     connected: Connected,
 ) -> None:
     async with connected() as hive:
         text = hive.instructions()
-        assert text.startswith(SERVER_INSTRUCTIONS + "\n\n")
-        assert text.endswith(skill_body())
-        assert not skill_body().startswith("---")
+        assert text is hivemind_memory.INSTRUCTIONS
+        assert text.startswith("Hivemind is this organization's shared long-term memory")
+        assert text.endswith("\n\n" + skill_body())
         assert "name: hivemind" not in text
+        assert "hivemind-setup" not in text
         assert skill_body().startswith("# Hivemind")
 
 
@@ -185,8 +186,18 @@ async def test_openai_tools(connected: Connected) -> None:
         assert search["function"]["parameters"]["required"] == ["query"]
 
 
+async def test_openai_responses_tools(connected: Connected) -> None:
+    async with connected() as hive:
+        tools = hive.openai_responses_tools()
+        search = next(tool for tool in tools if tool["name"] == "hive_search")
+        assert set(search) == {"type", "name", "description", "parameters"}
+        assert search["type"] == "function"
+        assert search["parameters"]["required"] == ["query"]
+
+
 async def test_tool_formats_are_copies(connected: Connected) -> None:
     async with connected() as hive:
         hive.anthropic_tools()[0]["input_schema"].clear()
         hive.openai_tools()[0]["function"]["parameters"].clear()
+        hive.openai_responses_tools()[0]["parameters"].clear()
         assert hive.tools[0]["input_schema"]

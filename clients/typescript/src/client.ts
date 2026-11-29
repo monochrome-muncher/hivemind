@@ -1,8 +1,17 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { Conversation, type ConversationOptions } from "./conversation.js";
 import { HivemindError, refusal, rejectedKey } from "./errors.js";
-import { toAnthropic, toOpenAI, type AnthropicTool, type OpenAITool, type ToolDefinition } from "./formats.js";
-import { REMINDER, VERSION, skillBody } from "./text.js";
+import {
+  toAnthropic,
+  toOpenAI,
+  toOpenAIResponses,
+  type AnthropicTool,
+  type OpenAIResponsesTool,
+  type OpenAITool,
+  type ToolDefinition,
+} from "./formats.js";
+import { COMPACTED, INSTRUCTIONS, REMINDER, VERSION } from "./text.js";
 import type {
   BatchFeedbackReply,
   CheckReply,
@@ -87,7 +96,6 @@ export class Hivemind implements AsyncDisposable {
     private readonly client: Client,
     private readonly rejection: Rejection,
     readonly tools: readonly ToolDefinition[],
-    private serverInstructions: string,
     private current: WhoAmI,
   ) {}
 
@@ -113,7 +121,7 @@ export class Hivemind implements AsyncDisposable {
         description: t.description ?? "",
         inputSchema: t.inputSchema as Record<string, unknown>,
       }));
-      const hive = new Hivemind(client, rejection, tools, client.getInstructions() ?? "", {} as WhoAmI);
+      const hive = new Hivemind(client, rejection, tools, {} as WhoAmI);
       await hive.refreshWhoami();
       return hive;
     } catch (error) {
@@ -241,20 +249,37 @@ export class Hivemind implements AsyncDisposable {
     return this.typed("hive_register", { name, ...options });
   }
 
-  /** The server's instructions, then the hivemind skill: the system-prompt text for an agent. */
+  /** The system-prompt text for an agent: the server's instructions, then the hivemind skill. */
   instructions(): string {
-    return [this.serverInstructions, skillBody()].filter(Boolean).join("\n\n");
+    return INSTRUCTIONS;
   }
 
+  /** The end-of-task text. `Conversation.reminderDue()` says when to send it. */
   reminder(): string {
     return REMINDER;
+  }
+
+  /** The line to add after the app compacts or summarizes a conversation's context. */
+  afterCompaction(): string {
+    return COMPACTED;
+  }
+
+  /** Starts counting a new conversation's tool calls, for the end-of-task reminder. */
+  conversation(options: ConversationOptions = {}): Conversation {
+    return new Conversation(this, options);
   }
 
   anthropicTools(): AnthropicTool[] {
     return toAnthropic(this.tools);
   }
 
+  /** The tools for OpenAI Chat Completions. */
   openaiTools(): OpenAITool[] {
     return toOpenAI(this.tools);
+  }
+
+  /** The tools for the OpenAI Responses API. */
+  openaiResponsesTools(): OpenAIResponsesTool[] {
+    return toOpenAIResponses(this.tools);
   }
 }
