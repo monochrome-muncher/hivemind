@@ -15,7 +15,7 @@ if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
   exit 0
 fi
 
-# Keep in step with .github/workflows/tests.yml.
+# Keep in step with .github/workflows/tests.yml (tests/unit/test_toolchain_pins.py).
 UV_VERSION="0.13.10"
 PYTHON_VERSION="3.14.10"
 PGVECTOR_VERSION="0.8.7"
