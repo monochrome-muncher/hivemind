@@ -126,6 +126,42 @@ function stopThreshold() {
   return /^[0-9]+$/.test(value) ? Number(value) : 20;
 }
 
+// True when a finished turn should send the write nudge. Marks the session
+// reminded at once, so a parent-session check or a failed send still counts.
+function reminderDue(s) {
+  if (!nudges() || s.reminded || settled(s) || s.calls < stopThreshold()) return false;
+  s.reminded = true;
+  return true;
+}
+
+// Each OpenCode version adds its own enabled or disabled flag.
+function serverEntry(url, key) {
+  return {
+    type: "remote",
+    url,
+    headers: { Authorization: `Bearer ${key}` },
+    oauth: false,
+  };
+}
+
+// The reminder for one model request, plus the one-shot sentence after a
+// compaction (which this clears).
+function systemText(s) {
+  const extra = s?.compacted && nudges() ? COMPACTED : "";
+  if (s) s.compacted = false;
+  return reminder() + extra;
+}
+
+// An execution ends with one of three terminal events; a shutdown
+// interruption is not the end of a turn.
+function endsTurn(type, reason) {
+  return (
+    type === "session.execution.succeeded" ||
+    type === "session.execution.failed" ||
+    (type === "session.execution.interrupted" && reason !== "shutdown")
+  );
+}
+
 // Read a skill's SKILL.md as { id, name, description, path, content }, the
 // shape OpenCode v2's skill editor expects.
 function readSkill(name) {
@@ -167,9 +203,7 @@ async function server({ client } = {}) {
   const modelOf = new Map();
 
   async function remind(id) {
-    const s = state(id);
-    if (!nudges() || s.reminded || settled(s) || s.calls < stopThreshold()) return;
-    s.reminded = true;
+    if (!reminderDue(state(id))) return;
     try {
       // A subagent's (task tool) session reports to its parent: leave it.
       const info = await client.session.get({ path: { id } });
@@ -210,20 +244,12 @@ async function server({ client } = {}) {
       // only produce a 401 loop; the reminder already says "not connected".
       if (cfg.mcp.hivemind) warnIfShadowed(cfg.mcp.hivemind.url);
       if (!cfg.mcp.hivemind && url && key) {
-        cfg.mcp.hivemind = {
-          type: "remote",
-          url,
-          headers: { Authorization: `Bearer ${key}` },
-          oauth: false,
-          enabled: true,
-        };
+        cfg.mcp.hivemind = { ...serverEntry(url, key), enabled: true };
       }
     },
     "experimental.chat.system.transform": async (input, output) => {
       const s = input?.sessionID ? state(input.sessionID) : undefined;
-      const extra = s?.compacted && nudges() ? COMPACTED : "";
-      if (s) s.compacted = false;
-      appendToSystem(output.system, reminder() + extra);
+      appendToSystem(output.system, systemText(s));
     },
     "chat.message": async (input) => {
       if (!input?.sessionID) return;
@@ -245,12 +271,7 @@ async function server({ client } = {}) {
       // (its idle carries no reason, so there is nothing to exclude there).
       if (event.type === "session.compacted" || event.type === "session.compaction.ended")
         state(id).compacted = true;
-      if (
-        event.type === "session.idle" ||
-        event.type === "session.execution.succeeded" ||
-        event.type === "session.execution.failed" ||
-        (event.type === "session.execution.interrupted" && event.properties?.reason !== "shutdown")
-      )
+      if (event.type === "session.idle" || endsTurn(event.type, event.properties?.reason))
         await remind(id);
     },
   };
@@ -263,9 +284,7 @@ async function setup(ctx) {
   const { state } = makeSessions();
 
   async function remind(id) {
-    const s = state(id);
-    if (!nudges() || s.reminded || settled(s) || s.calls < stopThreshold()) return;
-    s.reminded = true;
+    if (!reminderDue(state(id))) return;
     try {
       // A subagent's (task tool) session reports to its parent: leave it.
       const info = await ctx.session.get({ sessionID: id });
@@ -292,13 +311,7 @@ async function setup(ctx) {
     const existing = editor.get("hivemind");
     if (existing) warnIfShadowed(existing.url);
     if (!existing && url && key) {
-      editor.set("hivemind", {
-        type: "remote",
-        url,
-        headers: { Authorization: `Bearer ${key}` },
-        oauth: false,
-        disabled: false,
-      });
+      editor.set("hivemind", { ...serverEntry(url, key), disabled: false });
     }
   });
 
@@ -323,9 +336,7 @@ async function setup(ctx) {
   await ctx.session?.hook("context", (event) => {
     const id = event?.sessionID;
     const s = id ? state(id) : undefined;
-    const extra = s?.compacted && nudges() ? COMPACTED : "";
-    if (s) s.compacted = false;
-    appendToSystemParts(event.system, reminder() + extra);
+    appendToSystemParts(event.system, systemText(s));
   });
 
   // Tool counting. KiloCode's v2 context has no tool domain.
@@ -349,12 +360,7 @@ async function setup(ctx) {
           const id = event?.data?.sessionID;
           if (!id) continue;
           if (event.type === "session.compaction.ended") state(id).compacted = true;
-          if (
-            event.type === "session.execution.succeeded" ||
-            event.type === "session.execution.failed" ||
-            (event.type === "session.execution.interrupted" && event.data.reason !== "shutdown")
-          )
-            await remind(id);
+          if (endsTurn(event.type, event.data.reason)) await remind(id);
         }
       } catch {
         // The stream ends with the plugin; a dead stream is not an error.
