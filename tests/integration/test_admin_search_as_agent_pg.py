@@ -66,10 +66,14 @@ async def world():
     admin_key = await _issue_admin(dsn, actor="test")
     w = World(client, store, admin_key)
     admin = await auth.verify(admin_key)
-    fleets = {n: (await app.access_service.create_fleet(n, admin)).id for n in ("blue", "red")}
+    fleets = {
+        n: (await app.services.access_service.create_fleet(n, admin)).id for n in ("blue", "red")
+    }
     for name, fleet, level in AGENTS:
         await store.register_agent(name, "owner")
-        _, w.keys[name] = await app.access_service.activate(name, level, fleets[fleet], admin)
+        _, w.keys[name] = await app.services.access_service.activate(
+            name, level, fleets[fleet], admin
+        )
     w.fleets = fleets
     try:
         yield w

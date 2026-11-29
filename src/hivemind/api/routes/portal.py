@@ -105,7 +105,7 @@ async def portal_list_entries(
         flagged=flagged,
         unverified=unverified,
     )
-    entries = await app.read_service.list(
+    entries = await app.services.read_service.list(
         filters, limit=limit, offset=offset, visibility=credential.visibility()
     )
     return await listed_with_counts(app, entries, EntryOut)
@@ -157,7 +157,9 @@ async def portal_feedback(
         verdict=verdict,
         entry_id=entry_id,
     )
-    items = await app.feedback_service.feedback_log(credential, filters, limit=limit, offset=offset)
+    items = await app.services.feedback_service.feedback_log(
+        credential, filters, limit=limit, offset=offset
+    )
     return [FeedbackLogItemOut.from_item(i) for i in items]
 
 
@@ -169,7 +171,7 @@ async def portal_withdraw(
     0095): a reason is required and the withdrawal is audited as
     ``entry.withdraw`` with ``via: "portal"``."""
     return EntryOut.from_entry(
-        await app.governance_service.withdraw_own(credential, entry_id, request.reason)
+        await app.services.governance_service.withdraw_own(credential, entry_id, request.reason)
     )
 
 
@@ -180,7 +182,7 @@ async def portal_move_to_self(
     """Move one of the agent's own or inherited fleet memories to `self` from the portal (ADR
     0145), as the admin route does; audited with ``via: "portal"``."""
     return MoveToSelfOut.from_move(
-        await app.governance_service.move_to_self(
+        await app.services.governance_service.move_to_self(
             credential, entry_id, request.reason, via="portal"
         )
     )
@@ -197,7 +199,7 @@ async def portal_flagged(
     standing ``stale`` or ``wrong`` verdict, oldest flag first (ADR
     0115): ``GET /v1/admin/flagged`` narrowed to what the agent owns,
     on entries its key can read."""
-    items = await app.feedback_service.flag_backlog(
+    items = await app.services.feedback_service.flag_backlog(
         credential, own=True, limit=limit, offset=offset
     )
     return [FlaggedEntryOut.from_flagged(i) for i in items]
@@ -215,7 +217,7 @@ async def portal_relied_on(
     0138): the rows ``GET /v1/entries?relied_on_changed=true`` gives this key (ADR 0098), newest
     memory first, each with its verdict counts and what changed. The successor's id shows only
     if the key can read it. Agent keys only."""
-    items = await app.read_service.relied_on_changed(
+    items = await app.services.read_service.relied_on_changed(
         credential, kind=kind, limit=limit, offset=offset
     )
     rows = await listed_with_counts(app, [i.entry for i in items], EntryOut)
@@ -250,7 +252,7 @@ async def portal_cleanup(
     ``expected_*`` totals on the apply. Audited ``agent.cleanup`` with
     ``via: "portal"``. 403 ``forbidden`` for a dormant (level 0) agent
     (SPEC §12.2)."""
-    cleanups = app.cleanup_service
+    cleanups = app.services.cleanup_service
     if payload.dry_run:
         preview = await cleanups.preview_own(credential, since=payload.since, until=payload.until)
         return AgentCleanupPreviewOut.from_preview(preview)
@@ -272,7 +274,7 @@ async def portal_cleanups(credential: CredentialDep, app: AppDep) -> list[Portal
     """The signed-in agent's cleanups, newest first, the admin's too (ADR
     0118), each with whether the agent can undo it now. 403 ``forbidden``
     for a dormant (level 0) agent (SPEC §12.2)."""
-    views = await app.cleanup_service.list_own(credential)
+    views = await app.services.cleanup_service.list_own(credential)
     return [PortalCleanupRecordOut.from_view(v) for v in views]
 
 
@@ -286,7 +288,7 @@ async def portal_fleet_activity(
     gave, on entries this key can read (ADR 0165). Activity only: agents by name, never ranked.
     No agents when the key has no home fleet (``fleet_id`` is ``null``) or can read nothing
     (level 0). Agent keys only."""
-    report = await app.fleet_activity_service.report(credential.visibility(), days)
+    report = await app.services.fleet_activity_service.report(credential.visibility(), days)
     return PortalFleetActivityOut(**report)
 
 
@@ -304,7 +306,7 @@ async def portal_history(
     id only if it can still read the entry. ``before`` is the last row's
     ``id`` for the next page. 403 ``forbidden`` for a dormant (level 0)
     agent (SPEC §12.2). Agent keys only."""
-    items = await app.history_service.list_own(
+    items = await app.services.history_service.list_own(
         credential, before=str(before) if before is not None else None, limit=limit
     )
     return [PortalHistoryItemOut.from_item(i) for i in items]
@@ -319,7 +321,7 @@ async def portal_undo_cleanup(
     for an admin's, 404 for any other agent's, 409 ``cleanup_refused``
     when a newer one stands; also 403 for a dormant, level 0 agent, SPEC
     §12.2). Audited ``agent.cleanup_undo`` with ``via: "portal"``."""
-    outcome = await app.cleanup_service.undo_own(cleanup_id, credential)
+    outcome = await app.services.cleanup_service.undo_own(cleanup_id, credential)
     return AgentCleanupUndoOut.from_outcome(outcome, note=None)
 
 
@@ -331,7 +333,7 @@ async def portal_lock_key(credential: CredentialDep, app: AppDep) -> KeyLockedOu
     ratings, trust and fleet are untouched. 409 ``key_not_locked`` if the key
     was replaced or locked in the meantime. Audited ``agent_key.lock``
     with ``via: "portal"``. Agent keys only."""
-    locked = await app.access_service.lock_own_key(credential)
+    locked = await app.services.access_service.lock_own_key(credential)
     if not locked:  # replaced or locked between the key check and the lock
         raise api_error(
             409, "key_not_locked", "this key was already replaced or locked; nothing changed"

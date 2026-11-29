@@ -107,6 +107,28 @@ def build_services(
     )
 
 
+def build_services_for(
+    settings: Settings,
+    store: Store,
+    embedder: Embedder,
+    *,
+    extractor: Extractor | None = None,
+    authenticator: Authenticator | None = None,
+    search_config: SearchConfig | None = None,
+) -> Services:
+    """``build_services`` as every runner calls it: the search config (unless overridden), the
+    stored-keys rule and the metrics cache lifetime come from ``settings``."""
+    return build_services(
+        store,
+        embedder,
+        search_config if search_config is not None else settings.search_config(),
+        extractor=extractor,
+        authenticator=authenticator,
+        metrics_entry_counts_ttl=settings.metrics_entry_counts_ttl,
+        require_stored_keys=settings.require_stored_keys,
+    )
+
+
 def log_startup(logger: logging.Logger, runner: str, settings: Settings) -> None:
     """The one startup line each runner logs; the embedding endpoint is redacted, no userinfo."""
     logger.info(

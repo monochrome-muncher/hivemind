@@ -435,7 +435,7 @@ async def test_mcp_tools_apply_the_same_ownership(w: World) -> None:
                 home_fleet_id=w.blue,
                 inherits_from=inherits,
             ),
-            access=w.app.access_service,
+            access=w.app.services.access_service,
         )
 
     heir, stranger = mcp_for("heir", ("old",)), mcp_for("other", ())
@@ -516,7 +516,7 @@ async def test_retire_deletes_the_retired_agents_key(w: World) -> None:
 
 async def test_retiring_an_already_revoked_agent_still_hands_its_memories_down(w: World) -> None:
     note = await w.entry("old", "old note")
-    await w.app.access_service.revoke("old", ADMIN)
+    await w.app.services.access_service.revoke("old", ADMIN)
     await retire(w)
     assert await w.get("heir", note.id) == 200
     assert await w.audit(AuditAction.AGENT_REVOKE) != []  # the earlier explicit revoke only
@@ -535,7 +535,7 @@ async def test_refusals(w: World) -> None:
         await w.successions.retire("old", "waiting", ADMIN)
     with pytest.raises(InvalidAgentStatus, match="retire"):
         await w.successions.retire("waiting", "heir", ADMIN)
-    await w.app.access_service.revoke("peer", ADMIN)
+    await w.app.services.access_service.revoke("peer", ADMIN)
     with pytest.raises(InvalidAgentStatus):  # a revoked successor
         await w.successions.retire("old", "peer", ADMIN)
     assert await w.store.list_successions() == []
@@ -594,10 +594,10 @@ async def test_a_retired_agent_cannot_be_activated_until_the_retirement_is_undon
     contract; this is the service-level activation."""
     await retire(w)
     with pytest.raises(AgentRetired):
-        await w.app.access_service.activate("old", TrustLevel.LURKER, w.red, ADMIN)
+        await w.app.services.access_service.activate("old", TrustLevel.LURKER, w.red, ADMIN)
     assert (await w.store.get_agent("old")).status is AgentStatus.REVOKED  # type: ignore[union-attr]
     await w.successions.undo("old", ADMIN)
-    await w.app.access_service.activate("old", TrustLevel.LURKER, w.red, ADMIN)
+    await w.app.services.access_service.activate("old", TrustLevel.LURKER, w.red, ADMIN)
     assert (await w.store.get_agent("old")).status is AgentStatus.ACTIVE  # type: ignore[union-attr]
 
 
@@ -708,5 +708,5 @@ async def test_a_successors_withdrawal_of_an_inherited_memory_is_audited(w: Worl
 async def test_the_revoke_audit_follows_the_status_seen_under_the_lock(w: World) -> None:
     succession = await w.store.retire_agent("old", "heir", "x")
     assert succession.was is AgentStatus.ACTIVE
-    await w.app.access_service.revoke("peer", ADMIN)
+    await w.app.services.access_service.revoke("peer", ADMIN)
     assert (await w.store.retire_agent("peer", "other", "x")).was is AgentStatus.REVOKED

@@ -21,7 +21,7 @@ from hivemind.config import (
     load_settings,
 )
 from hivemind.ports import Authenticator, Embedder, Extractor, Store
-from hivemind.services.wiring import build_services, log_startup
+from hivemind.services.wiring import build_services_for, log_startup
 
 logger = logging.getLogger(__name__)
 
@@ -41,36 +41,19 @@ def create_app_for_config(
     embedder = embedder if embedder is not None else _build_embedder(settings)
     authenticator = authenticator if authenticator is not None else _build_authenticator(settings)
     extractor = extractor if extractor is not None else _build_extractor(settings)
-    search_config = search_config if search_config is not None else settings.search_config()
-    services = build_services(
+    services = build_services_for(
+        settings,
         store,
         embedder,
-        search_config,
         extractor=extractor,
         authenticator=authenticator,
-        metrics_entry_counts_ttl=settings.metrics_entry_counts_ttl,
-        require_stored_keys=settings.require_stored_keys,
+        search_config=search_config,
     )
     return HivemindApp(
+        services=services,
         store=store,
         embedder=embedder,
         authenticator=authenticator,
-        search_config=search_config,
-        write_service=services.write_service,
-        read_service=services.read_service,
-        governance_service=services.governance_service,
-        search_service=services.search_service,
-        access_service=services.access_service,
-        feedback_service=services.feedback_service,
-        pin_service=services.pin_service,
-        merge_service=services.merge_service,
-        succession_service=services.succession_service,
-        offboarding_service=services.offboarding_service,
-        cleanup_service=services.cleanup_service,
-        history_service=services.history_service,
-        metrics_service=services.metrics_service,
-        activity_service=services.activity_service,
-        fleet_activity_service=services.fleet_activity_service,
         require_stored_keys=settings.require_stored_keys,
         idle_agent_days=settings.idle_agent_days,
     )

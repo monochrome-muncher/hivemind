@@ -804,7 +804,7 @@ async def test_an_unexpected_builtin_error_is_never_disguised_as_a_friendly_one(
         raise exc
 
     # Patch the service class: the REST app and World.mcp() each hold their own instance.
-    monkeypatch.setattr(type(getattr(world.app.state.hivemind, service)), method, boom)
+    monkeypatch.setattr(type(getattr(world.app.state.hivemind.services, service)), method, boom)
     # raise_app_exceptions=False turns the unhandled error into the 500 a server sends.
     world.client = httpx.AsyncClient(
         transport=httpx.ASGITransport(app=world.app, raise_app_exceptions=False),

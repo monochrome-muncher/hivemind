@@ -56,7 +56,7 @@ async def entry_detail(
     supersession chain: shared by ``GET /v1/entries/{id}`` and the admin
     read (ADR 0080)."""
     # ADR 0033: an invisible entry is a 404, and the chain leaves out invisible versions.
-    detail = await app.read_service.entry(
+    detail = await app.services.read_service.entry(
         entry_id,
         visibility=credential.visibility(),
         include_history=history,
@@ -78,7 +78,7 @@ async def listed_with_counts(
     """A browsing list's rows with their verdict counts (no notes) and last-confirmed date, for the
     admin panel's and the portal's Flags column and unverified badge; ``feedback`` stays null when
     nobody rated the entry, as on a search hit."""
-    signals = await app.read_service.feedback_signals(entries) if entries else {}
+    signals = await app.services.read_service.feedback_signals(entries) if entries else {}
     rows = []
     for entry in entries:
         row = model.from_entry(entry)
@@ -126,7 +126,7 @@ async def run_search(
         state=state,
         flagged=request.flagged,
     )
-    result = await app.search_service.search_result(
+    result = await app.services.search_service.search_result(
         request.query,
         filters,
         request.limit,
@@ -150,12 +150,12 @@ async def run_search(
 async def pin_entry(
     app: HivemindApp, credential: Credential, entry_id: str, via: str | None = None
 ) -> PinOut:
-    pin = await app.pin_service.pin(credential, entry_id, via)
+    pin = await app.services.pin_service.pin(credential, entry_id, via)
     return PinOut.from_pin(pin)
 
 
 async def unpin_entry(
     app: HivemindApp, credential: Credential, entry_id: str, via: str | None = None
 ) -> UnpinOut:
-    removed = await app.pin_service.unpin(credential, entry_id, via)
+    removed = await app.services.pin_service.unpin(credential, entry_id, via)
     return UnpinOut(entry_id=entry_id, removed=removed)

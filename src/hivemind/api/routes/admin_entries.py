@@ -102,7 +102,7 @@ async def admin_list_entries(
         flagged=flagged,
         unverified=unverified,
     )
-    entries = await app.read_service.list(
+    entries = await app.services.read_service.list(
         filters,
         limit=limit,
         offset=offset if offset is not None else 0,
@@ -133,7 +133,9 @@ async def admin_search(
     degraded answer still counts for ``GET /metrics``."""
     searcher = credential
     if request.as_agent is not None:
-        searcher = await app.access_service.credential_for_agent(credential, request.as_agent)
+        searcher = await app.services.access_service.credential_for_agent(
+            credential, request.as_agent
+        )
     return await run_search(
         app,
         prometheus,
@@ -155,7 +157,7 @@ async def admin_withdraw(
     """Withdraw an entry as the admin (ADR 0080): the same call as
     ``POST /v1/entries/{id}/withdraw``, audited as ``entry.withdraw``."""
     return EntryOut.from_entry(
-        await app.governance_service.withdraw(credential, entry_id, request.reason)
+        await app.services.governance_service.withdraw(credential, entry_id, request.reason)
     )
 
 
@@ -168,7 +170,7 @@ async def admin_restore(
     withdrawn, was withdrawn by a standing agent cleanup, or would leave
     two current versions in a chain. Audited as ``entry.restore``."""
     return EntryOut.from_entry(
-        await app.governance_service.restore(credential, entry_id, request.reason)
+        await app.services.governance_service.restore(credential, entry_id, request.reason)
     )
 
 
@@ -182,7 +184,7 @@ async def admin_move_to_self(
     replaced a fleet memory by anyone else. Audited as
     ``entry.move_to_self``."""
     return MoveToSelfOut.from_move(
-        await app.governance_service.move_to_self(credential, entry_id, request.reason)
+        await app.services.governance_service.move_to_self(credential, entry_id, request.reason)
     )
 
 
@@ -195,7 +197,9 @@ async def admin_redact(
     409 active (withdraw it first) or already redacted. Audited as ``entry.redact``;
     the answer counts the feedback notes left to review."""
     return RedactOut.from_outcome(
-        await app.governance_service.redact(credential, entry_id, request.reason, request.confirm)
+        await app.services.governance_service.redact(
+            credential, entry_id, request.reason, request.confirm
+        )
     )
 
 
@@ -206,7 +210,7 @@ async def admin_activity(
 ) -> ActivityOut:
     """Who wrote and who reported, per agent, fleet and UTC day over
     the last ``days`` days (ADR 0080). Observation only."""
-    return ActivityOut(**await app.activity_service.report(days))
+    return ActivityOut(**await app.services.activity_service.report(days))
 
 
 @router.get("/admin/feedback", response_model=list[FeedbackLogItemOut])
@@ -231,7 +235,9 @@ async def admin_feedback(
         fleet_id=fleet_id,
         entry_id=entry_id,
     )
-    items = await app.feedback_service.feedback_log(credential, filters, limit=limit, offset=offset)
+    items = await app.services.feedback_service.feedback_log(
+        credential, filters, limit=limit, offset=offset
+    )
     return [FeedbackLogItemOut.from_item(i) for i in items]
 
 
@@ -250,7 +256,7 @@ async def admin_flagged(
     whether the author is still around. ``older_than_days`` keeps
     entries first flagged more than that many days ago; ``orphaned`` keeps
     entries with no owner. Observation only, like the health metrics."""
-    items = await app.feedback_service.flag_backlog(
+    items = await app.services.feedback_service.flag_backlog(
         credential,
         fleet_id=fleet_id,
         older_than=timedelta(days=older_than_days),
@@ -268,5 +274,5 @@ async def admin_fleet_pins(fleet_id: NameParam, credential: CredentialDep, app: 
     was pinned. 404 for a fleet that does not exist."""
     if await app.store.get_fleet(fleet_id) is None:
         raise api_error(404, "not_found", f"unknown fleet: {fleet_id}")
-    pinned = await app.pin_service.pinned(credential, fleet_id)
+    pinned = await app.services.pin_service.pinned(credential, fleet_id)
     return PinsOut(fleet_id=fleet_id, pins=[PinnedOut.from_pinned(p) for p in pinned])

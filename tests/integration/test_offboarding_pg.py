@@ -39,7 +39,7 @@ async def world():
     )
     admin_key = await _issue_admin(dsn, actor="test")
     admin = await auth.verify(admin_key)
-    access = app.access_service
+    access = app.services.access_service
     fleet = (await access.create_fleet("red", admin)).id
     keys = {}
     for name, alias in (("jane-a", ALIAS), ("jane-b", ALIAS), ("heir", "kim")):

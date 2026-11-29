@@ -16,7 +16,7 @@ from hivemind.mcp.local_embedder import LocalEmbedder
 from hivemind.mcp.server import build_server
 from hivemind.memstore import MemoryStore
 from hivemind.ports import Authenticator, Credential, Embedder, Extractor, Store
-from hivemind.services.wiring import build_services, log_startup
+from hivemind.services.wiring import build_services_for, log_startup
 
 logger = logging.getLogger(__name__)
 
@@ -30,13 +30,7 @@ def main() -> None:
         dimension=settings.embedding_dim, prefix_tokens=settings.embedding_prefix_tokens
     )
     extractor = build_extractor(settings)
-    services = build_services(
-        store,
-        embedder,
-        settings.search_config(),
-        extractor=extractor,
-        require_stored_keys=settings.require_stored_keys,
-    )
+    services = build_services_for(settings, store, embedder, extractor=extractor)
     app = McpHivemind.from_services(
         services,
         credential=Credential(user_id="dev", agent_id="hivemind-mcp").effective(
@@ -98,13 +92,8 @@ async def _serve_pg(
 ) -> None:
     """Verify the key, then serve stdio until it ends; close the pools after."""
     credential = await _verify_startup_key(authenticator, raw_key)
-    services = build_services(
-        store,
-        embedder,
-        settings.search_config(),
-        extractor=extractor,
-        authenticator=authenticator,
-        require_stored_keys=settings.require_stored_keys,
+    services = build_services_for(
+        settings, store, embedder, extractor=extractor, authenticator=authenticator
     )
     app = McpHivemind.from_services(services, credential=credential)
 

@@ -22,7 +22,7 @@ async def whoami(credential: CredentialDep, app: AppDep) -> WhoamiOut:
     and write, plus ``fleet_phase`` while the home fleet has one (ADR 0143)
     and ``role`` with its hint for a scout (ADR 0144).
     Any valid key may ask; not audited."""
-    return WhoamiOut.from_standing(await app.access_service.whoami(credential))
+    return WhoamiOut.from_standing(await app.services.access_service.whoami(credential))
 
 
 @router.post("/agents", response_model=RegisteredAgentOut, status_code=201)
@@ -35,7 +35,7 @@ async def register_agent(
     with the current status and what to do next; a name owned by
     another alias is a 409 ``name_conflict`` that says nothing more.
     """
-    registration = await app.access_service.register(
+    registration = await app.services.access_service.register(
         payload.name, credential, owner_alias=payload.owner_alias
     )
     if registration.already_registered:
