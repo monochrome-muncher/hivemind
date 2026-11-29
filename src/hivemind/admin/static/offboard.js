@@ -2,7 +2,7 @@
 // Everything API-sourced is rendered with textContent (see core.js). The dialog always
 // previews first (dry_run) and asks for the owner alias before it applies anything.
 
-import { api, guarded, h, state, toast, openModal, closeModal, plural, table, typedConfirm } from "./core.js";
+import { api, guarded, h, state, toast, openModal, closeModal, plural, table, typedConfirm, previewer } from "./core.js";
 
 const ACTION_TEXT = {
   retire: (a, successor) => `Retire to ${successor}`,
@@ -47,31 +47,31 @@ export function offboardDialog(owner, onDone) {
   const holder = h("div");
   const confirm = typedConfirm({ id: "ob-confirm", expected: owner, hidden: true });
   let current = null;
-  let ticket = 0;
   let notice = null;
 
   const chosenMode = () => (revoke.querySelector("input").checked ? "revoke" : "retire");
   const request = (dryRun) => ({ mode: chosenMode(), successor: chosenMode() === "retire" ? select.value : null, dry_run: dryRun });
 
-  const preview = async () => {
-    const mine = ++ticket;
+  const previewing = previewer({
+    holder,
+    loading: "Working out what happens to each agent…",
+    buildBody: () => request(true),
+    request: (body) => guarded(() => api("POST", `admin/owners/${encodeURIComponent(owner)}/offboard`, { body })),
+    show: (result, body) => {
+      current = { ...body, expected_agents: result.agents.map((a) => ({ name: a.name, action: a.action })) };
+      const nodes = [...(notice ? [h("p", { class: "form-error", text: notice })] : []), ...previewBlock(result)];
+      notice = null;
+      return nodes;
+    },
+    onShown: () => { confirm.field.hidden = false; },
+  });
+  const preview = () => {
     current = null;
     successorField.hidden = chosenMode() === "revoke";
     confirm.field.hidden = true;
     confirm.input.value = "";
-    if (chosenMode() === "retire" && !select.value) { holder.replaceChildren(); return; }
-    holder.replaceChildren(h("p", { class: "muted", text: "Working out what happens to each agent…" }));
-    try {
-      const body = request(true);
-      const result = await guarded(() => api("POST", `admin/owners/${encodeURIComponent(owner)}/offboard`, { body }));
-      if (mine !== ticket || !result) return;
-      current = { ...body, expected_agents: result.agents.map((a) => ({ name: a.name, action: a.action })) };
-      holder.replaceChildren(...(notice ? [h("p", { class: "form-error", text: notice })] : []), ...previewBlock(result));
-      notice = null;
-      confirm.field.hidden = false;
-    } catch (err) {
-      if (mine === ticket) holder.replaceChildren(h("p", { class: "form-error", text: err.message }));
-    }
+    if (chosenMode() === "retire" && !select.value) { previewing.clear(); return; }
+    return previewing.run();
   };
   for (const input of [retire, revoke]) input.querySelector("input").addEventListener("change", preview);
   select.addEventListener("change", preview);

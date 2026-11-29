@@ -76,6 +76,64 @@ export function showShell() {
   $("shell").hidden = false;
 }
 
+let currentContainer = null;
+
+/**
+ * Render one navigation's `view` into a fresh container that replaces `page`
+ * only while `isCurrent()` holds. The container stays the view's root for later
+ * re-renders (tabs, filters); once superseded it is detached, so a late render
+ * into it is invisible. `view` is called with the container; the caller wraps
+ * it in its own `guarded`.
+ */
+export async function renderPage(page, view, isCurrent) {
+  if (!page.firstChild) page.append(h("p", { class: "loading", text: "Loading…" }));
+  const container = h("div", { class: "view-inner" });
+  // Tell the previous view it is superseded, so a late callback of it (the
+  // Memories view syncing the hash) leaves the new navigation alone.
+  if (currentContainer) currentContainer.dataset.superseded = "1";
+  currentContainer = container;
+  try {
+    await view(container);
+    if (isCurrent()) page.replaceChildren(container);
+  } catch (err) {
+    if (!isCurrent()) return;
+    page.replaceChildren(h("div", { class: "card" }, h("div", { class: "card-body" },
+      h("p", { class: "form-error", text: `Could not load this page: ${err.message}` }))));
+  }
+}
+
+/**
+ * The preview-then-confirm flow of a dialog. `run()` builds the request body
+ * with `buildBody()` (a throw shows as a form error, without the loading line),
+ * shows `loading`, asks `request(body)` for the dry-run answer, renders the
+ * nodes `show(preview, body)` returns into `holder` and calls `onShown(preview)`.
+ * An answer that lands after a newer `run()` or `clear()` is dropped.
+ */
+export function previewer({ holder, loading, buildBody, request, show, onShown = () => {} }) {
+  let ticket = 0;
+  const showError = (err) => holder.replaceChildren(h("p", { class: "form-error", text: err.message }));
+  return {
+    async run() {
+      const mine = ++ticket;
+      let body;
+      try { body = buildBody(); } catch (err) { showError(err); return; }
+      holder.replaceChildren(h("p", { class: "muted", text: loading }));
+      try {
+        const preview = await request(body);
+        if (mine !== ticket || !preview) return;
+        holder.replaceChildren(...show(preview, body));
+        onShown(preview);
+      } catch (err) {
+        if (mine === ticket) showError(err);
+      }
+    },
+    clear() {
+      ticket += 1;
+      holder.replaceChildren();
+    },
+  };
+}
+
 /** Replace `el`'s children, skipping null/false (replaceChildren would print "null"). */
 export function fill(el, ...children) {
   el.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
