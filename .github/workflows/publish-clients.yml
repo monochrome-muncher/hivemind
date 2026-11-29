@@ -20,6 +20,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Same uv as tests.yml and the Dockerfile (tests/unit/test_toolchain_pins.py).
+  UV_VERSION: "0.13.10"
+
 jobs:
   build:
     if: ${{ vars.PUBLISH_CLIENTS == 'true' && github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
@@ -46,7 +50,7 @@ jobs:
 
       - name: Build the Python package
         run: |
-          pip install --no-cache-dir "uv==0.13.10"
+          pip install --no-cache-dir "uv==${UV_VERSION}"
           uv build --directory clients/python --out-dir "${RUNNER_TEMP}/pypi"
 
       - name: Build the npm package
