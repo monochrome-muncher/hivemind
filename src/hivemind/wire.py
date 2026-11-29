@@ -6,8 +6,11 @@
 
 from __future__ import annotations
 
+from hivemind.domain.access import Standing
+from hivemind.domain.agent_role import role_hint
 from hivemind.domain.entry import Entry
 from hivemind.domain.feedback import FeedbackCounts, FeedbackSummary
+from hivemind.domain.fleet_phase import FleetPhase
 from hivemind.domain.pin import Pin, PinnedEntry
 from hivemind.services.chain import EntryLinks
 from hivemind.services.search import Hit
@@ -199,3 +202,33 @@ def pinned_dict(pinned: PinnedEntry) -> dict[str, object]:
         "changed_since_pin": pinned.changed_since_pin,
         "change_reason": pinned.change_reason,
     }
+
+
+def fleet_phase_dict(phase: FleetPhase) -> dict[str, object]:
+    """``fleet_phase`` in ``hive_whoami`` and ``hive_pinned``."""
+    return {"phase": phase.name.value, "until": phase.until.isoformat(), "hint": phase.hint}
+
+
+def standing_dict(standing: Standing) -> dict[str, object]:
+    """The calling key's standing, as ``hive_whoami`` and ``GET /v1/whoami`` return it (ADR 0030)."""
+    out: dict[str, object] = {
+        "key_kind": standing.key_kind,
+        "name": standing.name,
+        "status": standing.status.value if standing.status is not None else None,
+        "trust_level": standing.trust_level.value,
+        "trust_level_name": standing.trust_level.label,
+        "home_fleet_id": standing.home_fleet_id,
+        "home_fleet_name": standing.home_fleet_name,
+        "can_read": list(standing.can_read),
+        "can_write_scopes": list(standing.can_write_scopes),
+        "inherits_from": list(standing.inherits_from),
+        "key_last_used_at": standing.key_last_used_at.isoformat()
+        if standing.key_last_used_at
+        else None,
+    }
+    if standing.fleet_phase is not None:
+        out["fleet_phase"] = fleet_phase_dict(standing.fleet_phase)
+    if standing.role is not None:
+        out["role"] = standing.role.value
+        out["role_hint"] = role_hint(standing.role, standing.home_fleet_name)
+    return out

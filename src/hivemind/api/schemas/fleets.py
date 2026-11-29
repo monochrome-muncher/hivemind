@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from hivemind.domain.access import Fleet
 from hivemind.domain.fleet_phase import FleetPhase, PhaseName
+from hivemind.wire import fleet_phase_dict
 
 
 class CreateFleetRequest(BaseModel):
@@ -38,7 +39,7 @@ class FleetPhaseOut(BaseModel):
 
     @classmethod
     def from_phase(cls, phase: FleetPhase) -> FleetPhaseOut:
-        return cls.model_validate(phase.as_dict())
+        return cls.model_validate(fleet_phase_dict(phase))
 
 
 class FleetOut(BaseModel):

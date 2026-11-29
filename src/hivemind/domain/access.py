@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import IntEnum, StrEnum
 
-from hivemind.domain.agent_role import AgentRole, role_hint
+from hivemind.domain.agent_role import AgentRole
 from hivemind.domain.entry import Entry, EntryState
 from hivemind.domain.fleet_phase import FleetPhase
 
@@ -230,30 +230,6 @@ class Standing:
     # ADR 0143: the home fleet's phase in force; the reply has no key for it without one.
     fleet_phase: FleetPhase | None = None
     role: AgentRole | None = None
-
-    def as_dict(self) -> dict[str, object]:
-        """The JSON shape both surfaces return (REST and MCP, ADR 0030)."""
-        standing: dict[str, object] = {
-            "key_kind": self.key_kind,
-            "name": self.name,
-            "status": self.status.value if self.status is not None else None,
-            "trust_level": self.trust_level.value,
-            "trust_level_name": self.trust_level.label,
-            "home_fleet_id": self.home_fleet_id,
-            "home_fleet_name": self.home_fleet_name,
-            "can_read": list(self.can_read),
-            "can_write_scopes": list(self.can_write_scopes),
-            "inherits_from": list(self.inherits_from),
-            "key_last_used_at": self.key_last_used_at.isoformat()
-            if self.key_last_used_at
-            else None,
-        }
-        if self.fleet_phase is not None:
-            standing["fleet_phase"] = self.fleet_phase.as_dict()
-        if self.role is not None:
-            standing["role"] = self.role.value
-            standing["role_hint"] = role_hint(self.role, self.home_fleet_name)
-        return standing
 
 
 @dataclass(frozen=True, slots=True)

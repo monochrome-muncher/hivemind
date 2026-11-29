@@ -10,6 +10,7 @@ from hivemind.api.schemas.common import RefStr
 from hivemind.api.schemas.fleets import FleetPhaseOut
 from hivemind.domain.access import KEY_LOCKED_MESSAGE, Agent, Standing, is_idle
 from hivemind.domain.agent_role import AgentRole
+from hivemind.wire import standing_dict
 
 
 class RegisterAgentRequest(BaseModel):
@@ -162,7 +163,7 @@ class WhoamiOut(BaseModel):
 
     @classmethod
     def from_standing(cls, standing: Standing) -> WhoamiOut:
-        return cls.model_validate(standing.as_dict())
+        return cls.model_validate(standing_dict(standing))
 
 
 class KeyIssuedOut(BaseModel):

@@ -18,6 +18,7 @@ from hivemind.ports import Credential
 from hivemind.services.access import AccessService
 from hivemind.services.errors import PermissionDenied
 from hivemind.services.fleet_merge import FleetMergeService
+from hivemind.wire import fleet_phase_dict
 from tests.builders import mcp_app
 from tests.fakes import (
     FakeAuthenticator,
@@ -93,7 +94,7 @@ def test_the_hints_are_fixed_text_with_the_end_date() -> None:
     until = datetime(2026, 11, 20, 23, 59, tzinfo=UTC)
     assert FleetPhase(PhaseName.EXPLORE, until).hint == EXPLORE_HINT
     assert FleetPhase(PhaseName.CONSOLIDATE, until).hint == CONSOLIDATE_HINT
-    assert FleetPhase(PhaseName.EXPLORE, until).as_dict() == {
+    assert fleet_phase_dict(FleetPhase(PhaseName.EXPLORE, until)) == {
         "phase": "explore",
         "until": "2026-11-20T23:59:00+00:00",
         "hint": EXPLORE_HINT,
@@ -414,7 +415,7 @@ async def test_rest_whoami_and_pins_carry_the_phase_only_while_in_force() -> Non
         "key_last_used_at",
     }
     assert set(bare_pins.json()) == {"fleet_id", "pins"}
-    expected = FleetPhase(PhaseName.EXPLORE, until).as_dict()
+    expected = fleet_phase_dict(FleetPhase(PhaseName.EXPLORE, until))
     assert whoami.json()["fleet_phase"]["hint"] == expected["hint"]
     assert whoami.json()["fleet_phase"]["phase"] == "explore"
     assert pins.json()["fleet_phase"] == whoami.json()["fleet_phase"]
