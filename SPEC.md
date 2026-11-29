@@ -320,6 +320,8 @@ A search may pass `explore: true` (REST body field; `hive_search` argument; defa
 | **agent key** | one registered agent | Carries the agent's trust level + home fleet; `author` is server-filled with the agent's registered name (§12, ADR 0012) |
 | **admin key** | the operator | The admin surface: activate / promote / demote / revoke, fleets, org-key rotation (§12.4). Its entries have author `admin` (ADR 0060) and its feedback is reported as `admin` (ADR 0066) |
 
+Every key, of every kind and from the API or the `hivemind-keys` CLI alike, is `hm_` + 32 random bytes as URL-safe base64; only its SHA-256 hash is stored, and keys in the CLI's earlier hex form keep working (ADRs 0086, 0170).
+
 Every key that authenticates records `credentials.last_used_at`, at most once an hour (ADR 0110); an agent sees its own key's value in `whoami` and the portal home (ADR 0114). The write is best effort and outside the request; it only feeds the admin agent list and changes no access.
 
 A person with agents in several fleets picks one per session on the client, with a **key profile** (ADR 0150): the plugin's `hivemind-as <profile> <harness>` launcher starts the harness with that agent's key. The server is unaware of profiles; a switch is a new session.

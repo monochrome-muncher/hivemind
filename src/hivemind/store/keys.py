@@ -22,7 +22,6 @@ import argparse
 import asyncio
 import getpass
 import os
-import secrets
 import sys
 import uuid
 from collections.abc import AsyncIterator, Callable, Mapping
@@ -50,6 +49,7 @@ from hivemind.store.credential_sql import (
     insert_admin_key,
     insert_audit,
     key_hash,
+    new_raw_key,
     replace_org_key,
     swap_agent_key,
 )
@@ -139,11 +139,6 @@ async def _transaction(dsn: str) -> AsyncIterator[asyncpg.Connection]:
         yield conn
 
 
-def _raw_key() -> str:
-    """A fresh random 32-byte API key (the raw secret, printed once)."""
-    return "hm_" + secrets.token_hex(32)
-
-
 def default_actor() -> str:
     """The ``--actor`` default: the OS user, unverified; the numeric uid when there is no passwd
     entry, since this break-glass tool must still work in such containers."""
@@ -167,7 +162,7 @@ async def _audit(
 async def _issue_admin(dsn: str, *, actor: str | None = None) -> str:
     """Issue an admin key; return the raw secret (printed once). Audited
     as ``admin_key.issue`` with the new key's fingerprint as target."""
-    raw_key = _raw_key()
+    raw_key = new_raw_key()
     async with _transaction(dsn) as conn:
         await _insert_admin(conn, raw_key, actor or default_actor())
     return raw_key
@@ -193,7 +188,7 @@ async def _issue_agent(
     As REST activate (ADR 0039): an active agent without a key gets one, with a key is refused
     (ADR 0028); a pending or revoked agent needs ``trust_level`` and ``home_fleet_id`` and is
     activated with them in the same transaction."""
-    raw_key = _raw_key()
+    raw_key = new_raw_key()
     async with _transaction(dsn) as conn:
         # Fleet row before agent row, as PgStore.activate_agent and the merge lock them: the
         # opposite order could deadlock with a merge.
@@ -235,7 +230,7 @@ async def _issue_agent(
 async def _rotate_agent(dsn: str, name: str, *, actor: str | None = None) -> str:
     """Replace an active agent's key (ADR 0108) in one transaction, so the old key dies at once;
     audited as ``agent_key.replace`` with both fingerprints."""
-    raw_key = _raw_key()
+    raw_key = new_raw_key()
     async with _transaction(dsn) as conn:
         status = await conn.fetchval(LOCK_AGENT_STATUS, name)
         if status is None:
@@ -274,7 +269,7 @@ async def _rename_agent(dsn: str, old: str, new: str, *, actor: str | None = Non
 
 async def _rotate_org(dsn: str, *, actor: str | None = None) -> str:
     """Rotate the shared org key (ADR 0031), audited as ``org_key.rotate``."""
-    raw_key = _raw_key()
+    raw_key = new_raw_key()
     async with _transaction(dsn) as conn:
         await _replace_org(conn, raw_key, actor or default_actor())
     return raw_key
@@ -329,7 +324,7 @@ async def _bootstrap_secret(
     if await asyncio.to_thread(secrets_api.exists, name):
         return False
     who = actor or default_actor()
-    admin_key, org_key = _raw_key(), _raw_key()
+    admin_key, org_key = new_raw_key(), new_raw_key()
     async with _connection(dsn) as conn:
         tx = conn.transaction()
         await tx.start()
