@@ -69,7 +69,7 @@ class World:
         return {"X-API-Key": self.keys[name]}
 
     async def setup(self) -> None:
-        access = self.app.access_service
+        access = self.app.services.access_service
         admin = await self.auth.verify(self.admin_key)
         for fleet in ("red", "blue"):
             self.fleets[fleet] = (await access.create_fleet(fleet, admin)).id
@@ -363,7 +363,7 @@ async def test_a_retirement_racing_an_activation_never_leaves_an_active_retired_
     world,
 ) -> None:
     w = world
-    await w.app.access_service.revoke("old", await w.auth.verify(w.admin_key))
+    await w.app.services.access_service.revoke("old", await w.auth.verify(w.admin_key))
     body = {"trust_level": 2, "home_fleet_id": w.fleets["red"]}
     retire, activate = await asyncio.gather(
         w.retire("old", "heir"),

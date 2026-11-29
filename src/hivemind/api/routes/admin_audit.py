@@ -67,7 +67,7 @@ async def audit_log(
         since=since,
         before=str(before) if before is not None else None,
     )
-    records = await app.access_service.list_audit(credential, filters, limit)
+    records = await app.services.access_service.list_audit(credential, filters, limit)
     return [AuditRecordOut.from_record(r) for r in records]
 
 
@@ -77,5 +77,5 @@ async def rotate_org_key(credential: CredentialDep, app: AppDep) -> KeyIssuedOut
     prior org key; active agents are unaffected (ADR 0031).
     All prior org keys stop working; the new key is returned once.
     """
-    key = await app.access_service.rotate_org_key(credential)
+    key = await app.services.access_service.rotate_org_key(credential)
     return KeyIssuedOut(key=key)

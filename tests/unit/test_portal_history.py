@@ -511,7 +511,7 @@ async def test_a_locked_or_revoked_key_gets_the_usual_refusal(what: str) -> None
             await client.post("/v1/portal/key/lock", headers=headers)
             expected = "key_locked"
         else:
-            await app.access_service.revoke("carol", ADMIN)
+            await app.services.access_service.revoke("carol", ADMIN)
             expected = None
         resp = await client.get("/v1/portal/history", headers=headers)
     assert resp.status_code == 401
@@ -624,4 +624,4 @@ async def test_the_history_service_itself_refuses_a_key_that_is_not_an_agents(
 
     app, _blue, _red = await _seed()
     with pytest.raises(PermissionDenied, match="agent key"):
-        await app.history_service.list_own(credential, before=None, limit=50)
+        await app.services.history_service.list_own(credential, before=None, limit=50)

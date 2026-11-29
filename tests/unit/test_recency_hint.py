@@ -484,4 +484,4 @@ def test_the_env_var_reaches_the_search_config(
 
 
 def test_make_hivemind_app_default_has_the_hint_on() -> None:
-    assert make_hivemind_app().search_config.recency_hint_enabled is True
+    assert make_hivemind_app().services.search_config.recency_hint_enabled is True

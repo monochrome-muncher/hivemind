@@ -14,25 +14,10 @@ from fastapi.responses import JSONResponse
 from hivemind.api.errors import error_handlers
 from hivemind.api.guards import BodyTooLarge, PreAuthGuard
 from hivemind.api.schemas import ErrorBody
-from hivemind.config import SearchConfig
 from hivemind.domain.access import KEY_LOCKED_MESSAGE, FleetBusy, KeyLocked, StoreUnavailable
 from hivemind.domain.validation import MAX_REQUEST_BODY_BYTES, InvalidInput
 from hivemind.ports import Authenticator, Credential, Embedder, Store
-from hivemind.services.access import AccessService
-from hivemind.services.activity import ActivityService
-from hivemind.services.agent_cleanup import AgentCleanupService
-from hivemind.services.agent_history import AgentHistoryService
-from hivemind.services.feedback import FeedbackService
-from hivemind.services.fleet_activity import FleetActivityService
-from hivemind.services.fleet_merge import FleetMergeService
-from hivemind.services.governance import GovernanceService
-from hivemind.services.metrics import MetricsService
-from hivemind.services.offboarding import OffboardingService
-from hivemind.services.pins import PinService
-from hivemind.services.read import ReadService
-from hivemind.services.search import SearchService
-from hivemind.services.successions import SuccessionService
-from hivemind.services.write import WriteService
+from hivemind.services.wiring import Services
 
 if TYPE_CHECKING:
     from hivemind.api.prometheus import PrometheusMetrics
@@ -44,25 +29,10 @@ logger = logging.getLogger(__name__)
 class HivemindApp:
     """The ports, config and services a FastAPI app needs."""
 
+    services: Services
     store: Store
     embedder: Embedder
     authenticator: Authenticator
-    search_config: SearchConfig
-    write_service: WriteService
-    read_service: ReadService
-    governance_service: GovernanceService
-    search_service: SearchService
-    access_service: AccessService
-    feedback_service: FeedbackService
-    pin_service: PinService
-    merge_service: FleetMergeService
-    succession_service: SuccessionService
-    offboarding_service: OffboardingService
-    cleanup_service: AgentCleanupService
-    history_service: AgentHistoryService
-    metrics_service: MetricsService
-    activity_service: ActivityService
-    fleet_activity_service: FleetActivityService
     # Dev-mode credentials sit at trust level 0 (ADR 0082).
     require_stored_keys: bool = False
     # Days without key use before an agent shows as idle (ADR 0110).
@@ -178,7 +148,7 @@ def create_app(app: HivemindApp) -> FastAPI:
     from hivemind.api.prometheus import PrometheusMetrics, RequestMetrics
     from hivemind.api.routes import build_router
 
-    prometheus = PrometheusMetrics(app.metrics_service.usage_report)
+    prometheus = PrometheusMetrics(app.services.metrics_service.usage_report)
     # Shared route objects, not include_router (it rebuilds every route on the first request);
     # routes passed this way skip ``dependency_overrides``.
     fastapi_app = FastAPI(title="Hivemind", routes=build_router().routes)

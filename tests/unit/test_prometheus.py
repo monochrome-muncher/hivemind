@@ -114,7 +114,7 @@ async def test_degraded_searches_are_counted() -> None:
         async def boom(text: str) -> list[float]:
             raise EmbeddingError("embedding endpoint is down")
 
-        app.search_service._embedder.embed_text = boom  # type: ignore[attr-defined]
+        app.services.search_service._embedder.embed_text = boom  # type: ignore[attr-defined]
         for _ in range(2):
             await client.post(
                 "/v1/search", json={"query": "gamma"}, headers={"X-API-Key": "key-alice"}
@@ -135,7 +135,7 @@ async def test_a_first_refresh_that_fails_still_answers_200_with_success_zero() 
     async def report():  # type: ignore[no-untyped-def]
         if fail[0]:
             raise TimeoutError
-        return await pool.metrics_service.usage_report()
+        return await pool.services.metrics_service.usage_report()
 
     metrics = PrometheusMetrics(report, ttl=30.0, clock=lambda: now[0])
     app = FastAPI()
@@ -165,7 +165,7 @@ async def test_degraded_searches_are_counted_per_app() -> None:
     client_a, client_b = make_client(app_a), make_client(app_b)
     async with client_a, client_b:
         for app, client, searches in ((app_a, client_a, 1), (app_b, client_b, 2)):
-            app.search_service._embedder.embed_text = boom  # type: ignore[attr-defined]
+            app.services.search_service._embedder.embed_text = boom  # type: ignore[attr-defined]
             for _ in range(searches):
                 await client.post(
                     "/v1/search", json={"query": "x"}, headers={"X-API-Key": "key-alice"}

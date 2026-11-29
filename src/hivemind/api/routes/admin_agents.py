@@ -41,7 +41,7 @@ router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(require_admin_key)])
 async def list_agents(credential: CredentialDep, app: AppDep) -> list[AdminAgentOut]:
     """List registered agents with their key's last use and whether
     they are idle (admin-gated, ADRs 0012, 0110)."""
-    agents = await app.access_service.list_agents(credential)
+    agents = await app.services.access_service.list_agents(credential)
     now = datetime.now(UTC)
     return [
         AdminAgentOut.from_admin_agent(a, now=now, idle_days=app.idle_agent_days) for a in agents
@@ -57,7 +57,7 @@ async def create_agent(
     ``POST /v1/agents`` followed by ``activate``, audited the same way.
     The key is returned **once**. An existing name is a 409
     ``name_conflict``; an unknown fleet a 404."""
-    agent, key = await app.access_service.create_agent(
+    agent, key = await app.services.access_service.create_agent(
         payload.name,
         payload.owner_alias,
         TrustLevel(payload.trust_level),
@@ -75,7 +75,7 @@ async def activate_agent(
     level + home fleet, flip to ``active``, and issue the agent key
     **once** (returned here, never stored again).
     """
-    _agent, key = await app.access_service.activate(
+    _agent, key = await app.services.access_service.activate(
         name,
         TrustLevel(payload.trust_level),
         payload.home_fleet_id,
@@ -92,7 +92,7 @@ async def replace_agent_key(
     key stops working at once and the new one is returned **once**.
     Status, trust level, fleet and memories are untouched. 404 for an
     unknown name, 409 ``invalid_status`` unless the agent is active."""
-    key = await app.access_service.replace_agent_key(name, credential)
+    key = await app.services.access_service.replace_agent_key(name, credential)
     return KeyIssuedOut(key=key)
 
 
@@ -116,7 +116,7 @@ async def update_agent(
         raise api_error(
             422, "update_required", "supply trust_level, home_fleet_id and/or owner_alias"
         )
-    agent = await app.access_service.update_agent(
+    agent = await app.services.access_service.update_agent(
         name,
         credential,
         trust_level=(TrustLevel(payload.trust_level) if payload.trust_level is not None else None),
@@ -139,7 +139,7 @@ async def rename_agent(
     too); an agent's own earlier names and a case-only change are allowed.
     The name it already has answers 200 and writes no audit row. 404
     unknown agent."""
-    agent = await app.access_service.rename_agent(name, payload.name, credential)
+    agent = await app.services.access_service.rename_agent(name, payload.name, credential)
     return AgentWithRoleOut.from_agent(agent)
 
 
@@ -153,7 +153,7 @@ async def set_agent_role(
     audits nothing. Any status but revoked (pending agents may be marked).
     404 unknown agent, 409 ``invalid_status`` for a revoked agent, 422 an
     unknown role."""
-    agent = await app.access_service.set_agent_role(name, payload.role, credential)
+    agent = await app.services.access_service.set_agent_role(name, payload.role, credential)
     return AgentWithRoleOut.from_agent(agent)
 
 
@@ -164,7 +164,7 @@ async def clear_agent_role(
     """Take an agent's role away (admin-gated, audited ``agent.role_clear``,
     ADR 0144); an agent with no role answers 200 and writes no audit row.
     404 unknown agent."""
-    agent = await app.access_service.clear_agent_role(name, credential)
+    agent = await app.services.access_service.clear_agent_role(name, credential)
     return AgentWithRoleOut.from_agent(agent)
 
 
@@ -175,7 +175,7 @@ async def revoke_agent(name: NameParam, credential: CredentialDep, app: AppDep) 
     status is ``revoked``; on a pending agent this rejects the
     registration. The record + name stay reserved. 404 for an
     unknown name, 409 if already revoked."""
-    await app.access_service.revoke(name, credential)
+    await app.services.access_service.revoke(name, credential)
 
 
 @router.post(
@@ -194,7 +194,7 @@ async def retire_agent(
     404 unknown agent, 409 ``invalid_status`` (the successor is not
     active, the agent is pending) / ``succession_refused`` (already
     retired, or a cycle), 422 the same agent twice."""
-    successions = app.succession_service
+    successions = app.services.succession_service
     if payload.dry_run:
         preview = await successions.preview(name, payload.successor, credential)
         return RetirePreviewOut.from_preview(preview)
@@ -205,7 +205,7 @@ async def retire_agent(
 @router.get("/admin/successions", response_model=list[SuccessionOut])
 async def list_successions(credential: CredentialDep, app: AppDep) -> list[SuccessionOut]:
     """Standing successions, newest first (admin-gated, ADR 0113)."""
-    rows = await app.succession_service.list_successions(credential)
+    rows = await app.services.succession_service.list_successions(credential)
     return [SuccessionOut.from_succession(s) for s in rows]
 
 
@@ -217,7 +217,7 @@ async def undo_succession(
     0113): the successor stops owning the memories. The retired agent
     stays revoked; activating it again issues a new key. 404 when no
     succession retires that agent."""
-    succession = await app.succession_service.undo(retired, credential)
+    succession = await app.services.succession_service.undo(retired, credential)
     return SuccessionOut.from_succession(succession)
 
 
@@ -235,7 +235,7 @@ async def offboard_owner(
     belongs to the same owner, or a cycle), 409 ``offboard_changed`` when the agents are no longer planned as the
     request's ``expected_agents`` (required when applying), 422 ``retire`` without or ``revoke`` with a
     successor."""
-    offboarding = app.offboarding_service
+    offboarding = app.services.offboarding_service
     mode = OffboardMode(payload.mode)
     if payload.dry_run:
         result = await offboarding.preview(alias, mode, payload.successor, credential)

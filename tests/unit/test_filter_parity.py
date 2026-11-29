@@ -134,7 +134,8 @@ def _captured(spy: _Spy) -> EntryFilters:
 
 async def _rest(method: str, path: str, params: dict[str, Any], key: str) -> EntryFilters:
     spy = _Spy()
-    app = replace(make_hivemind_app(), search_service=spy, read_service=spy)
+    app = make_hivemind_app()
+    app = replace(app, services=replace(app.services, search_service=spy, read_service=spy))
     app.authenticator.add_key(  # type: ignore[attr-defined]
         "key-portal",
         Credential(user_id="p", agent_name="p", access_controlled=True),

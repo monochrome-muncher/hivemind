@@ -95,7 +95,9 @@ def test_payload_nesting_is_capped_and_compact_size_is_measured() -> None:
 async def test_a_deep_payload_is_refused_on_rest_and_mcp_before_embedding() -> None:
     app = make_hivemind_app()
     embedder = CountingEmbedder()
-    app = replace(app, write_service=WriteService(app.store, embedder))  # type: ignore[arg-type]
+    app = replace(
+        app, services=replace(app.services, write_service=WriteService(app.store, embedder))
+    )  # type: ignore[arg-type]
     async with make_client(app) as client:
         resp = await client.post(
             "/v1/entries",

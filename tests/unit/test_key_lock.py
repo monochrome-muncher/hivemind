@@ -125,7 +125,7 @@ async def test_the_audit_row_is_an_agent_key_row_with_the_fingerprint_and_no_key
     async with make_client(app) as client:
         await client.post("/v1/portal/key/lock", headers={"X-API-Key": key})
         await client.post("/v1/portal/key/lock", headers={"X-API-Key": key})  # refused: locked
-    rows = await app.access_service.list_audit(
+    rows = await app.services.access_service.list_audit(
         ADMIN, AuditFilters(action=AuditAction.AGENT_KEY_LOCK), 10
     )
     [row] = rows  # a second press audits nothing

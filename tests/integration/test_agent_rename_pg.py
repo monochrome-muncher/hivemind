@@ -74,10 +74,10 @@ async def world():
     admin_key = await _issue_admin(dsn, actor="test")
     w = World(client, dsn, admin_key)
     admin = await auth.verify(admin_key)
-    w.fleet = (await app.access_service.create_fleet("blue", admin)).id
+    w.fleet = (await app.services.access_service.create_fleet("blue", admin)).id
     for name in ("bob", "amy"):
         await store.register_agent(name, "owner")
-        _, w.keys[name] = await app.access_service.activate(
+        _, w.keys[name] = await app.services.access_service.activate(
             name, TrustLevel.CONTRIBUTOR, w.fleet, admin
         )
     try:

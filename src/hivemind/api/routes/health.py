@@ -43,7 +43,7 @@ async def metrics(app: AppDep) -> MetricsOut:
     is operational data (usage volume, fleet writes, trust-level
     distribution, pending-agent count). Makes the SPEC §10
     usage-based triggers measurable (pair with the §1.1 eval harness)."""
-    report = await app.metrics_service.usage_report()
+    report = await app.services.metrics_service.usage_report()
     return MetricsOut(
         entries=EntriesMetrics(**asdict(report.entries)),
         fleets=FleetsMetrics(**asdict(report.fleets)),

@@ -28,7 +28,7 @@ TODAY = FIXED_NOW.date().isoformat()
 
 async def _app():  # type: ignore[no-untyped-def]
     app = make_hivemind_app()
-    app.fleet_activity_service._wall_clock = lambda: FIXED_NOW
+    app.services.fleet_activity_service._wall_clock = lambda: FIXED_NOW
     blue = await app.store.create_fleet("blue")
     for name in ("carol", "bob", "alice"):
         await app.store.register_agent(name)

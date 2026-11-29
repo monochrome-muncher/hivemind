@@ -21,7 +21,7 @@ from hivemind.mcp.app import McpHivemind
 from hivemind.mcp.metrics import McpMetrics
 from hivemind.mcp.server import build_server
 from hivemind.ports import Authenticator, Credential, Embedder, HealthPort, Store
-from hivemind.services.wiring import build_services, log_startup
+from hivemind.services.wiring import build_services_for, log_startup
 
 logger = logging.getLogger(__name__)
 
@@ -289,15 +289,12 @@ def build_http_app(
 
     # Opt-in (ADR 0104).
     metrics = McpMetrics() if settings.mcp_metrics_enabled else None
-    search_config = settings.search_config()
-    extractor = build_extractor(settings)
-    services = build_services(
+    services = build_services_for(
+        settings,
         store,
         embedder,
-        search_config,
-        extractor=extractor,
+        extractor=build_extractor(settings),
         authenticator=authenticator,
-        require_stored_keys=settings.require_stored_keys,
     )
     template = McpHivemind.from_services(
         services,

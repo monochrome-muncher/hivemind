@@ -83,14 +83,16 @@ async def create_entry(
         raise api_error(422, "invalid_entry", str(exc)) from exc
     try:
         if check:
-            checked = await app.write_service.check(draft, writer=credential.visibility())
+            checked = await app.services.write_service.check(draft, writer=credential.visibility())
             return JSONResponse(
                 CheckOut(
                     related=[RelatedOut.from_related(r) for r in checked.related],
                     warnings=[WarningOut.from_warning(w) for w in checked.warnings],
                 ).model_dump(mode="json")
             )
-        written = await app.write_service.write_and_relate(draft, writer=credential.visibility())
+        written = await app.services.write_service.write_and_relate(
+            draft, writer=credential.visibility()
+        )
     except InvalidInput as exc:  # e.g. an unknown see_also entry
         raise api_error(422, "invalid_entry", str(exc)) from exc
     out = EntryOut.from_entry(written.entry)
@@ -124,7 +126,9 @@ async def get_entries(
     its feedback like ``GET /v1/entries/{id}``. Ids that name nothing
     the caller may read are listed in ``not_found`` (ADR 0033: the same
     answer for "invisible" and "does not exist")."""
-    batch = await app.read_service.entries(request.entry_ids, visibility=credential.visibility())
+    batch = await app.services.read_service.entries(
+        request.entry_ids, visibility=credential.visibility()
+    )
     return EntriesOut(
         entries=[EntryOut.from_detail(d) for d in batch.entries],
         not_found=list(batch.not_found),
@@ -176,7 +180,7 @@ async def list_entries(
         unverified=unverified,
         relied_on_changed=relied_on_changed,
     )
-    entries = await app.read_service.list(
+    entries = await app.services.read_service.list(
         filters,
         limit=limit,
         offset=offset if offset is not None else 0,
@@ -220,5 +224,5 @@ async def withdraw(
     404 unknown entry, 403 non-author, 409 already inactive.
     """
     return EntryOut.from_entry(
-        await app.governance_service.withdraw(credential, entry_id, request.reason)
+        await app.services.governance_service.withdraw(credential, entry_id, request.reason)
     )

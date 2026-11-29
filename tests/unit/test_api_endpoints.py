@@ -579,7 +579,7 @@ class TestSearchWhileEmbedderDown:
             async def boom(text):
                 raise EmbeddingError("embedding endpoint is down")
 
-            app.search_service._embedder.embed_text = boom  # type: ignore[attr-defined]
+            app.services.search_service._embedder.embed_text = boom  # type: ignore[attr-defined]
             resp = await client.post(
                 "/v1/search", json={"query": "gamma rollout"}, headers={"X-API-Key": "key-alice"}
             )
@@ -597,7 +597,7 @@ class TestSearchClosestHeader:
         from hivemind.embeddings import EmbeddingError
 
         app = make_hivemind_app()
-        service = app.search_service
+        service = app.services.search_service
         client = make_client(app)
         async with client:
             await post_entry(client, "key-alice", "gamma rollout note", agent="a")
@@ -894,7 +894,7 @@ class TestAccessEndpoints:
             "alice", trust_level=TrustLevel.CONTRIBUTOR, home_fleet_id=fa.id
         )
         admin = Credential(user_id="admin", is_admin=True)
-        await app.merge_service.merge(fb.id, admin, target_fleet_id=fa.id)
+        await app.services.merge_service.merge(fb.id, admin, target_fleet_id=fa.id)
         client = make_client(app)
         async with client:
             resp = await client.patch(

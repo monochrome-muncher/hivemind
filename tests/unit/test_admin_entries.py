@@ -361,7 +361,7 @@ async def test_admin_restore_puts_the_memory_back_and_is_audited() -> None:
 async def test_restore_audits_the_reason_trimmed_like_a_redaction() -> None:
     app, _, _, _, in_blue, _ = await _seed()
     await app.store.withdraw_entry(in_blue.id, "wrong", by_user="admin")
-    await app.governance_service.restore(ADMIN_CRED, in_blue.id, "  it was right \n")
+    await app.services.governance_service.restore(ADMIN_CRED, in_blue.id, "  it was right \n")
     [record] = await app.store.list_audit(AuditFilters(action=AuditAction.ENTRY_RESTORE), 10)
     assert record.detail["reason"] == "it was right"
 
@@ -390,7 +390,7 @@ async def test_restore_service_refuses_a_non_admin_itself() -> None:
     await app.store.withdraw_entry(mine.id, "r", by_user="alice")
     owner = Credential(user_id="alice", agent_name="alice", access_controlled=True)
     with pytest.raises(PermissionDenied):
-        await app.governance_service.restore(owner, mine.id, "back")
+        await app.services.governance_service.restore(owner, mine.id, "back")
     stored = await app.store.get_entry(mine.id)
     assert stored is not None and stored.state is EntryState.WITHDRAWN
 
@@ -515,7 +515,7 @@ async def test_the_feedback_log_service_follows_the_callers_visibility() -> None
         trust_level=TrustLevel.LURKER,
         home_fleet_id=blue.id,
     )
-    rows = await app.feedback_service.feedback_log(
+    rows = await app.services.feedback_service.feedback_log(
         lurker, FeedbackLogFilters(reporter="zed"), limit=10
     )
     assert [r.feedback.entry_id for r in rows] == [in_blue.id]
@@ -664,5 +664,5 @@ async def test_the_flag_backlog_service_follows_the_callers_visibility() -> None
         trust_level=TrustLevel.LURKER,
         home_fleet_id=blue.id,
     )
-    rows = await app.feedback_service.flag_backlog(lurker, limit=10)
+    rows = await app.services.feedback_service.flag_backlog(lurker, limit=10)
     assert [r.entry_id for r in rows] == [in_blue.id]

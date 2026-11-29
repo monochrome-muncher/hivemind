@@ -208,7 +208,7 @@ def test_the_agent_facing_hit_shapes_never_carry_the_explanation() -> None:
 
 
 async def test_the_service_parts_reproduce_every_hits_score_exactly(w: World) -> None:
-    hits = await w.app.search_service.search_result(QUERY, explain=True)
+    hits = await w.app.services.search_service.search_result(QUERY, explain=True)
     assert len(hits.hits) == 4
     for hit in hits.hits:
         assert hit.explain is not None
@@ -221,5 +221,5 @@ async def test_the_service_parts_reproduce_every_hits_score_exactly(w: World) ->
 
 
 async def test_the_service_computes_no_explanation_unless_asked(w: World) -> None:
-    hits = await w.app.search_service.search_result(QUERY)
+    hits = await w.app.services.search_service.search_result(QUERY)
     assert all(hit.explain is None for hit in hits.hits)

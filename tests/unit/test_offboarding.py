@@ -257,7 +257,7 @@ async def test_an_apply_without_the_preview_is_a_422(w: World) -> None:
 async def test_an_apply_is_refused_when_the_agents_changed_since_the_preview(w: World) -> None:
     preview = await offboard(w, "revoke", None, dry_run=True)
     shown = [{"name": a["name"], "action": a["action"]} for a in preview.json()["agents"]]
-    await w.app.access_service.revoke("jane-b", ADMIN)
+    await w.app.services.access_service.revoke("jane-b", ADMIN)
     stale = await post(w, {"mode": "revoke", "dry_run": False, "expected_agents": shown})
     assert (stale.status_code, stale.json()["error"]["code"]) == (409, "offboard_changed")
     assert "jane-b" in stale.json()["error"]["message"]

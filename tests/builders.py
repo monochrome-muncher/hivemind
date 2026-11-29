@@ -315,7 +315,7 @@ class World:
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=create_app(self.app)), base_url="http://t"
         )
-        self.successions = self.app.succession_service
+        self.successions = self.app.services.succession_service
         self.blue = ""
         self.red = ""
 
@@ -423,5 +423,7 @@ async def active_agent(app: HivemindApp, name: str = "alice") -> str:
     """Register ``name`` in a fleet of its own and activate it; the key of its agent."""
     fleet = await app.store.create_fleet(f"fleet-{name}")
     await app.store.register_agent(name)
-    _, key = await app.access_service.activate(name, TrustLevel.CONTRIBUTOR, fleet.id, ADMIN)
+    _, key = await app.services.access_service.activate(
+        name, TrustLevel.CONTRIBUTOR, fleet.id, ADMIN
+    )
     return key
