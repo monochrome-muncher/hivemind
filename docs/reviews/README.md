@@ -30,5 +30,6 @@ Security, performance and design reviews of Hivemind, kept as a record of what w
 | 2026-11-27 | [Docs for humans and agents](2026-11-27-docs-review.md): the READMEs, DEPLOY.md, AGENTS.md, CONTEXT.md, ROADMAP.md and the skills checked against v2.33.2; small drift fixed, plain voice in SPEC/CONTEXT/ROADMAP and new screenshots left to the owner | a8677a2 |
 | 2026-11-28 | [Changes since 2.33.2](2026-11-28-review-since-2-33-2.md): the docs PRs, the harness fixes including the Hermes incognito gateway check, and the client packages' reminder tracker, helpers and formats; two bugs and a gap in the gateway check fixed | bfdac26 |
 | 2026-11-29 | [Test suite review](2026-11-29-test-suite-review.md): every suite timed (server, plugin, client packages, CI); a flaky Postgres vector test fixed in #551, the CPU-bound CI test job split into three shards in #552 | 7cfc95a |
+| 2026-11-29 | [Bug and security hunt](2026-11-29-bug-security-hunt.md): everything since the last weekly audit (#495 to #560) read line by line, the rest read and fuzzed over MCP and REST on both stores; one low bug (a lone surrogate in an entry id broke the answer) fixed in #561, the two API key formats found to make no security difference | b1c38a2 |
 
 Retrieval measurements live in [retrieval-experiments.md](../retrieval-experiments.md), and research proposals in [proposals/](../proposals/).
