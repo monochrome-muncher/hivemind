@@ -38,7 +38,7 @@ async def pg():
 async def test_case_variant_registrations_are_serialised(pg) -> None:
     # A registration of `bob` that is still uncommitted must hold off one of
     # `Bob`, or both would pass the folded check (ADR 0045).
-    pool = await pg._ensure_pool()
+    pool = await pg._pool.get()
     async with pool.acquire() as conn:
         tx = conn.transaction()
         await tx.start()
@@ -57,7 +57,7 @@ async def test_case_variant_registrations_are_serialised(pg) -> None:
 
 async def test_legacy_case_variants_still_resolve_exactly(pg) -> None:
     # Names that already coexist (registered before ADR 0045) stay usable.
-    pool = await pg._ensure_pool()
+    pool = await pg._pool.get()
     async with pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO agents (name, status, trust_level) VALUES ('carol', 'pending', 0), "

@@ -62,7 +62,7 @@ async def test_verify_threads_the_key_fingerprint_into_the_credential() -> None:
         }
     )
     auth = PgAuthenticator("postgresql://example/db")
-    with patch("hivemind.store.auth.make_pool", new=AsyncMock(return_value=_FakePool(conn))):
+    with patch("hivemind.store.pool.make_pool", new=AsyncMock(return_value=_FakePool(conn))):
         credential = await auth.verify(raw_key)
     assert credential is not None and credential.is_admin
     # The fingerprint is the first 12 hex chars of the STORED hash (what

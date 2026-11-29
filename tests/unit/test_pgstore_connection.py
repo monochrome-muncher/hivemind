@@ -76,7 +76,7 @@ def _store(
     log: list[str] = []
     pool = FakePool(FakeConn(log, fetchval=fetchval, rows=rows), log)
     store = PgStore("postgresql://example/db", timeouts=PoolTimeouts(acquire=3.5))
-    store._pool = pool  # type: ignore[assignment]
+    store._pool._pool = pool  # type: ignore[assignment]
     return store, pool, log
 
 
@@ -121,3 +121,15 @@ async def test_an_error_inside_the_transaction_rolls_back_and_releases() -> None
         async with store._transaction():
             raise Boom
     assert log == ["acquire", "begin", "rollback", "release"]
+
+
+async def test_the_database_check_logs_an_outage_once_with_its_cause(caplog) -> None:
+    """ADR 0037: the probe response never carries the cause, so the store
+    logs it — once per outage, not on every probe."""
+    store = PgStore("postgresql://nobody@127.0.0.1:1/nothing")
+    with caplog.at_level("WARNING", logger="hivemind.store.pgstore"):
+        results = [await store.health_check() for _ in range(3)]
+    assert results == [False, False, False]
+    failures = [r for r in caplog.records if "health check failing" in r.getMessage()]
+    assert len(failures) == 1
+    assert "Error" in failures[0].getMessage()  # the exception class is named
