@@ -104,3 +104,11 @@ launcher does not merge into it, so the overlay is skipped and it says so
 on stderr: an `{env:...}` entry then has nothing to send, but a server with
 a literal key in config may still load; unset the variable or switch that
 entry off yourself.
+
+OpenCode v2 can run a background service (`opencode service start`) that
+`opencode run` attaches to, with the environment it started with (checked
+with 2.4.2). While one is alive the launcher refuses (exit 1) and names its pid,
+because the session would not be incognito: run `opencode service stop`,
+or add `--standalone` to use a private server. A service started by an
+incognito session is reused by later normal sessions, so run
+`opencode service stop` afterwards to get Hivemind back.

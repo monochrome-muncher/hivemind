@@ -64,6 +64,9 @@ the client packages parses, validates or redacts a key by its shape (searched
 for `hm_` patterns). So the difference has **no security relevance**; unifying
 it is cosmetic and stays your call.
 
+Update: decided the same day; the CLI now issues keys in the server's format from one
+shared function, and earlier hex keys keep working (ADR 0170).
+
 ## What was checked and came out clean
 
 **The refactors #554-#560**

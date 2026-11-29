@@ -23,6 +23,7 @@ import sys
 import asyncpg
 import pytest
 from tests.pg import ensure_migrated, exec_sql, fetch_rows, reset_tables
+from tests.unit.test_key_format import KEY_FORMAT
 
 from hivemind.config import Settings
 from hivemind.domain import TrustLevel
@@ -265,7 +266,7 @@ async def test_no_raw_key_appears_in_any_audit_row_on_either_path(dsn: str) -> N
     assert len(rows) == 12  # 6 CLI rows + 5 admin-key rows + 1 registration
     docs = [r["doc"] for r in rows]
     for raw in raw_keys:
-        assert raw.startswith("hm_")
+        assert KEY_FORMAT.fullmatch(raw)  # one format on both paths
         for doc in docs:
             assert raw not in doc
             # Nor the secret part without its prefix.

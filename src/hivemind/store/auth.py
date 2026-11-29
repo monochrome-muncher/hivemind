@@ -4,7 +4,6 @@ hashes (SPEC §8.1); the pool opens lazily, like ``PgStore``'s."""
 from __future__ import annotations
 
 import logging
-import secrets
 import time
 
 import asyncpg
@@ -26,6 +25,7 @@ from hivemind.store.credential_sql import (
     insert_admin_key,
     insert_audit,
     key_hash,
+    new_raw_key,
     replace_org_key,
     swap_agent_key,
 )
@@ -70,11 +70,6 @@ _LOCK_AGENT_KEY = (
     "UPDATE credentials SET locked_at = now() WHERE kind = 'agent' AND agent_name = $1 "
     "AND starts_with(key_hash, $2) AND locked_at IS NULL RETURNING key_hash"
 )
-
-
-def _generate_key() -> str:
-    """A fresh API key, returned to the caller once; only its hash is persisted."""
-    return "hm_" + secrets.token_urlsafe(32)
 
 
 async def _record_use(conn: asyncpg.Connection, stored_hash: str, key_id: str) -> None:
@@ -191,7 +186,7 @@ class PgAuthenticator:
     async def issue_agent_key(self, agent_name: str) -> str:
         """Issue an agent key, returning the raw secret once. Under the agent row's lock and only
         while ``active``, so a racing revoke leaves no key (ADR 0039); one live key per agent."""
-        raw_key = _generate_key()
+        raw_key = new_raw_key()
         async with self._pool.transaction() as conn:
             status = await conn.fetchval(LOCK_AGENT_STATUS, agent_name)
             if status is None:
@@ -208,7 +203,7 @@ class PgAuthenticator:
         """Swap an active agent's key (ADR 0108). Delete, insert and audit row share one transaction
         under the agent row's lock: never zero or two keys, and a racing revoke leaves none (ADR
         0039)."""
-        raw_key = _generate_key()
+        raw_key = new_raw_key()
         async with self._pool.transaction() as conn:
             status = await conn.fetchval(LOCK_AGENT_STATUS, agent_name)
             if status is None:
@@ -254,14 +249,14 @@ class PgAuthenticator:
     async def rotate_org_key(self) -> str:
         """Rotate the org key (ADR 0031), returning the new secret once; prior org keys stop
         working."""
-        raw_key = _generate_key()
+        raw_key = new_raw_key()
         async with self._pool.transaction() as conn:
             await replace_org_key(conn, raw_key)
         return raw_key
 
     async def issue_admin_key(self) -> str:
         """Issue an admin key; return the raw secret once."""
-        raw_key = _generate_key()
+        raw_key = new_raw_key()
         async with self._pool.acquire() as conn:
             await insert_admin_key(conn, raw_key)
         return raw_key
