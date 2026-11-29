@@ -14,7 +14,7 @@
 // (h()) and never through an HTML-parsing sink; the agent key lives in
 // sessionStorage for this tab only, in its own slot; one key at a time.
 
-import { $, h, api, hooks, hasKey, setKey, clearKey, closeModal, openModal, guarded, refusedMessage, showLogin, showShell, parseHash, state, refusal, isMine, fleetName, levelName, viewHref, canPin, PIN_REMINDER } from "./session.js";
+import { $, h, api, hooks, hasKey, setKey, clearKey, closeModal, openModal, guarded, refusedMessage, showLogin, showShell, renderPage, parseHash, state, refusal, isMine, fleetName, levelName, viewHref, canPin, PIN_REMINDER } from "./session.js";
 import { closeDrawer, configureDrawer, initDrawer } from "./drawer.js";
 import { viewMemories, viewAttention, viewGiven, viewReceived, viewFleet, viewSearch, viewHistory, viewRelied } from "./views.js";
 import { viewCleanup } from "./cleanup.js";
@@ -22,7 +22,6 @@ import { viewCleanup } from "./cleanup.js";
 const VIEWS = { memories: viewMemories, attention: viewAttention, relied: viewRelied, given: viewGiven, received: viewReceived, fleet: viewFleet, search: viewSearch, history: viewHistory, cleanup: viewCleanup };
 
 let renderToken = 0;
-let currentContainer = null;
 
 async function route() {
   if (!hasKey()) { showLogin(); return; }
@@ -35,21 +34,7 @@ async function route() {
   const name = Object.prototype.hasOwnProperty.call(VIEWS, requested) ? requested : "memories";
   const view = VIEWS[name];
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
-  const page = $("view");
-  if (!page.firstChild) page.append(h("p", { class: "loading", text: "Loading…" }));
-  // Each navigation renders into its own container, which replaces the
-  // page only if no newer navigation started meanwhile (as in the admin panel).
-  const container = h("div", { class: "view-inner" });
-  if (currentContainer) currentContainer.dataset.superseded = "1";
-  currentContainer = container;
-  try {
-    await guarded(() => view(container));
-    if (mine === renderToken) page.replaceChildren(container);
-  } catch (err) {
-    if (mine !== renderToken) return;
-    page.replaceChildren(h("div", { class: "card" }, h("div", { class: "card-body" },
-      h("p", { class: "form-error", text: `Could not load this page: ${err.message}` }))));
-  }
+  await renderPage($("view"), (container) => guarded(() => view(container)), () => mine === renderToken);
 }
 
 /**

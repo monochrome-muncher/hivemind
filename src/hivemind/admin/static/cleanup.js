@@ -5,7 +5,7 @@
 // it writes no memory.
 
 import {
-  api, guarded, h, hooks, toast, openModal, closeModal, fmtAgo, fmtTime, fleetName, card, table, plural, localInputValue, typedConfirm,
+  api, guarded, h, hooks, toast, openModal, closeModal, fmtAgo, fmtTime, fleetName, card, table, plural, localInputValue, typedConfirm, previewer,
 } from "./core.js";
 import { cleanupBlocks } from "./cleanupblocks.js";
 
@@ -35,7 +35,6 @@ export function cleanupDialog(agent, onDone) {
       : "Revokes its key after the cleanup, as its own entry in the audit log. An undo does not un-revoke it." }));
   const confirm = typedConfirm({ id: "cl-confirm", expected: agent.name, hidden: true });
   let current = null; // { preview, restore }
-  let ticket = 0;
 
   const bounds = () => {
     if (!since.value) throw new Error("Choose when the window starts.");
@@ -43,34 +42,32 @@ export function cleanupDialog(agent, onDone) {
     if (until.value) body.until = new Date(until.value).toISOString();
     return body;
   };
-  const run = async () => {
-    const mine = ++ticket;
-    current = null;
-    confirm.field.hidden = true;
-    let window;
-    try { window = bounds(); } catch (err) { holder.replaceChildren(h("p", { class: "form-error", text: err.message })); return; }
-    holder.replaceChildren(h("p", { class: "muted", text: `Looking at what ${agent.name} wrote…` }));
-    try {
-      const preview = await guarded(() => api("POST", `admin/agents/${encodeURIComponent(agent.name)}/cleanup`, { body: { ...window, dry_run: true } }));
-      if (mine !== ticket || !preview) return;
+  const previewing = previewer({
+    holder,
+    loading: `Looking at what ${agent.name} wrote…`,
+    buildBody: bounds,
+    request: (window) => guarded(() => api("POST", `admin/agents/${encodeURIComponent(agent.name)}/cleanup`, { body: { ...window, dry_run: true } })),
+    show: (preview) => {
       const restore = restoreBlock(preview);
       current = { preview, restore };
-      holder.replaceChildren(
+      return [
         h("p", { class: "small muted", text: `Window: ${fmtTime(preview.since)} to ${fmtTime(preview.until)}. Memories count by when they were written, ratings by when they were last changed.` }),
         ...(preview.nothing_to_clean ? [h("p", { class: "callout small", text: "This agent wrote nothing and rated nothing in this window." })] : []),
-        withdrawBlock(preview), ratingsBlock(preview), restore.el);
-      confirm.field.hidden = false;
-    } catch (err) {
-      if (mine === ticket) holder.replaceChildren(h("p", { class: "form-error", text: err.message }));
-    }
+        withdrawBlock(preview), ratingsBlock(preview), restore.el];
+    },
+    onShown: () => { confirm.field.hidden = false; },
+  });
+  const run = () => {
+    current = null;
+    confirm.field.hidden = true;
+    return previewing.run();
   };
   // A change of the window discards the preview: Clean up needs a fresh one.
   const reset = () => {
-    ticket += 1;
     current = null;
     confirm.field.hidden = true;
     confirm.input.value = "";
-    holder.replaceChildren();
+    previewing.clear();
   };
   since.addEventListener("input", reset);
   until.addEventListener("input", reset);

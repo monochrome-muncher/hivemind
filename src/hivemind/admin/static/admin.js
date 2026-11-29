@@ -51,7 +51,7 @@
 // sessionStorage for this tab only; a new key is shown once.
 
 import {
-  $, h, api, hooks, hasKey, setKey, clearKey, closeModal, guarded, showLogin, showShell, parseHash, fleetName, memoriesHref, feedbackHref, agentHref,
+  $, h, api, hooks, hasKey, setKey, clearKey, closeModal, guarded, showLogin, showShell, renderPage, parseHash, fleetName, memoriesHref, feedbackHref, agentHref,
 } from "./core.js";
 import { closeDrawer, configureDrawer, initDrawer } from "./drawer.js";
 import { viewOverview } from "./overview.js";
@@ -75,7 +75,6 @@ const VIEWS = {
 const NAV_PARENT = { agent: "agents", owner: "agents", fleet: "fleets" };
 
 let renderToken = 0;
-let currentContainer = null;
 
 async function route() {
   if (!hasKey()) { showLogin(); return; }
@@ -86,26 +85,8 @@ async function route() {
   const view = typeof selectedView === "function" ? selectedView : viewOverview;
   const navName = NAV_PARENT[name] || name;
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === navName));
-  const page = $("view");
   const mine = ++renderToken;
-  if (!page.firstChild) page.append(h("p", { class: "loading", text: "Loading…" }));
-  // Each navigation renders into its own container, which replaces the page
-  // only if no newer navigation started meanwhile. The container stays the
-  // view's root for later re-renders (tabs, filters); once superseded it is
-  // detached, so a late render into it is invisible.
-  const container = h("div", { class: "view-inner" });
-  // Tell the previous view it is superseded, so a late callback of it (the
-  // Memories view syncing the hash) leaves the new navigation alone.
-  if (currentContainer) currentContainer.dataset.superseded = "1";
-  currentContainer = container;
-  try {
-    await guarded(() => view(container));
-    if (mine === renderToken) page.replaceChildren(container);
-  } catch (err) {
-    if (mine !== renderToken) return;
-    page.replaceChildren(h("div", { class: "card" }, h("div", { class: "card-body" },
-      h("p", { class: "form-error", text: `Could not load this page: ${err.message}` }))));
-  }
+  await renderPage($("view"), (container) => guarded(() => view(container)), () => mine === renderToken);
 }
 
 function signOut(message) {

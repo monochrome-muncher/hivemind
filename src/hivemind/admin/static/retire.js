@@ -4,7 +4,7 @@
 // Retiring revokes the agent's key; the successor then owns every memory the agent wrote.
 
 import {
-  api, guarded, h, hooks, state, toast, openModal, closeModal, fmtAgo, fmtTime, card, table, plural, typedConfirm,
+  api, guarded, h, hooks, state, toast, openModal, closeModal, fmtAgo, fmtTime, card, table, plural, typedConfirm, previewer,
 } from "./core.js";
 
 function previewBlock(preview) {
@@ -38,24 +38,24 @@ export function retireDialog(agent, onDone) {
   const holder = h("div");
   const confirm = typedConfirm({ id: "rt-confirm", expected: agent.name, hidden: true });
   let current = null;
-  let ticket = 0;
 
-  const preview = async () => {
-    const mine = ++ticket;
+  const previewing = previewer({
+    holder,
+    loading: "Counting what passes over…",
+    buildBody: () => ({ successor: select.value }),
+    request: (body) => guarded(() => api("POST", `admin/agents/${encodeURIComponent(agent.name)}/retire`, { body: { ...body, dry_run: true } })),
+    show: (result, body) => {
+      current = body.successor;
+      return previewBlock(result);
+    },
+    onShown: () => { confirm.field.hidden = false; },
+  });
+  const preview = () => {
     current = null;
     confirm.field.hidden = true;
     confirm.input.value = "";
-    if (!select.value) { holder.replaceChildren(); return; }
-    holder.replaceChildren(h("p", { class: "muted", text: "Counting what passes over…" }));
-    try {
-      const result = await guarded(() => api("POST", `admin/agents/${encodeURIComponent(agent.name)}/retire`, { body: { successor: select.value, dry_run: true } }));
-      if (mine !== ticket || !result) return;
-      current = select.value;
-      holder.replaceChildren(...previewBlock(result));
-      confirm.field.hidden = false;
-    } catch (err) {
-      if (mine === ticket) holder.replaceChildren(h("p", { class: "form-error", text: err.message }));
-    }
+    if (!select.value) { previewing.clear(); return; }
+    return previewing.run();
   };
   select.addEventListener("change", preview);
 

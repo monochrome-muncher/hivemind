@@ -5,7 +5,7 @@
 // apply. Neither writes a memory or changes a key.
 
 import {
-  api, guarded, h, hooks, state, toast, openModal, closeModal, fmtAgo, fmtNum, fmtTime, link, memoriesHref, card, table, plural, typedConfirm,
+  api, guarded, h, hooks, state, toast, openModal, closeModal, fmtAgo, fmtNum, fmtTime, link, memoriesHref, card, table, plural, typedConfirm, previewer,
 } from "./core.js";
 import { openEntry } from "./drawer.js";
 
@@ -105,7 +105,6 @@ export function mergeDialog(source, onDone) {
   const holder = h("div");
   const confirm = typedConfirm({ id: "mg-confirm", expected: source.name, hidden: true });
   let current = null; // { body, checklist }
-  let ticket = 0;
 
   const targetBody = () => {
     if (select.value === NEW) {
@@ -116,35 +115,33 @@ export function mergeDialog(source, onDone) {
     if (!select.value) throw new Error("Choose a fleet to merge into.");
     return { target_fleet_id: select.value };
   };
-  const run = async () => {
-    const mine = ++ticket;
-    current = null;
-    confirm.field.hidden = true;
-    let target;
-    try { target = targetBody(); } catch (err) { holder.replaceChildren(h("p", { class: "form-error", text: err.message })); return; }
-    holder.replaceChildren(h("p", { class: "muted", text: "Looking at both fleets…" }));
-    try {
-      const preview = await guarded(() => api("POST", `admin/fleets/${encodeURIComponent(source.id)}/merge`, { body: { ...target, dry_run: true } }));
-      if (mine !== ticket || !preview) return;
+  const previewing = previewer({
+    holder,
+    loading: "Looking at both fleets…",
+    buildBody: targetBody,
+    request: (target) => guarded(() => api("POST", `admin/fleets/${encodeURIComponent(source.id)}/merge`, { body: { ...target, dry_run: true } })),
+    show: (preview, target) => {
       const checklist = preview.pins.length ? pinChecklist(preview) : null;
       current = { target, checklist };
-      holder.replaceChildren(
+      return [
         h("div", { class: "merge-sides" }, side(preview.source), side(preview.target)),
         h("p", { class: "callout callout-warn small" },
           `${source.name} gives up all its memories and agents to ${preview.target.name}. Agents keep their keys and read the merged pool from their next request. ${lockNote(totalOf(preview.source.entries))} You can undo it from the list of merges.`),
-        ...[checklist && checklist.el, duplicatesBlock(preview)].filter(Boolean));
-      confirm.field.hidden = false;
-    } catch (err) {
-      if (mine === ticket) holder.replaceChildren(h("p", { class: "form-error", text: err.message }));
-    }
+        ...[checklist && checklist.el, duplicatesBlock(preview)].filter(Boolean)];
+    },
+    onShown: () => { confirm.field.hidden = false; },
+  });
+  const run = () => {
+    current = null;
+    confirm.field.hidden = true;
+    return previewing.run();
   };
   // Any change of target discards the preview: Merge needs a fresh one.
   const reset = () => {
-    ticket += 1;
     current = null;
     confirm.field.hidden = true;
     confirm.input.value = "";
-    holder.replaceChildren();
+    previewing.clear();
   };
   select.addEventListener("change", () => {
     reset();
@@ -208,7 +205,6 @@ export function moveDialog(source, onDone) {
     : h("p", { class: "muted small", text: "No agent has this fleet as its home fleet." });
   const confirm = typedConfirm({ id: "mv-confirm", expected: source.name, hidden: true });
   let current = null; // { body, checklist, agents }
-  let ticket = 0;
 
   const chosen = () => boxes.filter((b) => b.box.checked).map((b) => b.a.name);
   const targetBody = () => {
@@ -222,27 +218,16 @@ export function moveDialog(source, onDone) {
     if (!select.value) throw new Error("Choose a fleet to move the agents into.");
     return { agents, target_fleet_id: select.value };
   };
-  const reset = () => {
-    ticket += 1;
-    current = null;
-    confirm.field.hidden = true;
-    confirm.input.value = "";
-    holder.replaceChildren();
-  };
-  const run = async () => {
-    const mine = ++ticket;
-    current = null;
-    confirm.field.hidden = true;
-    let body;
-    try { body = targetBody(); } catch (err) { holder.replaceChildren(h("p", { class: "form-error", text: err.message })); return; }
-    holder.replaceChildren(h("p", { class: "muted", text: "Looking at what would move…" }));
-    try {
-      const preview = await guarded(() => api("POST", `admin/fleets/${encodeURIComponent(source.id)}/move`, { body: { ...body, dry_run: true } }));
-      if (mine !== ticket || !preview) return;
+  const previewing = previewer({
+    holder,
+    loading: "Looking at what would move…",
+    buildBody: targetBody,
+    request: (body) => guarded(() => api("POST", `admin/fleets/${encodeURIComponent(source.id)}/move`, { body: { ...body, dry_run: true } })),
+    show: (preview, body) => {
       const checklist = preview.pins.length ? pinChecklist(preview, `${preview.target.name}'s pins and the pins that move with the memories come to`) : null;
       current = { body, checklist };
       const stay = preview.staying_agents;
-      holder.replaceChildren(
+      return [
         h("div", { class: "merge-sides" }, side(preview.source), side(preview.target)),
         h("p", { class: "callout callout-warn small" },
           `${plural(preview.leaving, "memory", "memories")} ${preview.leaving === 1 ? "leaves" : "leave"} ${source.name} with ${preview.agents.join(", ")} (${preview.agents.length === 1 ? "the fleet memories it wrote" : "the fleet memories they wrote"}).`,
@@ -253,11 +238,20 @@ export function moveDialog(source, onDone) {
             ? ` ${stay.join(", ")} stay${stay.length === 1 ? "s" : ""} in ${source.name} and lose access to ${preview.leaving === 1 ? "the memory that leaves" : `the ${fmtNum(preview.leaving)} memories that leave`} (privileged agents can still read them as foreign entries).`
             : ` No agent stays in ${source.name}.`,
           ` Keys do not change. ${lockNote(preview.leaving)} You can undo it from the list below the fleets.`),
-        checklist && checklist.el);
-      confirm.field.hidden = false;
-    } catch (err) {
-      if (mine === ticket) holder.replaceChildren(h("p", { class: "form-error", text: err.message }));
-    }
+        ...(checklist ? [checklist.el] : [])];
+    },
+    onShown: () => { confirm.field.hidden = false; },
+  });
+  const run = () => {
+    current = null;
+    confirm.field.hidden = true;
+    return previewing.run();
+  };
+  const reset = () => {
+    current = null;
+    confirm.field.hidden = true;
+    confirm.input.value = "";
+    previewing.clear();
   };
   for (const { box } of boxes) box.addEventListener("change", reset);
   select.addEventListener("change", () => {

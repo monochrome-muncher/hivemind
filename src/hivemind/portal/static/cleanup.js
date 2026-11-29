@@ -7,7 +7,7 @@
 
 import {
   api, h, state, guarded, fleetName, pageHead, refreshButton, card, fill, table, toast,
-  openModal, closeModal, fmtAgo, fmtTime, plural, localInputValue, typedConfirm,
+  openModal, closeModal, fmtAgo, fmtTime, plural, localInputValue, typedConfirm, previewer,
 } from "./session.js";
 import { cleanupBlocks } from "./cleanupblocks.js";
 
@@ -115,7 +115,6 @@ export async function viewCleanup(root) {
   const previewCard = h("div", { class: "card", hidden: true }, h("div", { class: "card-body" }, holder, h("div", { class: "row" }, applyButton)));
   const listHolder = h("div");
   let current = null; // { preview, restore }
-  let ticket = 0;
 
   const bounds = () => {
     if (!since.value) throw new Error("Choose when the window starts.");
@@ -123,34 +122,32 @@ export async function viewCleanup(root) {
     if (until.value) body.until = new Date(until.value).toISOString();
     return body;
   };
+  const previewing = previewer({
+    holder,
+    loading: "Looking at what it wrote and rated…",
+    buildBody: bounds,
+    request: (window) => guarded(() => api("POST", "portal/cleanup", { body: { ...window, dry_run: true } })),
+    show: (preview) => {
+      const restore = restoreBlock(preview);
+      current = { preview, restore };
+      return [
+        h("p", { class: "small muted", text: `Window: ${fmtTime(preview.since)} to ${fmtTime(preview.until)}. Memories count by when they were written, verdicts by when they were last changed.` }),
+        ...(preview.nothing_to_clean ? [h("p", { class: "callout small", text: "Nothing was written or rated in this window." })] : []),
+        withdrawBlock(preview), ratingsBlock(preview), restore.el];
+    },
+    onShown: (preview) => { applyButton.hidden = preview.nothing_to_clean; },
+  });
   const reset = () => {
-    ticket += 1;
     current = null;
     applyButton.hidden = true;
     previewCard.hidden = true;
-    holder.replaceChildren();
+    previewing.clear();
   };
-  const run = async () => {
-    const mine = ++ticket;
+  const run = () => {
     current = null;
     applyButton.hidden = true;
     previewCard.hidden = false;
-    let window;
-    try { window = bounds(); } catch (err) { holder.replaceChildren(h("p", { class: "form-error", text: err.message })); return; }
-    holder.replaceChildren(h("p", { class: "muted", text: "Looking at what it wrote and rated…" }));
-    try {
-      const preview = await guarded(() => api("POST", "portal/cleanup", { body: { ...window, dry_run: true } }));
-      if (mine !== ticket || !preview) return;
-      const restore = restoreBlock(preview);
-      current = { preview, restore };
-      holder.replaceChildren(
-        h("p", { class: "small muted", text: `Window: ${fmtTime(preview.since)} to ${fmtTime(preview.until)}. Memories count by when they were written, verdicts by when they were last changed.` }),
-        ...(preview.nothing_to_clean ? [h("p", { class: "callout small", text: "Nothing was written or rated in this window." })] : []),
-        withdrawBlock(preview), ratingsBlock(preview), restore.el);
-      applyButton.hidden = preview.nothing_to_clean;
-    } catch (err) {
-      if (mine === ticket) holder.replaceChildren(h("p", { class: "form-error", text: err.message }));
-    }
+    return previewing.run();
   };
   const loadList = async () => {
     const cleanups = await guarded(() => api("GET", "portal/cleanups"));
