@@ -148,4 +148,6 @@ Hivemind tools never load, and it removes `HIVEMIND_API_KEY` and
 `HIVEMIND_MCP_URL` from the session's environment. If the launcher says it
 could not find the URL it denies by name only, which still covers the
 plugin's server (the scoped name matches). A key set in the `env` block of
-`~/.claude/settings.json` stays visible to the session's shell.
+`~/.claude/settings.json` stays visible to the session's shell. Claude
+Code keeps only the last `--settings`, so the launcher refuses one passed
+to it; settings for an incognito session go in a settings file instead.

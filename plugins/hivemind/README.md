@@ -759,6 +759,9 @@ How well it works depends on the agent:
   startup, with your key, because Antigravity can't switch one plugin off
   for one session. For a session the server never hears about, turn the
   plugin off in `/plugin` first and back on afterwards.
+- **Claude Code and Antigravity**: the launcher refuses a `--settings` of
+  your own, because it would replace the one that denies Hivemind. Put
+  those settings in the agent's settings file instead.
 - **Gemini CLI set up by hand, and any other agent**: incognito **by
   restraint**. The tools stay loaded, and the agent is told not to use
   them.

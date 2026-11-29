@@ -98,4 +98,6 @@ with the stored key, because Antigravity has no per-session switch for a
 plugin: the server sees a connection, but nothing is read or written. For a
 session the server never hears about, the user turns the plugin off in
 `/plugin` first and on again afterwards (that state is stored, not per
-session).
+session). `agy` keeps only the last `--settings` (checked with 1.5.20), so
+the launcher refuses one passed to it, since it would replace the deny
+rule; other settings go in `~/.gemini/config/config.json` instead.

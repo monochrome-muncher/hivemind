@@ -97,6 +97,18 @@ def test_launcher_denies_every_hivemind_call_in_antigravity(tmp_path: Path) -> N
     assert lines[-2:] == ["-p", "hi"]
 
 
+@pytest.mark.parametrize("harness", ["agy", "claude"])
+@pytest.mark.parametrize("flag", [["--settings", "{}"], ["--settings={}"]])
+def test_launcher_refuses_a_settings_flag_that_would_replace_its_deny_rule(
+    tmp_path: Path, harness: str, flag: list[str]
+) -> None:
+    env = _fake_harness(tmp_path, harness)
+    out = _run_launcher(tmp_path, env, harness, "-p", "hi", *flag)
+    assert out.returncode == 1
+    assert out.stdout == ""
+    assert "--settings would replace" in out.stderr
+
+
 def test_launcher_json_escapes_the_claude_url_and_unsets_the_key(tmp_path: Path) -> None:
     env = _claude_printer(tmp_path)
     env.update(HIVEMIND_MCP_URL='https://hm.example/mcp?x="y"\\z', HIVEMIND_API_KEY="hm_x")
