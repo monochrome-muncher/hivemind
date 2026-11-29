@@ -5,6 +5,7 @@ it does so before the embedder is called."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 import pytest
@@ -35,6 +36,7 @@ from hivemind.mcp.app import (
     hive_withdraw,
     hive_write,
 )
+from hivemind.mcp.server import build_server
 from hivemind.memstore import MemoryStore
 from hivemind.ports import Credential
 from hivemind.services.access import AccessService
@@ -268,6 +270,23 @@ async def test_rest_refuses_bad_reads_and_governance_input_with_422(
     assert store.calls == []  # refused before the store was touched
 
 
+@pytest.mark.parametrize(
+    ("url", "body"),
+    [
+        ("/v1/entries/get", '{"entry_ids": ["a\\ud800"]}'),
+        ("/v1/feedback", '{"entry_ids": ["a\\ud800"], "verdict": "helpful"}'),
+    ],
+)
+async def test_rest_refuses_an_entry_id_no_reply_can_encode(url: str, body: str) -> None:
+    """JSON can carry a lone surrogate (``\\ud800``); the answer must not echo it back."""
+    async with make_client(make_hivemind_app()) as client:
+        resp = await client.post(
+            url, content=body, headers={**KEY, "Content-Type": "application/json"}
+        )
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["error"]["code"] == "invalid_input"
+
+
 async def test_rest_paging_at_the_bounds_is_fine() -> None:
     async with make_client(make_hivemind_app()) as client:
         ok = await client.get(f"/v1/entries?limit={MAX_LIMIT}&offset={MAX_OFFSET}", headers=KEY)
@@ -386,6 +405,32 @@ async def test_mcp_refuses_bad_input_with_invalid_input() -> None:
 async def test_mcp_get_with_nul_id_is_not_found() -> None:
     app = mcp_app(MemoryStore(make_clock()), ALICE, make_clock())
     assert (await hive_get(app, "a\x00b"))["error"]["code"] == "not_found"  # type: ignore[index]
+
+
+LONE_SURROGATE_ID = "a\ud800"
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("hive_get", {"entry_id": LONE_SURROGATE_ID}),
+        ("hive_get", {"entry_ids": ["fine", LONE_SURROGATE_ID]}),
+        ("hive_withdraw", {"entry_id": LONE_SURROGATE_ID, "reason": "r"}),
+        ("hive_pin", {"entry_id": LONE_SURROGATE_ID}),
+        ("hive_pin", {"entry_id": LONE_SURROGATE_ID, "unpin": True}),
+        ("hive_feedback", {"entry_id": LONE_SURROGATE_ID, "verdict": "helpful"}),
+        ("hive_feedback", {"entry_ids": [LONE_SURROGATE_ID], "verdict": "helpful"}),
+    ],
+)
+async def test_mcp_refuses_an_entry_id_no_reply_can_encode(
+    tool: str, arguments: dict[str, object]
+) -> None:
+    """A lone surrogate is refused, not echoed back in a "not found" reply that cannot be
+    encoded as UTF-8."""
+    server = build_server(mcp_app(MemoryStore(make_clock()), ALICE, make_clock()))
+    result = await server.call_tool(tool, arguments)
+    reply = json.loads(result.content[0].text)
+    assert reply["error"]["code"] == "invalid_input", reply
 
 
 @pytest.mark.parametrize(

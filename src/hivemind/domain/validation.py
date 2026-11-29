@@ -66,13 +66,19 @@ MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024
 _SURROGATE_RE = re.compile("[\ud800-\udfff]")
 
 
+def check_encodable(value: str, field: str) -> str:
+    """Reject a lone surrogate: it has no UTF-8 form, so neither Postgres nor a JSON reply can
+    carry it."""
+    if _SURROGATE_RE.search(value):
+        raise InvalidInput(f"{field} must not contain lone surrogate characters")
+    return value
+
+
 def check_no_nul(value: str, field: str) -> str:
     """Reject what Postgres cannot store in ``text``/``jsonb``: U+0000 and lone surrogates."""
     if "\x00" in value:
         raise InvalidInput(f"{field} must not contain NUL (U+0000)")
-    if _SURROGATE_RE.search(value):
-        raise InvalidInput(f"{field} must not contain lone surrogate characters")
-    return value
+    return check_encodable(value, field)
 
 
 def check_text(value: str | None, field: str, max_chars: int) -> str | None:
