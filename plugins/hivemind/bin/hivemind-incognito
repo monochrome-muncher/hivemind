@@ -120,6 +120,19 @@ opencode_service() {
   live_record_pid "${XDG_STATE_HOME-${home_dir:-.}/.local/state}/opencode/service.json"
 }
 
+# The harness keeps only the last --settings it is given, so one passed here
+# would replace the launcher's deny rule.
+refuse_own_settings() {
+  for arg in "$@"; do
+    case "$arg" in
+      --settings|--settings=*)
+        note "--settings would replace the settings this launcher passes to deny Hivemind, so the session would not be incognito. Put those settings in the harness's settings file instead and run this again."
+        exit 1
+        ;;
+    esac
+  done
+}
+
 case "$(basename "$harness")" in
   claude)
     # Deny the server for this session only (--settings outranks user
@@ -153,6 +166,7 @@ PY
     # in ~/.claude/settings.json "env" is applied by Claude Code itself and
     # stays visible to the session's shell.)
     unset HIVEMIND_API_KEY HIVEMIND_MCP_URL
+    refuse_own_settings "$@"
     exec "$harness" --settings "{\"deniedMcpServers\":[$denied]}" "$@"
     ;;
   codex)
@@ -320,6 +334,7 @@ PY
     # session-only permission rule (--settings is never saved) denies every
     # call to the plugin's server, hivemind_hivemind (checked with agy
     # 1.5.3). The server still connects at startup with the stored key.
+    refuse_own_settings "$@"
     exec "$harness" --settings '{"permissions":{"deny":["mcp(hivemind_hivemind/*)"]}}' "$@"
     ;;
   cline)
