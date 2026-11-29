@@ -67,10 +67,10 @@ import { viewAgent } from "./agent.js";
 import { viewOwner } from "./owner.js";
 import { viewFleet } from "./fleet.js";
 
-const VIEWS = {
+const VIEWS = new Map(Object.entries({
   overview: viewOverview, memories: viewMemories, feedback: viewFeedback, stats: viewStats, agents: viewAgents,
   fleets: viewFleets, health: viewHealth, audit: viewAudit, keys: viewKeys, agent: viewAgent, owner: viewOwner, fleet: viewFleet,
-};
+}));
 // A detail page lights up the list it belongs to in the sidebar.
 const NAV_PARENT = { agent: "agents", owner: "agents", fleet: "fleets" };
 
@@ -79,10 +79,8 @@ let renderToken = 0;
 async function route() {
   if (!hasKey()) { showLogin(); return; }
   const { view: requested } = parseHash();
-  const isKnownView = Object.prototype.hasOwnProperty.call(VIEWS, requested);
-  const name = isKnownView ? requested : "overview";
-  const selectedView = VIEWS[name];
-  const view = typeof selectedView === "function" ? selectedView : viewOverview;
+  const name = VIEWS.has(requested) ? requested : "overview";
+  const view = VIEWS.get(name);
   const navName = NAV_PARENT[name] || name;
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === navName));
   const mine = ++renderToken;

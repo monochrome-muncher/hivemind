@@ -19,7 +19,7 @@ import { closeDrawer, configureDrawer, initDrawer } from "./drawer.js";
 import { viewMemories, viewAttention, viewGiven, viewReceived, viewFleet, viewSearch, viewHistory, viewRelied } from "./views.js";
 import { viewCleanup } from "./cleanup.js";
 
-const VIEWS = { memories: viewMemories, attention: viewAttention, relied: viewRelied, given: viewGiven, received: viewReceived, fleet: viewFleet, search: viewSearch, history: viewHistory, cleanup: viewCleanup };
+const VIEWS = new Map(Object.entries({ memories: viewMemories, attention: viewAttention, relied: viewRelied, given: viewGiven, received: viewReceived, fleet: viewFleet, search: viewSearch, history: viewHistory, cleanup: viewCleanup }));
 
 let renderToken = 0;
 
@@ -31,8 +31,8 @@ async function route() {
     if (!ok || mine !== renderToken) return;
   }
   const { view: requested } = parseHash();
-  const name = Object.prototype.hasOwnProperty.call(VIEWS, requested) ? requested : "memories";
-  const view = VIEWS[name];
+  const name = VIEWS.has(requested) ? requested : "memories";
+  const view = VIEWS.get(name);
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
   await renderPage($("view"), (container) => guarded(() => view(container)), () => mine === renderToken);
 }
