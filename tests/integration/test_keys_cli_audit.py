@@ -29,7 +29,7 @@ from hivemind.domain import TrustLevel
 from hivemind.services.access import AccessService
 from hivemind.store import PgAuthenticator, PgStore, credential_sql
 from hivemind.store import keys as keys_cli
-from hivemind.store.auth import key_hash
+from hivemind.store.credential_sql import key_hash
 from hivemind.store.keys import (
     AgentAlreadyRevoked,
     AgentNotRegistered,

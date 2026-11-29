@@ -41,7 +41,7 @@ from hivemind.ports import Credential, SupersedeConflict
 from hivemind.services.pins import PinService
 from hivemind.services.write import WriteService
 from hivemind.store import PgAuthenticator, PgStore
-from hivemind.store.auth import key_hash
+from hivemind.store.credential_sql import key_hash
 
 # --- helpers -------------------------------------------------------------------
 

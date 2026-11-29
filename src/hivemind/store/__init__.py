@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from hivemind.config import Settings
 from hivemind.ports import Authenticator, Store
-from hivemind.store.auth import PgAuthenticator, key_hash
+from hivemind.store.auth import PgAuthenticator
+from hivemind.store.credential_sql import key_hash
 from hivemind.store.migrate import main as migrate_main
 
 # Renamed: ``migrate`` on the package would shadow the submodule.

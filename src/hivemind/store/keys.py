@@ -25,7 +25,8 @@ import os
 import secrets
 import sys
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from typing import NoReturn, Protocol
 
 import asyncpg
@@ -41,18 +42,16 @@ from hivemind.domain.access import (
 from hivemind.domain.audit import ActorKind, AuditAction, key_fingerprint
 from hivemind.domain.succession import AgentRetired
 from hivemind.domain.validation import InvalidInput, is_valid_uuid, validate_agent_name
-from hivemind.store.auth import key_hash
 from hivemind.store.credential_sql import (
     DEAD_CREDENTIAL_PREDICATE,
     DELETE_AGENT_KEYS,
-    DELETE_AGENT_KEYS_RETURNING,
-    DELETE_ORG_KEYS,
-    ISSUE_ADMIN_KEY,
     ISSUE_AGENT_KEY,
-    ISSUE_ORG_KEY,
     LOCK_AGENT_STATUS,
-    ORG_KEY_LOCK,
+    insert_admin_key,
     insert_audit,
+    key_hash,
+    replace_org_key,
+    swap_agent_key,
 )
 from hivemind.store.pgstore.agent_rename import rename_agent_rows
 
@@ -95,7 +94,7 @@ class ActivationFlagsNotApplicable(Exception):
     those, ADR 0039)."""
 
 
-class UnknownFleet(Exception):
+class HomeFleetNotFound(Exception):
     """``issue-agent`` refused: ``--home-fleet`` is not a known fleet id."""
 
 
@@ -108,7 +107,7 @@ class FleetMergedError(Exception):
         self.target_id = target_id
 
 
-class AgentNotActive(Exception):
+class AgentNotActiveForRotation(Exception):
     """``rotate-agent`` refused: only an ``active`` agent's key is replaced (ADR 0108)."""
 
     def __init__(self, name: str, status: str) -> None:
@@ -123,6 +122,21 @@ class AgentNotRegistered(Exception):
 
 class AgentAlreadyRevoked(Exception):
     """``revoke`` found the agent already ``revoked``: nothing to do, no audit row."""
+
+
+@asynccontextmanager
+async def _connection(dsn: str) -> AsyncIterator[asyncpg.Connection]:
+    conn = await asyncpg.connect(dsn)
+    try:
+        yield conn
+    finally:
+        await conn.close()
+
+
+@asynccontextmanager
+async def _transaction(dsn: str) -> AsyncIterator[asyncpg.Connection]:
+    async with _connection(dsn) as conn, conn.transaction():
+        yield conn
 
 
 def _raw_key() -> str:
@@ -154,21 +168,16 @@ async def _issue_admin(dsn: str, *, actor: str | None = None) -> str:
     """Issue an admin key; return the raw secret (printed once). Audited
     as ``admin_key.issue`` with the new key's fingerprint as target."""
     raw_key = _raw_key()
-    conn = await asyncpg.connect(dsn)
-    try:
-        async with conn.transaction():
-            await _insert_admin(conn, raw_key, actor or default_actor())
-    finally:
-        await conn.close()
+    async with _transaction(dsn) as conn:
+        await _insert_admin(conn, raw_key, actor or default_actor())
     return raw_key
 
 
 async def _insert_admin(conn: asyncpg.Connection, raw_key: str, actor: str) -> None:
     """Store ``raw_key`` as an admin key and audit it, on ``conn``'s open
     transaction."""
-    stored_hash = key_hash(raw_key)
-    await conn.execute(ISSUE_ADMIN_KEY, stored_hash, "admin")
-    await _audit(conn, actor, AuditAction.ADMIN_KEY_ISSUE, key_fingerprint(stored_hash))
+    fingerprint = await insert_admin_key(conn, raw_key)
+    await _audit(conn, actor, AuditAction.ADMIN_KEY_ISSUE, fingerprint)
 
 
 async def _issue_agent(
@@ -185,45 +194,41 @@ async def _issue_agent(
     (ADR 0028); a pending or revoked agent needs ``trust_level`` and ``home_fleet_id`` and is
     activated with them in the same transaction."""
     raw_key = _raw_key()
-    conn = await asyncpg.connect(dsn)
-    try:
-        async with conn.transaction():
-            # Fleet row before agent row, as PgStore.activate_agent and the merge lock them: the
-            # opposite order could deadlock with a merge.
-            fleet = (
-                await conn.fetchrow(_FLEET_FOR_SHARE, home_fleet_id)
-                if home_fleet_id is not None and is_valid_uuid(home_fleet_id)
-                else None
-            )
-            status = await conn.fetchval(LOCK_AGENT_STATUS, name)
-            if status is None:
-                raise AgentNotRegistered(name)
-            if (successor := await conn.fetchval(_SUCCESSOR_OF, name)) is not None:
-                raise AgentRetired(name, successor)  # ADR 0113: undo the retirement first
-            detail: dict[str, str] | None = None
-            if status == AgentStatus.ACTIVE:
-                if trust_level is not None or home_fleet_id is not None:
-                    raise ActivationFlagsNotApplicable(name)
-                if await conn.fetchval(_HAS_AGENT_KEY, name) is not None:
-                    raise AgentKeyExists(name)
-            else:
-                if trust_level is None or home_fleet_id is None:
-                    raise AgentNeedsActivation(name, status)
-                if fleet is None:
-                    raise UnknownFleet(home_fleet_id)
-                if fleet["merged_into"] is not None:
-                    raise FleetMergedError(home_fleet_id, str(fleet["merged_into"]))
-                await conn.execute(DELETE_AGENT_KEYS, name)  # stale rows, if any
-                await conn.execute(_ACTIVATE, name, trust_level.value, home_fleet_id)
-                detail = {
-                    "from": status,
-                    "trust_level": str(trust_level.value),
-                    "home_fleet_id": home_fleet_id,
-                }
-            await conn.execute(ISSUE_AGENT_KEY, key_hash(raw_key), name)
-            await _audit(conn, actor or default_actor(), AuditAction.AGENT_KEY_ISSUE, name, detail)
-    finally:
-        await conn.close()
+    async with _transaction(dsn) as conn:
+        # Fleet row before agent row, as PgStore.activate_agent and the merge lock them: the
+        # opposite order could deadlock with a merge.
+        fleet = (
+            await conn.fetchrow(_FLEET_FOR_SHARE, home_fleet_id)
+            if home_fleet_id is not None and is_valid_uuid(home_fleet_id)
+            else None
+        )
+        status = await conn.fetchval(LOCK_AGENT_STATUS, name)
+        if status is None:
+            raise AgentNotRegistered(name)
+        if (successor := await conn.fetchval(_SUCCESSOR_OF, name)) is not None:
+            raise AgentRetired(name, successor)  # ADR 0113: undo the retirement first
+        detail: dict[str, str] | None = None
+        if status == AgentStatus.ACTIVE:
+            if trust_level is not None or home_fleet_id is not None:
+                raise ActivationFlagsNotApplicable(name)
+            if await conn.fetchval(_HAS_AGENT_KEY, name) is not None:
+                raise AgentKeyExists(name)
+        else:
+            if trust_level is None or home_fleet_id is None:
+                raise AgentNeedsActivation(name, status)
+            if fleet is None:
+                raise HomeFleetNotFound(home_fleet_id)
+            if fleet["merged_into"] is not None:
+                raise FleetMergedError(home_fleet_id, str(fleet["merged_into"]))
+            await conn.execute(DELETE_AGENT_KEYS, name)  # stale rows, if any
+            await conn.execute(_ACTIVATE, name, trust_level.value, home_fleet_id)
+            detail = {
+                "from": status,
+                "trust_level": str(trust_level.value),
+                "home_fleet_id": home_fleet_id,
+            }
+        await conn.execute(ISSUE_AGENT_KEY, key_hash(raw_key), name)
+        await _audit(conn, actor or default_actor(), AuditAction.AGENT_KEY_ISSUE, name, detail)
     return raw_key
 
 
@@ -231,29 +236,20 @@ async def _rotate_agent(dsn: str, name: str, *, actor: str | None = None) -> str
     """Replace an active agent's key (ADR 0108) in one transaction, so the old key dies at once;
     audited as ``agent_key.replace`` with both fingerprints."""
     raw_key = _raw_key()
-    new_hash = key_hash(raw_key)
-    conn = await asyncpg.connect(dsn)
-    try:
-        async with conn.transaction():
-            status = await conn.fetchval(LOCK_AGENT_STATUS, name)
-            if status is None:
-                raise AgentNotRegistered(name)
-            if status != AgentStatus.ACTIVE:
-                raise AgentNotActive(name, status)
-            old = await conn.fetch(DELETE_AGENT_KEYS_RETURNING, name)
-            await conn.execute(ISSUE_AGENT_KEY, new_hash, name)
-            await _audit(
-                conn,
-                actor or default_actor(),
-                AuditAction.AGENT_KEY_REPLACE,
-                name,
-                {
-                    "old_key": key_fingerprint(old[0]["key_hash"]) if old else None,
-                    "new_key": key_fingerprint(new_hash),
-                },
-            )
-    finally:
-        await conn.close()
+    async with _transaction(dsn) as conn:
+        status = await conn.fetchval(LOCK_AGENT_STATUS, name)
+        if status is None:
+            raise AgentNotRegistered(name)
+        if status != AgentStatus.ACTIVE:
+            raise AgentNotActiveForRotation(name, status)
+        new_key_id, old_key_id = await swap_agent_key(conn, name, raw_key)
+        await _audit(
+            conn,
+            actor or default_actor(),
+            AuditAction.AGENT_KEY_REPLACE,
+            name,
+            {"old_key": old_key_id, "new_key": new_key_id},
+        )
     return raw_key
 
 
@@ -263,41 +259,31 @@ async def _rename_agent(dsn: str, old: str, new: str, *, actor: str | None = Non
     ``InvalidInput``, ``UnknownAgent``, ``AgentNameTaken``, ``FleetBusy`` (lock contention)."""
     validate_agent_name(new)
     renamed = old != new
-    conn = await asyncpg.connect(dsn)
-    try:
-        async with conn.transaction():
-            await rename_agent_rows(conn, old, new)
-            if renamed:
-                await _audit(
-                    conn,
-                    actor or default_actor(),
-                    AuditAction.AGENT_RENAME,
-                    new,
-                    {"from": old, "to": new},
-                )
-    finally:
-        await conn.close()
+    async with _transaction(dsn) as conn:
+        await rename_agent_rows(conn, old, new)
+        if renamed:
+            await _audit(
+                conn,
+                actor or default_actor(),
+                AuditAction.AGENT_RENAME,
+                new,
+                {"from": old, "to": new},
+            )
     return renamed
 
 
 async def _rotate_org(dsn: str, *, actor: str | None = None) -> str:
     """Rotate the shared org key (ADR 0031), audited as ``org_key.rotate``."""
     raw_key = _raw_key()
-    conn = await asyncpg.connect(dsn)
-    try:
-        async with conn.transaction():
-            await _replace_org(conn, raw_key, actor or default_actor())
-    finally:
-        await conn.close()
+    async with _transaction(dsn) as conn:
+        await _replace_org(conn, raw_key, actor or default_actor())
     return raw_key
 
 
 async def _replace_org(conn: asyncpg.Connection, raw_key: str, actor: str) -> None:
     """Make ``raw_key`` the only org key and audit it, on ``conn``'s open
     transaction."""
-    await conn.execute(ORG_KEY_LOCK)
-    await conn.execute(DELETE_ORG_KEYS)
-    await conn.execute(ISSUE_ORG_KEY, key_hash(raw_key), "org")
+    await replace_org_key(conn, raw_key)
     await _audit(conn, actor, AuditAction.ORG_KEY_ROTATE, None)
 
 
@@ -344,8 +330,7 @@ async def _bootstrap_secret(
         return False
     who = actor or default_actor()
     admin_key, org_key = _raw_key(), _raw_key()
-    conn = await asyncpg.connect(dsn)
-    try:
+    async with _connection(dsn) as conn:
         tx = conn.transaction()
         await tx.start()
         try:
@@ -370,18 +355,13 @@ async def _bootstrap_secret(
                 # operator must remove it by hand.
                 raise SecretLeftBehind(name, secrets_api.namespace, delete_error) from commit_error
             raise
-    finally:
-        await conn.close()
     return True
 
 
 async def _list(dsn: str) -> None:
     """List credential hashes (never raw keys)."""
-    conn = await asyncpg.connect(dsn)
-    try:
+    async with _connection(dsn) as conn:
         rows = await conn.fetch(_LIST)
-    finally:
-        await conn.close()
     if not rows:
         print("(no credentials)")
         return
@@ -396,20 +376,16 @@ async def _list(dsn: str) -> None:
 async def _revoke(dsn: str, name: str, *, actor: str | None = None) -> None:
     """Retire an agent's key and set it ``revoked``; the name stays
     reserved (ADRs 0012, 0028)."""
-    conn = await asyncpg.connect(dsn)
-    try:
-        async with conn.transaction():
-            prior = await conn.fetchval(LOCK_AGENT_STATUS, name)
-            if prior is None:
-                raise AgentNotRegistered(name)
-            if prior == AgentStatus.REVOKED:
-                raise AgentAlreadyRevoked(name)
-            await conn.execute(DELETE_AGENT_KEYS, name)
-            await conn.execute(_SET_REVOKED, name)
-            detail = {"from": prior}
-            await _audit(conn, actor or default_actor(), AuditAction.AGENT_REVOKE, name, detail)
-    finally:
-        await conn.close()
+    async with _transaction(dsn) as conn:
+        prior = await conn.fetchval(LOCK_AGENT_STATUS, name)
+        if prior is None:
+            raise AgentNotRegistered(name)
+        if prior == AgentStatus.REVOKED:
+            raise AgentAlreadyRevoked(name)
+        await conn.execute(DELETE_AGENT_KEYS, name)
+        await conn.execute(_SET_REVOKED, name)
+        detail = {"from": prior}
+        await _audit(conn, actor or default_actor(), AuditAction.AGENT_REVOKE, name, detail)
 
 
 async def _revoke_admin(
@@ -433,28 +409,24 @@ async def _revoke_admin(
         target = key_hash(raw_key)  # the guard above proves it is set
     else:
         raise ValueError("either raw_key or stored_hash must be provided")
-    conn = await asyncpg.connect(dsn)
-    try:
-        async with conn.transaction():
-            if stored_hash is not None and len(target) < 64:
-                # A fingerprint prefix: it must identify exactly one admin key.
-                matches = [r["key_hash"] for r in await conn.fetch(_ADMIN_HASHES_BY_PREFIX, target)]
-                if len(matches) > 1:
-                    raise ValueError(f"hash prefix {target!r} matches {len(matches)} admin keys")
-                if not matches:
-                    return False
-                target = matches[0]
-            status = await conn.execute(_REVOKE_ADMIN, target)
-            revoked = str(status) == "DELETE 1"
-            if revoked:
-                await _audit(
-                    conn,
-                    actor or default_actor(),
-                    AuditAction.ADMIN_KEY_REVOKE,
-                    key_fingerprint(target),
-                )
-    finally:
-        await conn.close()
+    async with _transaction(dsn) as conn:
+        if stored_hash is not None and len(target) < 64:
+            # A fingerprint prefix: it must identify exactly one admin key.
+            matches = [r["key_hash"] for r in await conn.fetch(_ADMIN_HASHES_BY_PREFIX, target)]
+            if len(matches) > 1:
+                raise ValueError(f"hash prefix {target!r} matches {len(matches)} admin keys")
+            if not matches:
+                return False
+            target = matches[0]
+        status = await conn.execute(_REVOKE_ADMIN, target)
+        revoked = str(status) == "DELETE 1"
+        if revoked:
+            await _audit(
+                conn,
+                actor or default_actor(),
+                AuditAction.ADMIN_KEY_REVOKE,
+                key_fingerprint(target),
+            )
     return revoked
 
 
@@ -589,7 +561,7 @@ def _run_issue_agent(args: argparse.Namespace, dsn: str, actor: str) -> None:
             "when activating a pending or revoked agent (change an active agent with "
             "PATCH /v1/admin/agents/{name})"
         )
-    except UnknownFleet as exc:
+    except HomeFleetNotFound as exc:
         _fail(f"no fleet with id {exc}; list them with GET /v1/admin/fleets")
     except AgentRetired as exc:
         _fail(f"{exc} (POST /v1/admin/successions/{exc.name}/undo)")
@@ -620,7 +592,7 @@ def _run_rotate_agent(args: argparse.Namespace, dsn: str, actor: str) -> None:
         )
     except AgentNotRegistered:
         _fail(f"no agent registered as {args.name!r}")
-    except AgentNotActive as exc:
+    except AgentNotActiveForRotation as exc:
         _fail(
             f"agent {args.name} is {exc.status}: only an active agent's key is replaced. "
             "Use `issue-agent --trust-level ... --home-fleet ...` to activate it again"

@@ -32,7 +32,7 @@ the three MCP runners) uses that same set.
 ## Who is asking
 
 Every call carries one API key. Only its SHA-256 hash is stored
-(`store/auth.py`, `key_hash`), and a new key is shown once.
+(`store/credential_sql.py`, `key_hash`), and a new key is shown once.
 
 - REST: `api/deps.py` `require_credential` reads the `X-API-Key` header and
   asks the authenticator. A missing, unknown or locked key is a 401.
