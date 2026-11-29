@@ -10,7 +10,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any
 
 from hivemind.domain.validation import InvalidInput, as_utc
 
@@ -64,10 +63,6 @@ class FleetPhase:
     @property
     def hint(self) -> str:
         return _HINTS[self.name].format(date=self.until.date().isoformat())
-
-    def as_dict(self) -> dict[str, Any]:
-        """The JSON shape of ``fleet_phase`` in ``hive_whoami`` and ``hive_pinned``."""
-        return {"phase": self.name.value, "until": self.until.isoformat(), "hint": self.hint}
 
 
 __all__ = ["MAX_PHASE_DAYS", "FleetPhase", "PhaseName"]

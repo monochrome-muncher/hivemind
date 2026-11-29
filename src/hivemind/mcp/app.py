@@ -634,7 +634,7 @@ async def hive_pinned(app: McpHivemind, fleet_id: str | None = None) -> dict[str
         "pins": [wire.pinned_dict(p) for p in pinned],
     }
     if phase is not None:
-        reply["fleet_phase"] = phase.as_dict()
+        reply["fleet_phase"] = wire.fleet_phase_dict(phase)
     return reply
 
 
@@ -769,4 +769,4 @@ async def hive_whoami(app: McpHivemind) -> dict[str, object]:
         standing = await app.access_service.whoami(app.credential)
     except SERVICE_ERRORS as exc:
         return service_error_reply(exc)
-    return standing.as_dict()
+    return wire.standing_dict(standing)

@@ -48,6 +48,7 @@ from hivemind.services.write_warnings import WriteWarning
 from hivemind.wire import (
     entry_dict,
     feedback_dict,
+    fleet_phase_dict,
     hit_dict,
     link_dict,
     links_dict,
@@ -55,6 +56,7 @@ from hivemind.wire import (
     pin_dict,
     pinned_dict,
     related_dict,
+    standing_dict,
     warning_dict,
 )
 from tests.builders import DT_CONFIRMED, DT_CREATED, DT_OCCURRED, DT_REPORT, HIT
@@ -289,7 +291,7 @@ def test_fleet_phase_matches_the_contract_on_both_surfaces() -> None:
         "until": "2026-11-20T08:00:00+00:00",
         "hint": phase.hint,
     }
-    assert phase.as_dict() == table
+    assert fleet_phase_dict(phase) == table
     assert FleetPhaseOut.from_phase(phase).model_dump(mode="json") == table
 
 
@@ -305,11 +307,11 @@ def test_a_scouts_whoami_matches_the_contract_on_both_surfaces() -> None:
         can_write_scopes=("self", "fleet"),
         role=AgentRole.SCOUT,
     )
-    table = standing.as_dict()
+    table = standing_dict(standing)
     assert table["role"] == "scout"
     assert table["role_hint"] == role_hint(AgentRole.SCOUT, "platform")
     assert WhoamiOut.from_standing(standing).model_dump(mode="json", exclude_unset=True) == table
-    assert "role" not in replace(standing, role=None).as_dict()
+    assert "role" not in standing_dict(replace(standing, role=None))
 
 
 def test_link_matches_the_contract_on_both_surfaces() -> None:

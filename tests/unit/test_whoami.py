@@ -22,6 +22,7 @@ from hivemind.memstore import MemoryStore
 from hivemind.ports import Credential
 from hivemind.services.access import AccessService, resolve_write_scope
 from hivemind.services.errors import PermissionDenied
+from hivemind.wire import standing_dict
 from tests.builders import mcp_app
 from tests.fakes import (
     FakeAuthenticator,
@@ -182,14 +183,14 @@ async def test_an_agent_key_reports_when_it_was_last_used() -> None:
 
     first = await service.whoami(cred)
     assert first.key_last_used_at is None
-    assert first.as_dict()["key_last_used_at"] is None
+    assert standing_dict(first)["key_last_used_at"] is None
 
     assert isinstance(store, MemoryStore)
     used = datetime(2026, 10, 27, 9, 0, tzinfo=UTC)
     store.record_key_use("alice", used)
     standing = await service.whoami(cred)
     assert standing.key_last_used_at == used
-    assert standing.as_dict()["key_last_used_at"] == used.isoformat()
+    assert standing_dict(standing)["key_last_used_at"] == used.isoformat()
 
 
 async def test_admin_org_and_legacy_keys_report_no_last_use() -> None:

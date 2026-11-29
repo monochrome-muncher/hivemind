@@ -19,6 +19,7 @@ import pytest
 import yaml
 
 from hivemind.domain.access import Standing, TrustLevel
+from hivemind.wire import standing_dict
 from tests.builders import EXPECTED_TOOLS
 from tests.unit.agent_plugin.common import (
     AGY,
@@ -128,16 +129,18 @@ def test_the_skill_lists_every_tool_where_it_names_them() -> None:
 
 
 def test_the_whoami_fields_the_skills_rely_on_exist() -> None:
-    fields = Standing(
-        key_kind="agent",
-        name="a",
-        status=None,
-        trust_level=TrustLevel.LURKER,
-        home_fleet_id=None,
-        home_fleet_name=None,
-        can_read=(),
-        can_write_scopes=(),
-    ).as_dict()
+    fields = standing_dict(
+        Standing(
+            key_kind="agent",
+            name="a",
+            status=None,
+            trust_level=TrustLevel.LURKER,
+            home_fleet_id=None,
+            home_fleet_name=None,
+            can_read=(),
+            can_write_scopes=(),
+        )
+    )
     for text in (SKILL, SETUP, *(f.read_text() for f in SETUP_REFS.glob("*.md"))):
         # Field names only: `home_fleet` alone is a can_read *value*.
         for field in re.findall(r"`(key_kind|trust_level\w*|can_\w+|home_fleet_\w+)\b", text):
