@@ -36,6 +36,7 @@ from tests.fakes import FakeEmbedder
 
 _migrated: set[tuple[str, int]] = set()
 _tables: dict[str, list[str]] = {}
+_ENTRIES_TRUNCATE_BYTES = 2 * 8192
 
 
 def _chain_ids() -> set[str]:
@@ -82,7 +83,7 @@ async def ensure_migrated(dsn: str, dim: int) -> None:
 
 
 async def reset_tables(dsn: str) -> None:
-    """Empty every application table, in one round trip. Call it once per
+    """Empty every application table, in one transaction. Call it once per
     test, before the test, after ``ensure_migrated``.
 
     The list comes from the schema (tables in ``public`` except yoyo's
@@ -99,6 +100,14 @@ async def reset_tables(dsn: str) -> None:
     are not reset: TRUNCATE without ``RESTART IDENTITY`` did not reset them
     either. Dead tuples stay until autovacuum; the vector-index recall
     module, which measures the HNSW graph, keeps its own TRUNCATE.
+
+    The dead rows are why the tables are truncated after all once
+    ``entries`` outgrows ``_ENTRIES_TRUNCATE_BYTES``. They stay in the
+    HNSW index too, and they grow the table, which makes a sequential scan
+    look dear: the planner then searches a test's two or three entries
+    through the index, which can skip a live row among many dead ones.
+    Tests that expect an exact nearest-first answer failed that way now
+    and then.
     """
     conn = await asyncpg.connect(dsn)
     try:
@@ -107,7 +116,10 @@ async def reset_tables(dsn: str) -> None:
             names = await _fk_ordered_tables(conn)
             _tables[dsn] = names
         async with conn.transaction():
-            await conn.execute("".join(f'DELETE FROM "{name}"; ' for name in names))
+            if await conn.fetchval("SELECT pg_relation_size('entries')") > _ENTRIES_TRUNCATE_BYTES:
+                await conn.execute("TRUNCATE " + ", ".join(f'"{name}"' for name in names))
+            else:
+                await conn.execute("".join(f'DELETE FROM "{name}"; ' for name in names))
     finally:
         await conn.close()
 

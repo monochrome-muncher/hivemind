@@ -6,7 +6,14 @@ import math
 import uuid
 
 import pytest
-from tests.integration.store_contract.helpers import Adapter, _vis, draft, vector_ids, write
+from tests.integration.store_contract.helpers import (
+    Adapter,
+    _vis,
+    draft,
+    exact_scan,
+    vector_ids,
+    write,
+)
 
 from hivemind.domain.access import TrustLevel, Visibility
 from hivemind.domain.entry import EntryFilters
@@ -74,10 +81,12 @@ async def test_similar_entries_rank_nearest_first_with_cosine_similarity(
 
 async def test_similar_entries_score_a_zero_vector_as_zero_not_nan(adapter: Adapter) -> None:
     """Cosine to a zero vector is NaN in pgvector; both stores say 0.0, as
-    ``pairwise_similarity`` does."""
+    ``pairwise_similarity`` does. Only an exact scan can return the zero
+    vector (the HNSW index leaves it out), so that is the scan asked for."""
     near = await write(adapter, "near", hot=0)
     zero = await adapter.store.create_entry(draft("zero norm"), [0.0] * adapter.dim, "test-model")
-    pairs = await adapter.store.similar_entries(adapter.vec(0), 10)
+    async with exact_scan(adapter) as store:
+        pairs = await store.similar_entries(adapter.vec(0), 10)
     assert [eid for eid, _ in pairs] == [near.id, zero.id]
     assert pairs[1][1] == 0.0
     assert all(math.isfinite(sim) for _, sim in pairs)
