@@ -458,7 +458,7 @@ async def test_pg_key_and_agent_lookups_map_only_transient_failures_to_store_una
             raise error
 
     auth = PgAuthenticator("postgresql://unused")
-    auth._pool = _Boom()  # type: ignore[assignment]
+    auth._pool._pool = _Boom()  # type: ignore[assignment]
     expected = StoreUnavailable if transient else type(error)
     with pytest.raises(expected) as excinfo:
         await auth.verify("hm_whatever")

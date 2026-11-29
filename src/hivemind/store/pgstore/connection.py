@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
+from contextlib import (
+    AbstractAsyncContextManager,
+    AbstractContextManager,
+    asynccontextmanager,
+    contextmanager,
+)
 from functools import partial
 
 import asyncpg
 
 from hivemind.domain.access import FleetBusy
-from hivemind.store.pool import PoolTimeouts, make_pool
+from hivemind.store.pool import LazyPool, PoolTimeouts
 
 # ADR 0107: a merge or undo waits up to 5 s for in-flight writes (they share-lock
 # the fleet row) and runs without the server statement timeout (client side:
@@ -63,44 +67,19 @@ class PgConnections:
         pool_max_size: int = 10,
         timeouts: PoolTimeouts | None = None,
     ) -> None:
-        self._dsn = dsn
-        self._pool_min_size = pool_min_size
-        self._pool_max_size = pool_max_size
-        self._timeouts = timeouts or PoolTimeouts()
-        self._acquire_timeout = self._timeouts.acquire
-        self._pool: asyncpg.Pool | None = None
-        # Serialises lazy creation so concurrent first calls share one pool.
-        self._pool_lock = asyncio.Lock()
+        self._pool = LazyPool(
+            dsn, min_size=pool_min_size, max_size=pool_max_size, timeouts=timeouts
+        )
         # Last probe outcome, so a failure is logged once per outage (ADR 0037).
         self._database_reachable: bool | None = None
 
-    async def _ensure_pool(self) -> asyncpg.Pool:
-        """Open the pool once, even when the first calls race."""
-        if self._pool is None:
-            async with self._pool_lock:
-                if self._pool is None:
-                    self._pool = await make_pool(
-                        self._dsn,
-                        min_size=self._pool_min_size,
-                        max_size=self._pool_max_size,
-                        command_timeout=self._timeouts.command,
-                        statement_timeout_ms=self._timeouts.statement_ms,
-                        connect_timeout=self._timeouts.connect,
-                    )
-        return self._pool
-
-    @asynccontextmanager
-    async def _connection(self) -> AsyncIterator[asyncpg.Connection]:
+    def _connection(self) -> AbstractAsyncContextManager[asyncpg.Connection]:
         """A pooled connection; a saturated pool raises ``TimeoutError`` (503 upstream)."""
-        pool = await self._ensure_pool()
-        async with pool.acquire(timeout=self._acquire_timeout) as conn:
-            yield conn
+        return self._pool.acquire()
 
-    @asynccontextmanager
-    async def _transaction(self) -> AsyncIterator[asyncpg.Connection]:
+    def _transaction(self) -> AbstractAsyncContextManager[asyncpg.Connection]:
         """``_connection`` inside one transaction."""
-        async with self._connection() as conn, conn.transaction():
-            yield conn
+        return self._pool.transaction()
 
     @asynccontextmanager
     async def _write_transaction(self, fleet_id: str | None) -> AsyncIterator[asyncpg.Connection]:
@@ -110,9 +89,7 @@ class PgConnections:
                 yield conn
 
     async def close(self) -> None:
-        if self._pool is not None:
-            await self._pool.close()
-            self._pool = None
+        await self._pool.close()
 
     async def health_check(self) -> bool:
         """Whether ``SELECT 1`` succeeds; never raises (the endpoint's 503 is the signal)."""

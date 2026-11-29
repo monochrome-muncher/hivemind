@@ -21,7 +21,7 @@ async def test_an_exhausted_pool_raises_timeout_error() -> None:
     await ensure_migrated(dsn, Settings().embedding_dim)
     store = PgStore(dsn, pool_min_size=1, pool_max_size=1, timeouts=PoolTimeouts(acquire=0.2))
     try:
-        pool = await store._ensure_pool()
+        pool = await store._pool.get()
         async with pool.acquire():  # the only connection is taken
             with pytest.raises(TimeoutError):
                 await store.get_agent("anyone")

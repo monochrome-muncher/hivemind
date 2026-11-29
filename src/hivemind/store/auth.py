@@ -3,7 +3,6 @@ hashes (SPEC §8.1); the pool opens lazily, like ``PgStore``'s."""
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import logging
 import secrets
@@ -33,7 +32,7 @@ from hivemind.store.credential_sql import (
     insert_audit,
 )
 from hivemind.store.inheritance import INHERITED_FROM_AGENT_ROW
-from hivemind.store.pool import PoolTimeouts, make_pool
+from hivemind.store.pool import LazyPool, PoolTimeouts
 
 logger = logging.getLogger(__name__)
 
@@ -159,34 +158,12 @@ class PgAuthenticator:
         pool_max_size: int = 10,
         timeouts: PoolTimeouts | None = None,
     ) -> None:
-        self._dsn = dsn
-        self._pool_min_size = pool_min_size
-        self._pool_max_size = pool_max_size
-        self._timeouts = timeouts or PoolTimeouts()
-        self._acquire_timeout = self._timeouts.acquire
-        self._pool: asyncpg.Pool | None = None
-        # Concurrent first calls share one pool.
-        self._pool_lock = asyncio.Lock()
-
-    async def _ensure_pool(self) -> asyncpg.Pool:
-        """Open the pool once, even for concurrent first calls."""
-        if self._pool is None:
-            async with self._pool_lock:
-                if self._pool is None:
-                    self._pool = await make_pool(
-                        self._dsn,
-                        min_size=self._pool_min_size,
-                        max_size=self._pool_max_size,
-                        command_timeout=self._timeouts.command,
-                        statement_timeout_ms=self._timeouts.statement_ms,
-                        connect_timeout=self._timeouts.connect,
-                    )
-        return self._pool
+        self._pool = LazyPool(
+            dsn, min_size=pool_min_size, max_size=pool_max_size, timeouts=timeouts
+        )
 
     async def close(self) -> None:
-        if self._pool is not None:
-            await self._pool.close()
-            self._pool = None
+        await self._pool.close()
 
     async def verify(self, key: str) -> Credential | None:
         """Resolve a key to its credential by ``kind`` (ADR 0012), or ``None`` if unknown. ``agent``
@@ -195,8 +172,7 @@ class PgAuthenticator:
         stored_hash = key_hash(key)
         key_id = key_fingerprint(stored_hash)
         try:
-            pool = await self._ensure_pool()
-            async with pool.acquire(timeout=self._acquire_timeout) as conn:
+            async with self._pool.acquire() as conn:
                 row = await conn.fetchrow(_SELECT_CREDENTIAL, stored_hash)
                 if row is None:
                     return None
@@ -213,8 +189,7 @@ class PgAuthenticator:
         """What ``verify`` returns for the agent's key, minus the key itself (``key_id`` is
         ``None``), or ``None`` unless the agent is active (ADR 0136)."""
         try:
-            pool = await self._ensure_pool()
-            async with pool.acquire(timeout=self._acquire_timeout) as conn:
+            async with self._pool.acquire() as conn:
                 row = await conn.fetchrow(_SELECT_AGENT_CREDENTIAL, name)
         except _TRANSIENT_STORE_ERRORS as exc:
             raise StoreUnavailable(type(exc).__name__) from None
@@ -223,9 +198,8 @@ class PgAuthenticator:
     async def issue_agent_key(self, agent_name: str) -> str:
         """Issue an agent key, returning the raw secret once. Under the agent row's lock and only
         while ``active``, so a racing revoke leaves no key (ADR 0039); one live key per agent."""
-        pool = await self._ensure_pool()
         raw_key = _generate_key()
-        async with pool.acquire(timeout=self._acquire_timeout) as conn, conn.transaction():
+        async with self._pool.transaction() as conn:
             status = await conn.fetchval(LOCK_AGENT_STATUS, agent_name)
             if status is None:
                 raise UnknownAgent(f"unknown agent: {agent_name}")
@@ -241,10 +215,9 @@ class PgAuthenticator:
         """Swap an active agent's key (ADR 0108). Delete, insert and audit row share one transaction
         under the agent row's lock: never zero or two keys, and a racing revoke leaves none (ADR
         0039)."""
-        pool = await self._ensure_pool()
         raw_key = _generate_key()
         new_hash = key_hash(raw_key)
-        async with pool.acquire(timeout=self._acquire_timeout) as conn, conn.transaction():
+        async with self._pool.transaction() as conn:
             status = await conn.fetchval(LOCK_AGENT_STATUS, agent_name)
             if status is None:
                 raise UnknownAgent(f"unknown agent: {agent_name}")
@@ -269,8 +242,7 @@ class PgAuthenticator:
 
     async def lock_agent_key(self, agent_name: str, *, key_id: str) -> bool:
         """Lock the agent's own key (ADR 0117); the lock and its audit row share a transaction."""
-        pool = await self._ensure_pool()
-        async with pool.acquire(timeout=self._acquire_timeout) as conn, conn.transaction():
+        async with self._pool.transaction() as conn:
             locked = await conn.fetchrow(_LOCK_AGENT_KEY, agent_name, key_id)
             if locked is None:
                 return False
@@ -286,8 +258,7 @@ class PgAuthenticator:
 
     async def revoke_agent_key(self, agent_name: str) -> None:
         """Retire the agent's key; call after the status flipped to ``revoked`` (ADR 0012)."""
-        pool = await self._ensure_pool()
-        async with pool.acquire(timeout=self._acquire_timeout) as conn, conn.transaction():
+        async with self._pool.transaction() as conn:
             # Same row lock as issuance (ADR 0039): a racing re-activation's fresh key stays.
             status = await conn.fetchval(LOCK_AGENT_STATUS, agent_name)
             if status is None or status == "revoked":
@@ -296,9 +267,8 @@ class PgAuthenticator:
     async def rotate_org_key(self) -> str:
         """Rotate the org key (ADR 0031), returning the new secret once; prior org keys stop
         working."""
-        pool = await self._ensure_pool()
         raw_key = _generate_key()
-        async with pool.acquire(timeout=self._acquire_timeout) as conn, conn.transaction():
+        async with self._pool.transaction() as conn:
             await conn.execute(ORG_KEY_LOCK)
             await conn.execute(DELETE_ORG_KEYS)
             await conn.execute(ISSUE_ORG_KEY, key_hash(raw_key), "org")
@@ -306,8 +276,7 @@ class PgAuthenticator:
 
     async def issue_admin_key(self) -> str:
         """Issue an admin key; return the raw secret once."""
-        pool = await self._ensure_pool()
         raw_key = _generate_key()
-        async with pool.acquire(timeout=self._acquire_timeout) as conn:
+        async with self._pool.acquire() as conn:
             await conn.execute(ISSUE_ADMIN_KEY, key_hash(raw_key), "admin")
         return raw_key
