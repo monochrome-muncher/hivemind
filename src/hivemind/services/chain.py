@@ -13,7 +13,13 @@ from dataclasses import dataclass, replace
 
 from hivemind.domain.access import Visibility, entry_is_visible
 from hivemind.domain.entry import Entry, EntryState
-from hivemind.domain.validation import MAX_ID_CHARS, MAX_LIMIT, MAX_SUPERSEDES, canonical_uuid
+from hivemind.domain.validation import (
+    MAX_ID_CHARS,
+    MAX_LIMIT,
+    MAX_SUPERSEDES,
+    canonical_uuid,
+    check_encodable,
+)
 from hivemind.ports import EntryPort
 
 # Defensive cap on one chain walk against corrupt data (chains are short, SPEC.md §6.3).
@@ -25,7 +31,9 @@ MAX_LINKED_FROM = 20
 
 
 def _can_name_entry(entry_id: str) -> bool:
-    """Whether ``entry_id`` could name an entry (Postgres cannot hold a NUL)."""
+    """Whether ``entry_id`` could name an entry (Postgres cannot hold a NUL). A lone surrogate is
+    ``InvalidInput`` instead: the "unknown entry" answer would echo it, and no reply can encode it."""
+    check_encodable(entry_id, "entry id")
     return "\x00" not in entry_id and len(entry_id) <= MAX_ID_CHARS
 
 
