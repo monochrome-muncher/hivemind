@@ -56,7 +56,7 @@ in the hivemind-setup skill.
 - Hermes needs its `mcp` Python package for any MCP server. If
   `hermes mcp test hivemind` says the `mcp` Python SDK is not installed,
   the user runs `hermes setup` to add MCP support (checked with v0.23.3
-  and v0.23.4, whose plugin install creates a fresh environment without
+  to v0.23.5, whose plugin install creates a fresh environment without
   it).
 
 **Identity:** name this agent `<user>-hermes`, distinct from the agents of
