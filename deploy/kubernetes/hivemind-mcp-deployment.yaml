@@ -6,7 +6,7 @@
 # Image contract (Dockerfile): entrypoint /app/entrypoint.sh runs
 # hivemind-"${HIVEMIND_RUNNER:-mcp-http}" "$@"; this pod sets
 # HIVEMIND_RUNNER=mcp-http. `hivemind:0.0.0` is the single sed target the CI
-# deploy job replaces with $K8S_IMAGE:$CI_COMMIT_SHORT_SHA.
+# deploy job replaces with the built image by digest.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
