@@ -758,21 +758,15 @@ EXTRA_ANSWERABLE: tuple[tuple[str, tuple[int, ...]], ...] = (
     ("session reconstruction gap rule", (19,)),
     ("imputation strategy for nulls", (21,)),
     ("target encoding smoothing prior for high-cardinality features", (22,)),
-    ("why the churn model precision collapsed", (67,)),
-    ("distilbert vs larger model for review sentiment", (71,)),
-    ("parquet compression on the lake ingest", (74,)),
-    (
-        "streaming watermark and late data handling",
-        (
-            76,
-            77,
-        ),
-    ),
-    ("why the lake ingest was doubling storage", (78,)),
-    ("forecasting backtest fold structure", (89,)),
-    ("calendar-aware backtest split", (91,)),
+    ("why the churn model precision collapsed", (76,)),
+    ("distilbert vs larger model for review sentiment", (80,)),
+    ("parquet compression on the lake ingest", (83,)),
+    ("streaming watermark and late data handling", (85, 86)),
+    ("why the lake ingest was doubling storage", (84,)),
+    ("forecasting backtest fold structure", (88,)),
+    ("calendar-aware backtest split", (90,)),
     ("revenue tab showing test data guard", (95,)),
-    ("multi-touch attribution shapley", (62,)),
+    ("multi-touch attribution shapley", (66,)),
 )
 
 EXTRA_UNANSWERED: tuple[str, ...] = (
