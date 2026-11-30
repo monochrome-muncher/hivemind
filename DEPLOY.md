@@ -65,7 +65,7 @@ Your organization provides these. The app itself needs nothing else.
 
 | Variable | Masked? / Protected? | Meaning |
 |---|---|---|
-| `K8S_IMAGE` | no / no | The registry image prefix, for example `registry.gitlab.com/<group>/<project>/hivemind`. The pipeline builds and pushes `$K8S_IMAGE:$CI_COMMIT_SHORT_SHA`, and the deploy job puts it in place of the `hivemind:0.0.0` placeholder in the manifests. |
+| `K8S_IMAGE` | no / no | The registry image prefix, for example `registry.gitlab.com/<group>/<project>/hivemind`. The pipeline builds and pushes `$K8S_IMAGE:$CI_COMMIT_SHORT_SHA`, and the deploy job puts that image's digest (`$K8S_IMAGE@sha256:...`) in place of the `hivemind:0.0.0` placeholder in the manifests. A tag can be pushed again by any pipeline of the project, merge requests included; the digest cannot. |
 | `K8S_SECRET_DATABASE_URL` | **yes / yes** | The Postgres DSN (connection string), for example `postgresql://hivemind:hivemind@pg.hivemind.svc:5432/hivemind`. |
 | `K8S_SECRET_EMBEDDING_API_KEY` | **yes / yes** | The embedding credential. **It may be empty** (a self-hosted vLLM without auth). |
 | `K8S_SECRET_EXTRACTOR_API_KEY` | **yes / yes** | The extractor credential. **It may be empty**, which turns extraction off and is safe. (ADR 0016) |
@@ -242,7 +242,14 @@ release tag, so the manifests match the image:
 
 ```bash
 git checkout v<version>
-export IMAGE=ghcr.io/monochrome-muncher/hivemind:v<version>
+
+# The release image by digest (a tag can be moved, a digest cannot), and a
+# check that this release's tag workflow signed it (cosign v3).
+digest=$(docker buildx imagetools inspect ghcr.io/monochrome-muncher/hivemind:v<version> --format '{{.Manifest.Digest}}')
+export IMAGE="ghcr.io/monochrome-muncher/hivemind@${digest}"
+cosign verify "$IMAGE" \
+  --certificate-identity "https://github.com/monochrome-muncher/hivemind/.github/workflows/docker-publish.yml@refs/tags/v<version>" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 # Once: the namespace (§7), then the ConfigMap you edited (§2).
 kubectl apply -f deploy/kubernetes/namespace.yaml
@@ -266,7 +273,7 @@ done
 ```
 
 Then fetch the keys as in §2 step 4. To upgrade, check out the new tag,
-set `IMAGE` to it and run the last command again.
+set `IMAGE` to its digest and verify it as above, and run the last command again.
 
 ---
 

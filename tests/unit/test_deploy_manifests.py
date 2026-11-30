@@ -122,6 +122,20 @@ def test_ci_images_are_pinned_and_deploy_is_serialised() -> None:
     assert "--password-stdin" in text
 
 
+def test_deploy_runs_the_built_image_by_digest() -> None:
+    # A tag can be pushed again by any pipeline of the project, merge requests included.
+    ci = yaml.safe_load((ROOT / ".gitlab-ci.yml").read_text())
+    build, deploy = ci["build"], ci["deploy"]
+    assert build["artifacts"]["reports"]["dotenv"] == "built-image.env"
+    assert "BUILT_IMAGE=" in "\n".join(build["script"])
+    assert deploy["dependencies"] == ["build"]
+    deploy_script = "\n".join(deploy["script"])
+    assert '"$K8S_IMAGE"@sha256:*) export IMAGE="$BUILT_IMAGE"' in deploy_script
+    assert "CI_COMMIT_SHORT_SHA" not in deploy_script
+    # The deploy job holds the cluster credentials.
+    assert re.search(r"@sha256:[0-9a-f]{64}$", deploy["image"]["name"])
+
+
 # --- DEP-9: the bootstrap Job and its script -------------------------------------
 
 

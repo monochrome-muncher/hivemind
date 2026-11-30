@@ -144,6 +144,19 @@ build:
   script:
     - docker build -t "$K8S_IMAGE:$CI_COMMIT_SHORT_SHA" .
     - docker push "$K8S_IMAGE:$CI_COMMIT_SHORT_SHA"
+    # The deploy job runs this exact image by digest. A tag can be pushed
+    # again by any pipeline of the project, merge requests included, and a
+    # node that pulls it later would run whatever it names by then.
+    - |
+      digest=
+      for ref in $(docker inspect --format '{{range .RepoDigests}}{{.}} {{end}}' "$K8S_IMAGE:$CI_COMMIT_SHORT_SHA"); do
+        case "$ref" in "$K8S_IMAGE"@sha256:*) digest=$ref; break ;; esac
+      done
+      [ -n "$digest" ] || { echo "no registry digest for $K8S_IMAGE:$CI_COMMIT_SHORT_SHA" >&2; exit 1; }
+      echo "BUILT_IMAGE=$digest" > built-image.env
+  artifacts:
+    reports:
+      dotenv: built-image.env
   # --- Alternative: kaniko build (if the k8s runner has no dind) -----------
   # build-kaniko:
   #   stage: build
@@ -152,6 +165,11 @@ build:
   #   script:
   #     - /kaniko/executor --context="DIR:$(pwd)" --dockerfile=Dockerfile
   #         --destination="$K8S_IMAGE:$CI_COMMIT_SHORT_SHA"
+  #         --image-name-with-digest-file=built-image.ref
+  #     - echo "BUILT_IMAGE=$(cat built-image.ref)" > built-image.env
+  #   artifacts:
+  #     reports:
+  #       dotenv: built-image.env
   #     # registry auth: the kaniko executor picks up CI_REGISTRY /
   #     # CI_REGISTRY_USER / CI_REGISTRY_PASSWORD (GitLab built-ins).
 
@@ -163,15 +181,22 @@ deploy:
   # and no older pipeline applying its image over a newer one.
   resource_group: production
   image:
-    # Any pinned image with kubectl, a shell and sed; entrypoint cleared
-    # so the runner can start a shell.
-    name: alpine/k8s:1.31.0
+    # Any image with kubectl, a shell and sed, pinned by digest: this job
+    # holds the cluster credentials. Entrypoint cleared so the runner can
+    # start a shell.
+    name: alpine/k8s:1.31.0@sha256:66dd3f7db6c4cf152b688d83aad11ceed9eb2da0c4e7de1034c7d4ccea1b55ef
     entrypoint: [""]
   rules:
     # Deploy only on the (protected) default branch — never from MRs.
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  # BUILT_IMAGE, the digest the build job pushed.
+  dependencies: [build]
   script:
-    - export IMAGE="$K8S_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - |
+      case "${BUILT_IMAGE:-}" in
+        "$K8S_IMAGE"@sha256:*) export IMAGE="$BUILT_IMAGE" ;;
+        *) echo "BUILT_IMAGE is not a digest of $K8S_IMAGE: '${BUILT_IMAGE:-}'" >&2; exit 1 ;;
+      esac
     # 0) Namespace (created once by an operator, DEPLOY.md §7; a no-op here)
     #    and the ConfigMap, which the bootstrap Job (step 2) reads.
     - kubectl apply -f deploy/kubernetes/namespace.yaml
