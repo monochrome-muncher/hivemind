@@ -1551,3 +1551,16 @@ moves are within noise, not a signal: **no field is a consistent win across
 models**, and the current `summary` + bounded `body` text stands — **no code
 change**. (Real extracted entity names, ADR 0016, were not measured: the eval
 corpus carries no extractor output, so tags stand in for them.)
+
+## Similarity threshold on 8B, production-like (2026-11-30)
+
+Re-measured on Qwen3-Embedding-8B at 1024 dimensions (full precision through an
+OpenAI-compatible endpoint; within 0.01 of the Q8_0 llama.cpp vectors used above),
+on a scratch Postgres pool with the shipped search defaults and the `ignore_age`
+hint. 0.45 stays: it keeps 644 of 646 answers pooled and in the single-domain
+pools, and empties the vector stream for 42% of other domains' queries; 0.40
+keeps all 646 but empties only 20%. The run found nine data analysis queries
+labelled with the wrong entry (fixed in `tests/eval/corpus/data_analysis.py`);
+they were among the weakest "answers" in the 16-domain figures above; with
+them fixed the weakest answer on 8B is 0.405. Full tables:
+[reviews/2026-11-30-similarity-threshold-8b.md](reviews/2026-11-30-similarity-threshold-8b.md).
