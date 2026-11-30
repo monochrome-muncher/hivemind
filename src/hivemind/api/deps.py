@@ -150,8 +150,11 @@ def create_app(app: HivemindApp) -> FastAPI:
 
     prometheus = PrometheusMetrics(app.services.metrics_service.usage_report)
     # Shared route objects, not include_router (it rebuilds every route on the first request);
-    # routes passed this way skip ``dependency_overrides``.
-    fastapi_app = FastAPI(title="Hivemind", routes=build_router().routes)
+    # routes passed this way skip ``dependency_overrides``. No Swagger UI or ReDoc: they load
+    # third-party scripts on the API's public host; ``/openapi.json`` stays.
+    fastapi_app = FastAPI(
+        title="Hivemind", routes=build_router().routes, docs_url=None, redoc_url=None
+    )
     fastapi_app.state.hivemind = app
     fastapi_app.state.prometheus = prometheus
     fastapi_app.add_exception_handler(ApiError, _handle_api_error)

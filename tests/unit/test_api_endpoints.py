@@ -54,6 +54,14 @@ class TestHealth:
         assert resp.status_code == 200
         assert resp.json() == {"status": "ok"}
 
+    async def test_no_browsable_api_docs_only_the_openapi_document(self) -> None:
+        client = make_client(make_hivemind_app())
+        async with client:
+            docs = [(await client.get(path)).status_code for path in ("/docs", "/redoc")]
+            spec = await client.get("/openapi.json")
+        assert docs == [404, 404]
+        assert spec.status_code == 200
+
 
 class TestAppIsolation:
     async def test_apps_over_different_hivemind_apps_share_no_state(self) -> None:
