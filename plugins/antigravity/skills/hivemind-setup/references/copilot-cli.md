@@ -62,6 +62,11 @@ copilot plugin marketplace add https://<git-server>/<owner>/hivemind
 copilot plugin install hivemind@hivemind
 ```
 
+Copilot CLI 1.0.117 may print `Invalid MCP config for plugin "hivemind"
+... mcpServers.hivemind.url: Invalid url` while installing. It is
+harmless: the plugin's `.mcp.json` is for other harnesses, and the server
+comes from the user's entry above.
+
 Copilot lists the Hivemind repository's `.claude-plugin/marketplace.json`.
 Do not use `copilot plugin install <owner>/<repo>` or the `:path` form:
 Copilot calls direct installs deprecated, and the repository root is not
