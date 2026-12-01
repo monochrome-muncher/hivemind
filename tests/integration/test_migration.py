@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -38,7 +39,8 @@ from hivemind.store.migrate import (
     rollback as _guarded_rollback,
 )
 
-HEAD = "0036.agent-rename"
+HEAD = "0037.tags-in-keyword-index"
+ID_0036 = "0036.agent-rename"  # the head before 0037
 ID_0035 = "0035.entry-move-to-self"  # the head before 0036
 ID_0034 = "0034.agent-role"  # the head before 0035
 ID_0033 = "0033.fleet-phase"  # the head before 0034
@@ -91,6 +93,7 @@ CHAIN = [
     ID_0033,
     ID_0034,
     ID_0035,
+    ID_0036,
     HEAD,
 ]
 
@@ -1996,14 +1999,14 @@ async def test_rolling_back_0036_is_guarded_by_its_own_rows() -> None:
     """The rollback drops the `agent.rename` rows its older CHECK cannot hold, so it needs
     `--discard-audit-rows`; the agents keep their new names and the reservations go."""
     dsn, dim = _dsn(), Settings().embedding_dim
-    await _start_at_head(dsn, dim)
+    await _start_at(dsn, dim, ID_0036)
     await _insert_audit(dsn, "agent.rename", "fleet.merge")
 
     with pytest.raises(RollbackRefused, match=r"agent\.rename"):
         await _guarded_rollback(dsn, dim, count=1)
-    assert await current_schema_version(dsn) == HEAD
+    assert await current_schema_version(dsn) == ID_0036
 
-    assert await _guarded_rollback(dsn, dim, count=1, discard_audit_rows=True) == [HEAD]
+    assert await _guarded_rollback(dsn, dim, count=1, discard_audit_rows=True) == [ID_0036]
     assert await current_schema_version(dsn) == ID_0035
     async with _connected(dsn) as conn:
         assert await conn.fetchval("SELECT to_regclass('agent_former_names')") is None
@@ -2012,6 +2015,72 @@ async def test_rolling_back_0036_is_guarded_by_its_own_rows() -> None:
                 "INSERT INTO audit_log (actor_kind, actor, action) "
                 "VALUES ('cli', 'x', 'agent.rename')"
             )
+    await migrate(dsn, dim)
+
+
+# ADR 0172: 0037 puts the topic tags into the keyword index and backfills it.
+
+_TAGGED_ROWS = (
+    "INSERT INTO entries (kind, summary, tags, author, agent, occurred_at) VALUES "
+    "('fact', 'the pooler runs in transaction mode', '{pgbouncer,unverified}', 'a', 'x', now())"
+)
+
+
+async def _tsv_terms(dsn: str) -> dict[str, str | None]:
+    async with _connected(dsn) as conn:
+        rows = await conn.fetch("SELECT summary, search_tsv::text AS tsv FROM entries")
+    return {r["summary"]: r["tsv"] for r in rows}
+
+
+async def test_0037_backfills_topic_tags_and_leaves_the_status_tags_out() -> None:
+    dsn, dim = _dsn(), Settings().embedding_dim
+    await _start_at(dsn, dim, ID_0036)
+    async with _connected(dsn) as conn:
+        await conn.execute(_TAGGED_ROWS)
+        await conn.execute(
+            "INSERT INTO entries (kind, summary, tags, author, agent, occurred_at, "
+            "state, redacted_at) VALUES ('fact', '[redacted]', '{pgbouncer}', 'a', 'x', "
+            "now(), 'withdrawn', now())"
+        )
+        await conn.execute("UPDATE entries SET search_tsv = NULL WHERE redacted_at IS NOT NULL")
+    before = await _tsv_terms(dsn)
+    assert "pgbouncer" not in (before["the pooler runs in transaction mode"] or "")
+
+    await migrate(dsn, dim)
+
+    after = await _tsv_terms(dsn)
+    tsv = after["the pooler runs in transaction mode"]
+    assert tsv is not None and re.search(r"'pgbouncer':\d+C", tsv)
+    assert "unverified" not in tsv
+    assert after["[redacted]"] is None  # the backfill leaves a redacted memory out
+
+
+async def test_0037_reindexes_when_the_tags_change() -> None:
+    dsn, dim = _dsn(), Settings().embedding_dim
+    await _start_at_head(dsn, dim)
+    async with _connected(dsn) as conn:
+        await conn.execute(
+            "INSERT INTO entries (kind, summary, author, agent, occurred_at) "
+            "VALUES ('fact', 'plain note', 'a', 'x', now())"
+        )
+        await conn.execute("UPDATE entries SET tags = '{k8s-upgrade,dead-end}'")
+        tsv = await conn.fetchval("SELECT search_tsv::text FROM entries")
+    assert "'k8s'" in tsv and "'upgrad'" in tsv and "dead" not in tsv
+
+
+async def test_rolling_back_0037_rebuilds_the_index_without_tags() -> None:
+    dsn, dim = _dsn(), Settings().embedding_dim
+    await _start_at_head(dsn, dim)
+    async with _connected(dsn) as conn:
+        await conn.execute(_TAGGED_ROWS)
+
+    assert await _guarded_rollback(dsn, dim, count=1) == [HEAD]
+    assert await current_schema_version(dsn) == ID_0036
+    tsv = (await _tsv_terms(dsn))["the pooler runs in transaction mode"]
+    assert tsv is not None and "pgbouncer" not in tsv and "'pooler'" in tsv
+    async with _connected(dsn) as conn:
+        await conn.execute("UPDATE entries SET tags = '{k8s}'")
+        assert "k8s" not in await conn.fetchval("SELECT search_tsv::text FROM entries")
     await migrate(dsn, dim)
 
 

@@ -1564,3 +1564,45 @@ labelled with the wrong entry (fixed in `tests/eval/corpus/data_analysis.py`);
 they were among the weakest "answers" in the 16-domain figures above; with
 them fixed the weakest answer on 8B is 0.405. Full tables:
 [reviews/2026-11-30-similarity-threshold-8b.md](reviews/2026-11-30-similarity-threshold-8b.md).
+
+## Topic tags in the keyword index (ADR 0172)
+
+Measured on 2026-12-01 with Qwen3-Embedding-8B at 1024 dimensions (full precision through an
+OpenAI-compatible endpoint), on a scratch Postgres pool with the shipped search defaults.
+`make measure-tags` compares the keyword
+index without tags and with topic tags on a scratch Postgres pool: the full hybrid search and
+the keyword stream alone, hit@5, MRR and nDCG@10, on the sixteen-domain corpus and the golden
+set as they are (a regression check) and on a small tag vocabulary slice
+(`tests/eval/tag_vocabulary.py`), with a count of status-tag probes the keyword stream must not
+return.
+
+Run: `HIVEMIND_DATABASE_URL=postgresql://hivemind:hivemind@localhost:5432/<scratch db> HIVEMIND_EMBEDDING_DIM=<dim> HIVEMIND_EMBEDDING_ENDPOINT=... HIVEMIND_EMBEDDING_MODEL=... EVAL_EMBED_CACHE=<dir> make measure-tags`
+
+Results (hit@5 / MRR / nDCG@10; all sixteen domains were run, the table shows the pooled rows,
+the vocabulary slice and every domain that moved by more than 0.03 or went down):
+
+| fixture | stream | queries | no tags | topic tags | change |
+|---|---|---|---|---|---|
+| all sixteen domains together | hybrid | 646 | 0.974 / 0.913 / 0.932 | 0.977 / 0.928 / 0.943 | +0.003 / +0.015 / +0.011 |
+| all sixteen domains together | keyword | 646 | 0.923 / 0.865 / 0.881 | 0.935 / 0.886 / 0.900 | +0.012 / +0.021 / +0.019 |
+| data analysis | hybrid | 41 | 1.000 / 0.957 / 0.966 | 1.000 / 0.945 / 0.961 | +0.000 / -0.012 / -0.006 |
+| data analysis | keyword | 41 | 0.951 / 0.943 / 0.948 | 0.976 / 0.939 / 0.950 | +0.024 / -0.003 / +0.002 |
+| software engineering | hybrid | 41 | 0.976 / 0.871 / 0.904 | 0.976 / 0.920 / 0.940 | +0.000 / +0.049 / +0.036 |
+| software engineering | keyword | 41 | 0.854 / 0.750 / 0.787 | 0.902 / 0.846 / 0.860 | +0.049 / +0.096 / +0.073 |
+| finance analysis | hybrid | 41 | 0.951 / 0.822 / 0.865 | 0.951 / 0.864 / 0.897 | +0.000 / +0.043 / +0.032 |
+| finance analysis | keyword | 41 | 0.829 / 0.763 / 0.796 | 0.878 / 0.816 / 0.837 | +0.049 / +0.053 / +0.041 |
+| database engineering | hybrid | 40 | 1.000 / 0.983 / 0.988 | 1.000 / 0.981 / 0.986 | +0.000 / -0.002 / -0.002 |
+| database engineering | keyword | 40 | 1.000 / 0.975 / 0.982 | 1.000 / 0.975 / 0.982 | +0.000 / +0.000 / +0.000 |
+| golden + age-varied | hybrid | 18 | 1.000 / 0.769 / 0.829 | 1.000 / 0.769 / 0.829 | +0.000 / +0.000 / +0.000 |
+| golden + age-varied | keyword | 18 | 1.000 / 0.759 / 0.821 | 1.000 / 0.759 / 0.821 | +0.000 / +0.000 / +0.000 |
+| tag vocabulary, all three together | hybrid | 16 | 1.000 / 1.000 / 1.000 | 1.000 / 1.000 / 1.000 | +0.000 / +0.000 / +0.000 |
+| tag vocabulary, all three together | keyword | 16 | 0.938 / 0.891 / 0.902 | 1.000 / 0.953 / 0.964 | +0.062 / +0.062 / +0.062 |
+
+Topic tags help or are neutral almost everywhere: pooled MRR rises by 0.015 in the hybrid search
+and 0.021 in the keyword stream. Two domains dip slightly in the hybrid search (data analysis
+-0.012 MRR, database engineering -0.002), with hit@5 unchanged; no domain loses a hit@5.
+On the tag vocabulary slice the keyword stream goes from 0.938 to 1.000 hit@5, while the hybrid
+search was already at 1.000 without tags: on 8B the vector stream finds the synonym ("the
+connection pooler" for `pgbouncer`) by itself, so the gain matters most when search falls back to
+keywords only (ADR 0048) and on smaller embedders. No status-tag probe is returned, with or
+without tags. The golden gate set does not move.

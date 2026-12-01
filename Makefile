@@ -174,7 +174,7 @@ measure-threshold: ## Measure a search similarity threshold with the configured 
 measure-close-match: ## Measure the close-match bar for the search reply's loose note with the configured embedder (ADR 0148; set HIVEMIND_EMBEDDING_DIM to the deployment's)
 	uv run python -m tests.eval.close_match
 
-.PHONY: measure-ranking measure-versions measure-importance measure-query-instruction measure-embed-text measure-longmemeval measure-vector-index measure-experiments measure-flags
+.PHONY: measure-ranking measure-versions measure-importance measure-query-instruction measure-embed-text measure-tags measure-longmemeval measure-vector-index measure-experiments measure-flags
 measure-ranking: ## Measure the per-search recency hint variants (ADR 0073) against the shipped ranking with the configured embedder (e.g. after `make vllm`; set HIVEMIND_EMBEDDING_DIM to the deployment's)
 	uv run python -m tests.eval.ranking
 
@@ -189,6 +189,9 @@ measure-query-instruction: ## Measure the Qwen3 query instruction (ADR 0097) wit
 
 measure-embed-text: ## Measure what goes into the embedded text (ROADMAP 4.2(a)): baseline summary+body vs +kind, +tags (the entity-name proxy) and both, with the configured embedder (e.g. after `make vllm`; set HIVEMIND_EMBEDDING_DIM to the deployment's; EVAL_EMBED_TEXT_VARIANTS='["..."]' adds variants; EVAL_EMBED_TEXT_JSON=path also writes JSON)
 	uv run python -m tests.eval.embed_text
+
+measure-tags: ## Measure topic tags in the keyword index (ADR 0172), without vs with, on a scratch Postgres (HIVEMIND_DATABASE_URL, TRUNCATEd like `make test`) with the configured embedder (set HIVEMIND_EMBEDDING_DIM to the deployment's; EVAL_EMBED_CACHE=dir caches vectors; EVAL_TAGS_SETS=corpus|vocabulary; EVAL_TAGS_EMBEDDER=hash for a smoke run; EVAL_TAGS_JSON=path also writes JSON)
+	uv run python -m tests.eval.tags
 
 measure-longmemeval: ## Measure search-only recall on LongMemEval_S with the configured embedder (e.g. after `make vllm`; set HIVEMIND_EMBEDDING_DIM to the deployment's; EVAL_LONGMEMEVAL_PATH=file or a one-time download; EVAL_LONGMEMEVAL_PER_TYPE=N samples N per question type; EVAL_EMBED_CACHE=dir caches vectors on disk and resumes; EVAL_LONGMEMEVAL_JSON=path also writes JSON)
 	uv run python -m tests.eval.longmemeval
