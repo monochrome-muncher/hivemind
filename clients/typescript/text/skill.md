@@ -99,9 +99,8 @@ supersede its newest successor if it has one, else flag it.
 A good entry:
 - **In English**, with the exceptions in the tool description.
 - `summary` in the searcher's words: system, symptom or exact error,
-  then the answer. Search matches summary and the start of `body`;
-  **tags filter, they are not searched**, so key words go in the text.
-  Reuse tags from hits and `related`.
+  then the answer. Search weighs summary over `body` over tags, so
+  **key words go in the summary**. Reuse tags from hits and `related`.
 - `body`: how you knew, what did not work, when it stops holding,
   version or date. `sources` a reader can walk back to.
 - `occurred_at` = when observed (ranking ages by it); today only if you

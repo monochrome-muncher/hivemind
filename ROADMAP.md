@@ -77,8 +77,11 @@ The SPEC §10 extensions (Tier 5) stay held until their triggers fire.
 - **Discovery and learning ideas** ([docs/proposals/2026-10-20-discovery-and-learning-ideas.md](docs/proposals/2026-10-20-discovery-and-learning-ideas.md)):
   its first three ideas shipped in 2.11.0 (ADRs 0097 to 0099). Idea 4,
   "the librarian idea" (a re-check queue and a librarian skill), is
-  parked. Searchable tags, a tag directory, "used together" trails and an
-  ambient-recall pilot are kept as candidates.
+  parked. Searchable tags: the keyword step is built (topic tags in the
+  keyword index, ADR 0172); the embedding step is still open and needs the
+  `make measure-tags` and `make measure-embed-text` numbers. A tag
+  directory, "used together" trails and an ambient-recall pilot are kept as
+  candidates.
 - **The hive-mind study** ([docs/proposals/2026-10-10-hive-mind-ideas.md](docs/proposals/2026-10-10-hive-mind-ideas.md)):
   ideas for distillation, ranking evidence and sharing without
   converging, with each item's status. Its unbuilt items are candidates,
@@ -339,7 +342,9 @@ Explore search is opt-in per search (ADR 0078). Results are in
   MRR move flips sign between the models (`+tags` +0.009 on the 0.6B, -0.008
   on the 8B; `+kind` +0.001, -0.016), and per-domain the effect is
   domain-specific and not the same in both. No field is a consistent win, so
-  the current text stands; no code change.
+  the current text stands; no code change. The keyword half of the question
+  was settled separately: topic tags are in the keyword index (ADR 0172, built;
+  `make measure-tags` measures it). Embedding tags is still open.
 
   **(b) HOW MUCH, and in what unit: settled by ADR 0021.** The budget
   is **2000 whitespace-delimited words** (`EMBEDDING_PREFIX_TOKENS`),

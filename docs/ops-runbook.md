@@ -1627,3 +1627,12 @@ hivemind-keys rename-agent bob robert
 the reserved former names, so those names can be registered again. It also
 deletes the `agent.rename` audit rows (it refuses without
 `--discard-audit-rows`, section 4). The agents keep their new names.
+
+## 22. Tags in the keyword index
+
+Migration `0037` (ADR 0172) puts an entry's topic tags into the keyword
+index, so a search for a tag word finds the entry. It rewrites every live
+row's `search_tsv` once, which takes seconds at current sizes, and a pod from
+before the release only adds terms when it writes. `make rollback` rebuilds
+the index without tags the same way. The status tags (`unverified`,
+`open-question` and the rest) are never indexed.

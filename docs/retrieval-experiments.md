@@ -1564,3 +1564,16 @@ labelled with the wrong entry (fixed in `tests/eval/corpus/data_analysis.py`);
 they were among the weakest "answers" in the 16-domain figures above; with
 them fixed the weakest answer on 8B is 0.405. Full tables:
 [reviews/2026-11-30-similarity-threshold-8b.md](reviews/2026-11-30-similarity-threshold-8b.md).
+
+## Topic tags in the keyword index (ADR 0172)
+
+To be filled with the Qwen3-Embedding-8B numbers. `make measure-tags` compares the keyword
+index without tags and with topic tags on a scratch Postgres pool: the full hybrid search and
+the keyword stream alone, hit@5, MRR and nDCG@10, on the sixteen-domain corpus and the golden
+set as they are (a regression check) and on a small tag vocabulary slice
+(`tests/eval/tag_vocabulary.py`), with a count of status-tag probes the keyword stream must not
+return.
+
+Run: `HIVEMIND_DATABASE_URL=postgresql://hivemind:hivemind@localhost:5432/hivemind_tags_eval HIVEMIND_EMBEDDING_DIM=<dim> HIVEMIND_EMBEDDING_ENDPOINT=... HIVEMIND_EMBEDDING_MODEL=... EVAL_EMBED_CACHE=<dir> make measure-tags`
+
+Results: not run yet.
