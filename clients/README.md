@@ -11,13 +11,13 @@ To start, you need what an agent plugin user needs: the MCP address of your orga
 
 ## For maintainers
 
-Both packages carry the server's version, and ship copies of the `hivemind` skill and the Stop hook's reminder. The skill copy leaves out what only the plugin has (the setup skill, incognito sessions), as `sync_text.py` lists ([ADR 0163](../docs/adr/0163-client-skill-copy-drops-plugin-only-lines.md)). After changing either, run `make sync-client-text`; a unit test fails until the copies match, and the script fails if a passage it rewords has changed.
+Both packages carry the server's version, and ship copies of the `hivemind` skill, the server instructions (an app wording, ADR 0168) and the Stop hook's reminder and compaction line. The skill copy leaves out what only the plugin has (the setup skill, incognito sessions), as `sync_text.py` lists ([ADR 0163](../docs/adr/0163-client-skill-copy-drops-plugin-only-lines.md)). After changing either, run `make sync-client-text`; a unit test fails until the copies match, and the script fails if a passage it rewords has changed.
 
 `live_server.py` starts the real HTTP MCP runner with a fresh contributor agent for the packages' live tests. CI's **Client packages** job runs them.
 
 ### Publishing
 
-Pushing a release tag `vX.Y.Z` runs `.github/workflows/publish-clients.yml`, which publishes both packages with trusted publishing (GitHub OIDC, no stored token). One job builds both packages without access to the publishing token; the PyPI and npm jobs only upload what it built. It does nothing until the repository variable `PUBLISH_CLIENTS` is `true`, and it skips a version a registry already has, so a re-run is safe.
+Pushing a release tag `vX.Y.Z` (not a prerelease tag with a `-`) runs `.github/workflows/publish-clients.yml`, which publishes both packages with trusted publishing (GitHub OIDC, no stored token). One job builds both packages without access to the publishing token; the PyPI and npm jobs only upload what it built. It does nothing until the repository variable `PUBLISH_CLIENTS` is `true`, and it skips a version a registry already has, so a re-run is safe.
 
 #### One-time setup
 
