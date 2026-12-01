@@ -2,7 +2,7 @@
 
 Builds on [ADR 0047](0047-keyword-stream-matches-any-term.md) (the keyword stream matches any term) and [ADR 0125](0125-redact-a-withdrawn-memory.md) (redaction clears the index). Closes the keyword half of ROADMAP §4.2 (a); the embedding half stays open.
 
-Status: Accepted; the measurement is pending. Built from the discovery and learning ideas, §5.
+Status: Accepted. Measured on Qwen3-Embedding-8B on 2026-12-01 (docs/retrieval-experiments.md): pooled MRR +0.015 (hybrid), +0.021 (keyword stream), no status-tag leak. Built from the discovery and learning ideas, §5.
 
 ## Context
 
