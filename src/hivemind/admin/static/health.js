@@ -7,6 +7,7 @@ import {
 } from "./core.js";
 import { openEntry } from "./drawer.js";
 import { flaggedTable } from "./lists.js";
+import { nearCopiesList, NEAR_COPIES_ID } from "./nearcopies.js";
 import { vitalSigns, WATCH } from "./vitals.js";
 
 // The flagged list's filters (ADR 0093), as #/health?flags=old|orphaned&fleet=<id>.
@@ -17,17 +18,28 @@ const FLAG_FILTERS = [
 ];
 const flagsHref = (flags) => viewHref("health", { flags });
 const FLAGGED_ID = "flagged-memories";
-// A count linking to its list. Already on that hash, a click changes nothing,
-// so it scrolls to the list itself.
-const flagsLink = (count, flags) => {
-  const href = flagsHref(flags);
-  return link(String(count), href, { title: "List them", onclick: (event) => {
-    if (window.location.hash !== href) return;
-    event.preventDefault();
-    const list = document.getElementById(FLAGGED_ID);
-    if (list) list.scrollIntoView({ block: "start" });
-  } });
-};
+// A link to a list further down the page. Already on that hash, a click
+// changes nothing, so it scrolls to the list itself.
+const listLink = (text, href, id) => link(text, href, { title: "List them", onclick: (event) => {
+  if (window.location.hash !== href) return;
+  event.preventDefault();
+  const list = document.getElementById(id);
+  if (list) list.scrollIntoView({ block: "start" });
+} });
+const flagsLink = (count, flags) => listLink(String(count), flagsHref(flags), FLAGGED_ID);
+const nearCopiesLink = (text) => listLink(text, viewHref("health", { near: 1 }), NEAR_COPIES_ID);
+
+// The page's lists keep their filters in one hash: each updates its own keys and leaves the rest.
+function setHashParams(root, values) {
+  if (root.dataset.superseded) return; // the user navigated away while this view loaded
+  const { params } = parseHash();
+  for (const [key, value] of Object.entries(values)) {
+    if (value) params.set(key, value); else params.delete(key);
+  }
+  const query = params.toString();
+  const next = `#/health${query ? "?" + query : ""}`;
+  if (window.location.hash !== next) history.replaceState(null, "", next);
+}
 
 const fmtRival = (r) => (r.count ? `${r.count} · ${fmtDuration(r.median_age_seconds)}` : "0");
 
@@ -92,7 +104,7 @@ export function healthCard(health) {
     ["Insights linking at least 2 entries", fmtOf(health.synthesis_rate), "Up: combining happens"],
     ["Self entries promoted to the fleet (90 days)", health.self_to_fleet_promotions, "Up"],
     ["Supersessions per 100 writes (90 days)", health.supersessions_per_100_writes.per_100 == null ? "—" : Math.round(health.supersessions_per_100_writes.per_100 * 10) / 10, "Up modestly"],
-    ["Echo rate: new writes (30 days, newest 200 sampled) with an earlier entry at cosine 0.9 or more", fmtOf(health.echo_rate), "Not rising"],
+    ["Echo rate: new writes (30 days, newest 200 sampled) with an earlier entry at cosine 0.9 or more", [fmtOf(health.echo_rate), " ", nearCopiesLink("List them")], "Not rising"],
     ["Grounding: new fleet/org insights and decisions with a source that is not an entry (30 days)", fmtOf(health.grounding_share), "Up"],
     ["Top 3 agent labels' share of writes (30 days)", `${fmtOf(health.top3_agent_label_write_share)} · ${health.top3_agent_label_write_share.labels} labels`, "Not rising"],
     ["Top 3 agent labels' share of verdicts (30 days)", `${fmtOf(health.top3_agent_label_verdict_share)} · ${health.top3_agent_label_verdict_share.labels} labels`, "Not rising"],
@@ -146,9 +158,7 @@ function flaggedList(root) {
   paint();
   let applied = null; // the filters the list shows; later pages and an export reuse them
   const syncHash = () => {
-    const next = viewHref("health", { flags: applied.flags, fleet: applied.fleet });
-    if (root.dataset.superseded) return; // the user navigated away while this view loaded
-    if (window.location.hash !== next) history.replaceState(null, "", next);
+    setHashParams(root, { flags: applied.flags, fleet: applied.fleet });
   };
   const list = flaggedTable({
     fetchPage: ({ limit, offset, fresh }) => {
@@ -175,12 +185,14 @@ function flaggedList(root) {
 export async function viewHealth(root) {
   const [, metrics] = await Promise.all([loadAgentsAndFleets(), fetchMetrics()]);
   const flagged = flaggedList(root);
+  const nearCopies = nearCopiesList((values) => setHashParams(root, values));
   fill(root,
     pageHead("Health", "Observations of the pool, for you only. Nothing ranks by these and no agent sees them.", refreshButton()),
     metrics && metrics.health ? vitalSignsCard(metrics) : card("Vital signs", unavailable("Vital signs")),
     metrics && metrics.health ? healthCard(metrics.health) : card("Fleet health", unavailable("Fleet health")),
     metrics && metrics.health ? roleActivityCard(metrics.health.role_activity_30d) : null,
-    ...flagged.els);
-  await flagged.load();
-  setTimeout(flagged.reveal, 0); // after the router puts this view on the page
+    ...flagged.els,
+    ...nearCopies.els);
+  await Promise.all([flagged.load(), nearCopies.load()]);
+  setTimeout(() => { flagged.reveal(); nearCopies.reveal(); }, 0); // after the router puts this view on the page
 }
