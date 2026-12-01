@@ -148,6 +148,7 @@ from hivemind.api.schemas.successions import (
     RetireRequest,
     SuccessionOut,
 )
+from hivemind.api.schemas.tags import TagCountOut
 
 __all__ = [
     "ActivateAgentRequest",
@@ -268,6 +269,7 @@ __all__ = [
     "SourceOut",
     "SuccessionOut",
     "SupersessionRate",
+    "TagCountOut",
     "TopicDispersion",
     "UnpinOut",
     "UpdateAgentRequest",

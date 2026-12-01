@@ -65,7 +65,8 @@ The SPEC §10 extensions (Tier 5) stay held until their triggers fire.
   `credentials_kind_check`, and the next harnesses.
 - **Re-measure triggers** on the first real corpus: the recency floor's
   value (§4.6), the HNSW recall cost (§3.6, ADR 0025), fleet-filtered
-  read latency once the pool passes ~200k entries (§4.7), and any `rrf_k`
+  read latency once the pool passes ~200k entries (§4.7), the tag
+  directory scan at about a million entries (ADR 0174), and any `rrf_k`
   change. The off-by-default ranking settings (§3.15) are turned on only
   after their measurement passes with the deployment's embedder.
 - **Dropped ideas**: a `question` entry kind was considered and dropped. The
@@ -80,7 +81,8 @@ The SPEC §10 extensions (Tier 5) stay held until their triggers fire.
   parked. Searchable tags: the keyword step is built (topic tags in the
   keyword index, ADR 0172); the embedding step is still open and needs the
   `make measure-tags` and `make measure-embed-text` numbers. A tag
-  directory, "used together" trails and an ambient-recall pilot are kept as
+  directory is built for humans, in the admin panel and the portal only
+  (ADR 0174); "used together" trails and an ambient-recall pilot are kept as
   candidates.
 - **The hive-mind study** ([docs/proposals/2026-10-10-hive-mind-ideas.md](docs/proposals/2026-10-10-hive-mind-ideas.md)):
   ideas for distillation, ranking evidence and sharing without

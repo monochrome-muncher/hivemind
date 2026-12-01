@@ -47,6 +47,7 @@ _ALLOWED = allowlist(
         ("DELETE", r"admin/agents/[^/]+/role"),
         ("POST", r"admin/org-key/rotate"),
         # Memory browser: reads, withdraw, restore, redact; never the data plane's entry routes.
+        ("GET", r"admin/tags"),
         ("GET", r"admin/entries"),
         ("GET", r"admin/entries/[^/]+"),
         ("POST", r"admin/entries/[^/]+/withdraw"),

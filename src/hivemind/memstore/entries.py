@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from dataclasses import replace
+from datetime import datetime
 
 from hivemind.domain.access import SCOPE_FLEET, SCOPE_ORG, SCOPE_SELF, Visibility
 from hivemind.domain.agent_cleanup import cleanup_reason
@@ -24,6 +26,7 @@ from hivemind.domain.redaction import (
     RedactRefused,
     is_redaction_stub,
 )
+from hivemind.domain.tags import OPEN_QUESTION_TAG, TagCount, topic_tags
 from hivemind.domain.upstream import UpstreamLink
 from hivemind.domain.validation import canonical_uuid, is_valid_uuid
 from hivemind.memstore.helpers import EPOCH, canon, canonical_or_same, copy_entry
@@ -247,6 +250,33 @@ class EntryStore(MemoryState):
                 for entry in self._entries.values()
                 if self._matches(entry, filters) and self._visible(entry, visibility)
             )
+
+    async def tag_directory(
+        self, limit: int, *, fleet_id: str | None = None, visibility: Visibility | None = None
+    ) -> list[TagCount]:
+        in_scope = EntryFilters(fleet_id=fleet_id)
+        active: Counter[str] = Counter()
+        newest: dict[str, datetime] = {}
+        flags: Counter[str] = Counter()
+        open_questions: Counter[str] = Counter()
+        with self._lock:
+            flagged_ids = {
+                fb.entry_id
+                for fb in self._live_feedback().values()
+                if fb.verdict is not Verdict.HELPFUL
+            }
+            for entry in self._entries.values():
+                if not (self._matches(entry, in_scope) and self._visible(entry, visibility)):
+                    continue
+                is_flagged = entry.id in flagged_ids
+                is_open = OPEN_QUESTION_TAG in entry.tags
+                for tag in set(topic_tags(entry.tags)):
+                    active[tag] += 1
+                    newest[tag] = max(newest.get(tag, entry.occurred_at), entry.occurred_at)
+                    flags[tag] += is_flagged
+                    open_questions[tag] += is_open
+        rows = [TagCount(t, n, newest[t], flags[t], open_questions[t]) for t, n in active.items()]
+        return sorted(rows, key=lambda r: (-r.active, r.tag))[:limit]
 
     async def withdraw_entry(self, entry_id: str, reason: str | None, by_user: str) -> Entry:
         if not is_valid_uuid(entry_id):

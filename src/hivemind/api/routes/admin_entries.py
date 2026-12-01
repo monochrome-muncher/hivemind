@@ -39,11 +39,13 @@ from hivemind.api.schemas import (
     RedactOut,
     RedactRequest,
     RestoreRequest,
+    TagCountOut,
     WithdrawRequest,
 )
 from hivemind.api.schemas.common import to_utc
 from hivemind.domain.entry import EntryFilters, EntryState, Kind
 from hivemind.domain.feedback import FeedbackLogFilters, Verdict
+from hivemind.domain.tags import DEFAULT_TAG_DIRECTORY_LIMIT, MAX_TAG_DIRECTORY_LIMIT
 from hivemind.domain.validation import (
     MAX_LIMIT,
     MAX_OFFSET,
@@ -109,6 +111,22 @@ async def admin_list_entries(
         visibility=credential.visibility(),
     )
     return await listed_with_counts(app, entries, AdminEntryOut)
+
+
+@router.get("/admin/tags", response_model=list[TagCountOut])
+async def admin_tags(
+    credential: CredentialDep,
+    app: AppDep,
+    fleet_id: IdQuery = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_TAG_DIRECTORY_LIMIT)] = DEFAULT_TAG_DIRECTORY_LIMIT,
+) -> list[TagCountOut]:
+    """The directory of topic tags over every active memory, optionally of one fleet (ADR 0174):
+    per tag the count, the newest memory date, and the flagged and open-question counts, most
+    memories first. Status tags are not listed."""
+    counts = await app.services.tag_directory_service.directory(
+        credential.visibility(), fleet_id=fleet_id, limit=limit
+    )
+    return [TagCountOut.from_count(c) for c in counts]
 
 
 @router.get("/admin/entries/{entry_id}", response_model=AdminEntryOut)

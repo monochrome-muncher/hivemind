@@ -130,6 +130,8 @@ The librarian is an ordinary contributor key with no new permissions. It writes,
 
 ## 6. A table of contents for the hive
 
+**Status (2026-12-01).** Built for people, not for agents: a tag directory on its own page in the admin panel and the portal, REST and panels only, 0 always-on bytes ([ADR 0174](../adr/0174-tag-directory-for-people.md)). The `hive_list` `facets` option is not built.
+
 **Gap.** Transactive memory (Wegner 1987) says a group remembers through a directory of *who knows what*. Hivemind's directory today is the fleet map pin, which is hand-kept, and search, which only answers what you think to ask. A new agent cannot see what the hive covers. Tag fragmentation (`postgres` / `pg` / `postgresql`) also goes unnoticed, because nobody sees the tag list.
 
 **Change.** Add a `hive_list` option, `facets: true`. Instead of items, it returns the caller's readable active entries grouped by tag, up to 50 tags. Each tag shows its active count, newest `occurred_at`, flagged count and `open-question` count. It deliberately leaves out authors (the Matthew effect; the study rejected author facets on search) and helpful counts (a popularity cue). It is one `GROUP BY unnest(tags)` under the same visibility clause (`store/pgstore.py:1348`).

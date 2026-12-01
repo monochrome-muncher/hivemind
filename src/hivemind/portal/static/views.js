@@ -10,8 +10,9 @@ import {
 import { openEntry } from "./drawer.js";
 import { PIN_HEADERS, cursorPages, entryTable, feedbackTable, flaggedTable, pagedTable, pinRow } from "./lists.js";
 import { column } from "./csv.js";
-import { filterFields, memoryFilterFields } from "./memfilters.js";
+import { filterFields, memoryFilterFields, parseNames } from "./memfilters.js";
 import { fleetActivityCard } from "./fleetchart.js";
+import { tagDirectory } from "./tagdir.js";
 import { PORTAL_LIMIT, beginVisit, portalParts, sinceHead } from "./since.js";
 
 const select = (label, values, selected, anyText) => h("select", { "aria-label": label },
@@ -428,6 +429,13 @@ export async function viewSearch(root) {
         syncHash(root, "search", applied);
       }
       const f = applied;
+      if (!f.q && parseNames(f.tags).length) {
+        // A tag chosen in the directory with no query: browse what carries it, newest first.
+        const { kind: kindFilter, scope: scopeFilter, author: authorFilter } = f;
+        return guarded(() => api("GET", "portal/entries", {
+          query: { kind: kindFilter, scope: scopeFilter, author: authorFilter, ...filterFields(f), limit, offset },
+        }));
+      }
       if (!f.q) return [];
       // A memory id reads that memory through the drawer's own read, which
       // the key's visibility bounds: one the key may not read is the same
@@ -453,9 +461,10 @@ export async function viewSearch(root) {
     onOpen: (id) => openEntry(id, () => results.load(true), chipFilters),
     onTag: chipFilters.onTag,
     fleetName,
-    emptyText: "Type a search or a memory id above, or nothing it can read matches.",
+    emptyText: "Type a search or a memory id above (or pick tags under More filters), or nothing it can read matches.",
     csvName: `${me.name}-search`,
     statusText: (n) => {
+      if (applied && !applied.q && parseNames(applied.tags).length) return `${n} memor${n === 1 ? "y" : "ies"} with these tags, newest first`;
       if (!applied || !applied.q) return "";
       if (entryIdIn(applied.q)) return n ? "The memory with this id (the filters do not apply to an id)" : "";
       return `${n} result${n === 1 ? "" : "s"}, best match first`;
@@ -471,4 +480,20 @@ export async function viewSearch(root) {
     degraded,
     results.el);
   await results.load(true);
+}
+
+// --- tags ------------------------------------------------------------------------------------
+
+/** The tag directory over what the key can read (ADR 0174); a tag opens Search filtered by it. */
+export async function viewTags(root) {
+  const directory = tagDirectory({
+    fetchRows: (_fleet, limit) => guarded(() => api("GET", "portal/tags", { query: { limit } })),
+    view: "search",
+    rowFilters: (tag) => ({ tags: tag }),
+  });
+  fill(root,
+    pageHead("Tags", `What the hive covers, as ${state.me.name}'s key can read it: the topic tags of the active memories, most used first. Look for one topic under several spellings. Status tags such as open-question are not listed.`,
+      refreshButton()),
+    card(null, directory.el));
+  await directory.load();
 }

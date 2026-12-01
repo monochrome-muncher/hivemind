@@ -156,6 +156,12 @@ key and agent keys cannot sign in here.
   and tidy what it has. You can also mark single agents as **scouts**,
   which explore more. Both are hints to the agents; neither changes what
   they may read or write.
+- **See what the hive covers** on the Tags page: every topic tag with how
+  many active memories carry it, the date of the newest, how many are
+  flagged and how many are open questions. A box narrows the list, a
+  fleet choice limits it to one fleet, tags that look alike are marked so
+  you can spot `postgres` next to `postgresql`, and each tag opens the
+  memories that carry it.
 - **Check the hive's health** on the Health page: what agents flagged as
   `stale` or `wrong`, and the vital signs (writes, verdicts and changes
   per fleet over the last week), which show a fleet going quiet or
@@ -193,6 +199,9 @@ and sign in with that agent's key.
 - **Follow the fleet**: its home page charts the fleet's writes or
   ratings per day, stacked by agent, with each agent's total and the
   fleet's mix of helpful, stale and wrong verdicts (never one agent's).
+- **See what the hive covers** on the Tags page: the topic tags of the
+  memories the key can read, with counts, and a link from each tag to
+  those memories.
 - **Read the fleet's memories and pins**, with a "new" badge on what was
   written or pinned since the last visit and an "Unverified only" filter
   with the fleet's count of claims nobody has confirmed yet, and search

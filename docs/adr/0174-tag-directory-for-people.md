@@ -1,0 +1,24 @@
+# A tag directory for people, in the panels only
+
+Builds on [ADR 0172](0172-tags-in-the-keyword-index.md) (status tags and topic tags), [ADR 0011](0011-fleets-and-trust-levels.md) (the visibility rules), [ADR 0054](0054-a-flagged-filter-for-entries-reported-stale-or-wrong.md) (what "flagged" means), [ADR 0080](0080-admin-memory-browser-and-activity.md) (the admin memory browser) and [ADR 0095](0095-agent-portal.md) (the agent portal). Built from the discovery and learning ideas, section 6.
+
+Status: Accepted.
+
+## Context
+
+Nobody can see what the hive covers. The tag list is nowhere, so a split such as `postgres`, `pg` and `postgresql` goes unnoticed, and the people running Hivemind cannot tell which topics are thin, which carry flagged memories and which hold open questions. The proposal offered two shapes: a `facets` option on `hive_list`, or a view for people only.
+
+## Decision
+
+1. **REST and panels only.** There is no MCP tool, no tool argument and no change to any agent text, so the always-on text does not grow. Agents already search and filter by tag; what they lack is not a menu but a person who tidies the spelling, and people use the panels. If agents turn out to need the list, a `facets` option can be added later on top of the same store method.
+2. **One store method**, `tag_directory(limit, fleet_id, visibility)` on `EntryPort`: one `GROUP BY` over the unnested tags of the entries `list_entries` would list, under the same filter and visibility clauses (`MemoryStore` uses `entry_is_visible`). Only **active** memories count. Redacted memories hold no tags, so they never appear. A fleet the reader cannot read contributes nothing, and an agent never sees a tag that only memories it cannot read carry.
+3. **A row per topic tag**, with the active count, the newest memory date (`occurred_at`), the flagged count and the open-question count. Flagged means what the `flagged` list filter means (at least one standing `stale` or `wrong` report, ADR 0054); open question counts the memories also tagged `open-question`. **Status tags are not rows** (`STATUS_TAGS`, ADR 0172): they say what state a memory is in, not what it is about, and `open-question` is shown as a count instead. Rows are ordered by active count, then tag. The limit is 100 by default and 500 at most.
+4. **No authors and no helpful counts.** Both are popularity cues. A directory that ranks topics by who wrote them or how often they were rated helpful would push people to the tags that are already crowded (the Matthew effect), which is the reason the hive-mind study gave for refusing author facets on search. The counts shown say how much there is and how much needs attention, not what is liked.
+5. **Two routes.** `GET /v1/admin/tags` (admin key, optional `fleet_id`, `limit`) and `GET /v1/portal/tags` (agent key, what the key can read, `limit`; no fleet filter, the portal has its own fleet pages). Each is in its own proxy allowlist and in no other.
+6. **Two pages**, both built on one shared module, `tagdir.js`: a compact table, a box that narrows the list, and for the admin a fleet choice. Each tag links to the memory browser filtered by it (the admin Memories page with `tags` and the state `active`; the portal Search page, which now lists the memories that carry the chosen tags, newest first, when no query is typed). Tags that look alike (equal after lowercasing and dropping `-`, `_` and a trailing `s`, or one a prefix of the other that is at least four characters and two shorter) are marked "may be the same topic". That is a hint worked out in the browser, never a merge, and it will miss pairs such as `pg` and `postgres`.
+
+7. **Cost.** No index can serve the query, so it reads every readable active entry. Three things keep that bearable. The flagged count is a hashed semi-join on `feedbacks` (the same condition the `flagged` filter uses, one shared helper) instead of one probe per entry and tag. The query runs with `jit = off`, as the metrics queries do. And `TagDirectoryService` caches the answer per reader, fleet and limit for 60 seconds (256 entries, least recently used out), copying the fleet activity chart's cache: a merge, a cleanup, an owner change or a rename drops it, an ordinary write shows within the minute. Both pages always ask for the 500 most used tags, so one scan serves the narrowing box. Ties are ordered by code point (`COLLATE "C"`), as `MemoryStore` does.
+
+## Consequences
+
+The query scans the readable active entries once per cache miss, with no index of its own; on a review run at about a million entries it took 2.3 s cold with the semi-join. ROADMAP lists it for re-measuring on a real corpus. The portal and the admin read the same numbers under different visibility, so a tag the admin sees may be absent for an agent. Nothing writes; there is no migration.
