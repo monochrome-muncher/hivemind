@@ -104,7 +104,7 @@ is unused.
 | [0092](0092-admin-fleet-pins.md) | The admin panel shows each fleet's pins | Accepted; admin-only, read-only; withdrawn pins left out per 0096 |
 | [0093](0093-admin-flag-backlog.md) | The admin panel lists the flag backlog, oldest flag first | Accepted; admin-only, observation-only |
 | [0094](0094-admin-csv-export.md) | The admin panel exports its lists as CSV | Accepted; front end only |
-| [0095](0095-agent-portal.md) | The agent portal: a browser front end for agent-key holders | Accepted; amended by 0113, 0114, 0115, 0116, 0117, 0118, 0138 (relied on), 0139 (explain ranking), 0140 (filters); extended by 0123 (history) |
+| [0095](0095-agent-portal.md) | The agent portal: a browser front end for agent-key holders | Accepted; amended by 0113, 0114, 0115, 0116, 0117, 0118, 0138 (relied on), 0139 (explain ranking), 0140 (filters), 0165 (fleet activity); extended by 0123 (history) |
 | [0096](0096-contributors-pin.md) | Contributors pin, three pins each, and a withdrawn entry leaves the briefing | Accepted; amended by 0113; touched by 0107 |
 | [0097](0097-query-instruction-for-instruction-aware-embedders.md) | A query instruction for instruction-aware embedders, on the query side only | Accepted; on by default, empty value turns it off |
 | [0098](0098-relied-on-changed-list-filter.md) | A `relied_on_changed` filter for entries an agent rated helpful that have since changed | Accepted; display and filter only |

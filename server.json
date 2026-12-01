@@ -38,7 +38,7 @@
           "type": "named",
           "name": "-p",
           "value": "127.0.0.1:8000:8000",
-          "description": "Publish the MCP port on localhost only (plain HTTP), as docker-compose.yaml does."
+          "description": "Publish the MCP port on localhost only: it serves plain HTTP, so put a TLS proxy in front to reach it from elsewhere."
         }
       ],
       "environmentVariables": [
