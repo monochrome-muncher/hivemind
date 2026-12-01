@@ -150,6 +150,14 @@ async def test_the_mcp_reply_carries_the_loose_note_but_not_beside_a_degraded_on
     assert "closest" not in _search_reply(app, SearchResult(loose.hits))
 
 
+async def test_the_loose_note_adds_the_gap_advice_only_where_a_thin_result_means_a_gap() -> None:
+    from hivemind.mcp.app import LOOSE_GAP_NOTE, _search_reply
+    from tests.builders import make_mcp_app
+
+    reply = _search_reply(make_mcp_app(), await _loose_result(), may_mark_gap=True)
+    assert reply["note"] == LOOSE_GAP_NOTE
+
+
 async def _loose_result() -> SearchResult:
     store = MemoryStore(make_clock())
     only = await _entry(store, "a b")
