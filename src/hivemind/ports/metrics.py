@@ -10,7 +10,7 @@ from hivemind.domain.activity import Activity, FleetActivity
 from hivemind.domain.entry import (
     UsageCount,
 )
-from hivemind.domain.health import Convergence, FleetHealth
+from hivemind.domain.health import Convergence, FleetHealth, NearCopy
 
 
 @runtime_checkable
@@ -56,4 +56,15 @@ class MetricsPort(Protocol):
 
         Bounded work (``ECHO_SAMPLE`` lookups, ``DISPERSION_CAP`` entries per tag and window);
         whole pool; observation only."""
+        ...
+
+    async def near_copies(
+        self, now: datetime, fleet_id: str | None, limit: int, offset: int = 0
+    ) -> list[NearCopy]:
+        """The hits behind the echo rate (ADR 0173): of the same newest ``ECHO_SAMPLE`` writes of
+        30 days, those still active whose nearest earlier active entry is at cosine >=
+        ``ECHO_THRESHOLD``, newest first, then id, each with that entry. A write since withdrawn
+        is in the rate's sample but not listed. ``fleet_id`` keeps writes of that fleet (a
+        malformed id matches nothing); the earlier entry may be anyone's. Whole pool, no
+        visibility; observation only. Both adapters must agree."""
         ...

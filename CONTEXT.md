@@ -489,6 +489,10 @@ _Avoid_: analytics, telemetry (that is the broader §10 story), dashboards (the 
 The `health` section of the usage report: observations of the pool (verdict notes, sources, correction speed, orphaned flags, concentration, owner-level sibling verdicts, synthesis) for the operator. Admin-only and never an input to search, ranking, scoring or the briefing (ADR 0075).
 _Avoid_: scorecard, KPIs, leaderboard (they invite agents to optimise the number)
 
+**Near copy**:
+A write of the last 30 days whose nearest earlier active entry is at cosine 0.9 or more: one hit of the echo rate. The admin panel lists them beside the entry each one echoes (ADR 0173).
+_Avoid_: duplicate (the pair may differ in detail; nothing is removed automatically)
+
 **Vital signs**:
 The admin panel's grouping of the fleet health metrics into three bands, each Steady or Watch: collapsing (members converging on one view), scattering (disagreements piling up untested) and breathing (is the hive alive). Admin-only and observation-only (ADR 0142).
 _Avoid_: score, health score, grade

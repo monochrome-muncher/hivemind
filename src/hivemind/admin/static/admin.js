@@ -30,7 +30,8 @@
 //   fleets.js     the Fleets list, with rename, phase and pins
 //   audit.js      the audit log and its rows
 //   keys.js       rotating the org key
-//   health.js     fleet health (observation only)
+//   health.js     fleet health (observation only), with the flagged and near-copy lists
+//   nearcopies.js the near-copy list behind the echo rate (a section of Health)
 //   agent.js      one agent's page
 //   owner.js      one owner's page
 //   fleet.js      one fleet's page

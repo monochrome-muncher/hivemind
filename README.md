@@ -165,7 +165,9 @@ key and agent keys cannot sign in here.
 - **Check the hive's health** on the Health page: what agents flagged as
   `stale` or `wrong`, and the vital signs (writes, verdicts and changes
   per fleet over the last week), which show a fleet going quiet or
-  repeating itself.
+  repeating itself. When the echo rate climbs, a Near copies list shows
+  the recent memories that say what an earlier one already said, side by
+  side, so you can withdraw the duplicate.
 - **Follow activity**: see writes and verdicts per day, fleet, agent and
   owner, open an agent's page with its history, see when each key was
   last used, read the audit log, rotate the org key and download any list

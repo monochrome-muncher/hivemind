@@ -6,6 +6,8 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
+from hivemind.domain.health import NearCopy, NearCopyEntry
+
 
 class EntriesMetrics(BaseModel):
     """Entry usage counters (ROADMAP §3.3)."""
@@ -212,3 +214,42 @@ class MetricsOut(BaseModel):
     searches: SearchesMetrics
     feedback: FeedbackMetrics = FeedbackMetrics()
     health: HealthMetrics | None = None
+
+
+class NearCopyEntryOut(BaseModel):
+    """One side of a near copy: enough to recognise the memory and open it."""
+
+    id: str
+    summary: str
+    author: str
+    scope: str
+    fleet_id: str | None
+    created_at: datetime
+
+    @classmethod
+    def from_entry(cls, entry: NearCopyEntry) -> NearCopyEntryOut:
+        return cls(
+            id=entry.id,
+            summary=entry.summary,
+            author=entry.author,
+            scope=entry.scope,
+            fleet_id=entry.fleet_id,
+            created_at=entry.created_at,
+        )
+
+
+class NearCopyOut(BaseModel):
+    """One row of ``GET /v1/admin/near-copies`` (ADR 0173): a recent write, the nearest earlier
+    active entry and their cosine similarity."""
+
+    newer: NearCopyEntryOut
+    earlier: NearCopyEntryOut
+    cosine: float
+
+    @classmethod
+    def from_near_copy(cls, item: NearCopy) -> NearCopyOut:
+        return cls(
+            newer=NearCopyEntryOut.from_entry(item.newer),
+            earlier=NearCopyEntryOut.from_entry(item.earlier),
+            cosine=item.cosine,
+        )

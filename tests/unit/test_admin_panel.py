@@ -74,6 +74,7 @@ def _panel(transport: httpx.AsyncBaseTransport) -> httpx.AsyncClient:
         ("GET", "admin/feedback"),
         ("GET", "admin/fleets/abc/pins"),
         ("GET", "admin/flagged"),
+        ("GET", "admin/near-copies"),
         ("GET", "admin/tags"),
         ("POST", "admin/fleets/abc/merge"),
         ("PATCH", "admin/fleets/abc"),
@@ -133,6 +134,8 @@ def test_the_admin_surface_is_forwarded(method: str, path: str) -> None:
         ("GET", "admin/tags/x"),
         ("GET", "portal/tags"),
         ("GET", "admin/flagged/x"),
+        ("POST", "admin/near-copies"),
+        ("GET", "admin/near-copies/x"),
         ("GET", "admin/entries/x/extra"),
         ("GET", "admin/entries/"),
         ("GET", "admin/fleets/abc/merge"),  # right path, wrong method
@@ -808,6 +811,23 @@ def test_the_vital_signs_bands_turn_to_watch_at_the_thresholds() -> None:
 def test_the_health_page_shows_the_vital_signs_above_the_fleet_health_card() -> None:
     health = (STATIC_DIR / "health.js").read_text()
     assert health.index("vitalSignsCard(metrics)") < health.index("healthCard(metrics.health)")
+
+
+def test_the_echo_rate_row_links_to_the_near_copy_list_on_the_health_page() -> None:
+    health = (STATIC_DIR / "health.js").read_text()
+    assert "echo_rate" in health and 'viewHref("health", { near: 1 })' in health
+    assert "...nearCopies.els" in health
+    near = (STATIC_DIR / "nearcopies.js").read_text()
+    assert re.findall(r'api\("([A-Z]+)", "(admin/[a-z-]+)"', near) == [("GET", "admin/near-copies")]
+    assert "openEntry(id" in near  # both memories open in the drawer; withdrawing stays there
+
+
+def test_the_health_lists_keep_each_others_hash_filters() -> None:
+    health = (STATIC_DIR / "health.js").read_text()
+    assert (
+        health.count("setHashParams(") == 3
+    )  # the helper, the flagged list and the near-copy list
+    assert 'viewHref("health", { flags: applied.flags' not in health
 
 
 def test_the_agents_page_and_health_page_read_the_filters_the_needs_row_links_to() -> None:
