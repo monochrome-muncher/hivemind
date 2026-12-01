@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -58,6 +58,12 @@ CLOSEST_LOOSE = "loose"
 LOOSE_NOTE = (
     "No hit is a close match; treat these as loosely related and check before relying on them."
 )
+GAP_ADVICE = (
+    "If you work it out, write it with the words you searched with; "
+    "if you can't, a fact tagged `open-question` tells the next agent it is open."
+)
+EMPTY_NOTE = f"Nothing in the hive matches this search. {GAP_ADVICE}"
+LOOSE_GAP_NOTE = f"{LOOSE_NOTE} {GAP_ADVICE}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,9 +240,17 @@ def _write_reply(written: WriteResult) -> dict[str, object]:
     return result
 
 
-def _search_reply(app: McpHivemind, result: SearchResult) -> dict[str, object]:
-    """The ``hive_search`` reply; reports a degraded search to the runner and says when no hit is a
-    close match (ADR 0148)."""
+def _may_mark_gap(filters: EntryFilters, offset: int | None) -> bool:
+    """Whether a thin result says something about the hive: the first page of a search no filter
+    narrowed (``include_inactive`` widens it; ADR 0171)."""
+    return not offset and replace(filters, include_inactive=False) == EntryFilters()
+
+
+def _search_reply(
+    app: McpHivemind, result: SearchResult, *, may_mark_gap: bool = False
+) -> dict[str, object]:
+    """The ``hive_search`` reply; reports a degraded search to the runner, says when no hit is a
+    close match (ADR 0148) and, when ``may_mark_gap``, that a thin result is a gap (ADR 0171)."""
     response: dict[str, object] = {
         "count": len(result.hits),
         "hits": [wire.hit_dict(h) for h in result.hits],
@@ -251,7 +265,9 @@ def _search_reply(app: McpHivemind, result: SearchResult) -> dict[str, object]:
             app.on_degraded_search()
     elif result.loose:
         response["closest"] = CLOSEST_LOOSE
-        response["note"] = LOOSE_NOTE
+        response["note"] = LOOSE_GAP_NOTE if may_mark_gap else LOOSE_NOTE
+    elif may_mark_gap and not result.hits:
+        response["note"] = EMPTY_NOTE
     return response
 
 
@@ -435,7 +451,7 @@ async def hive_search(
         )
     except SERVICE_ERRORS as exc:
         return service_error_reply(exc)
-    return _search_reply(app, result)
+    return _search_reply(app, result, may_mark_gap=_may_mark_gap(filters, offset))
 
 
 async def hive_get(

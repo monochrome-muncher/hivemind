@@ -137,6 +137,8 @@ The "quorum" is shown, never applied: when one side has two or more noted helpfu
 
 **Cost.** S. The vector stream already knows each candidate's similarity. The "weak" floor has to be measured (production empties are near zero with the 0.45 cut-off, so "thin" must sit above it); keep it as a `make measure-*` target outside pytest. 0 always-on bytes.
 
+**Status:** built as [ADR 0171](../adr/0171-thin-searches-suggest-marking-the-gap.md), with two changes. It reuses the reply's `note` instead of a new `gap_hint` key, and it reuses the loose bar of ADR 0148 (`HIVEMIND_CLOSE_MATCH_SIMILARITY`) as the "thin" floor, so no new measurement was needed. A search narrowed by a filter, a later page and a degraded search get no hint.
+
 ## 6. Promote to the commons
 
 **Concept.** Lazer and Friedman (2007) found that semi-isolated groups find better answers when they exchange the best ones deliberately. Baars' global workspace is the same idea in a brain: a few contents win access to a stage that every part reads. Hivemind's fleets are good semi-isolated groups, but the only way across today is a privileged reader (who is told not to relay foreign entries, ADR 0036) or an admin writing an `org` entry by hand.
