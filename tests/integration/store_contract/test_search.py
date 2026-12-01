@@ -44,9 +44,23 @@ async def test_keyword_search_finds_an_entry_by_a_topic_tag_its_text_never_says(
 
 async def test_keyword_search_ignores_the_status_tags(adapter: Adapter) -> None:
     """A tag that describes a memory's state is not a topic, so no word of it finds the entry."""
-    for tag in ("unverified", "alternative", "open-question", "anomaly", "dead-end"):
+    for tag in (
+        "unverified",
+        "alternative",
+        "open-question",
+        "anomaly",
+        "dead-end",
+        "security-finding",
+    ):
         await write(adapter, "plain note", tags=(tag,))
-    for query in ("unverified", "alternative", "open question", "anomaly", "dead end"):
+    for query in (
+        "unverified",
+        "alternative",
+        "open question",
+        "anomaly",
+        "dead end",
+        "security finding",
+    ):
         assert await adapter.store.search_keyword(query, EntryFilters(), 10) == [], query
 
 
@@ -60,13 +74,27 @@ async def test_keyword_search_ranks_the_summary_above_a_tag_only_match(adapter: 
     ]
 
 
-async def test_keyword_search_leaves_a_redacted_memory_out_by_its_tag(adapter: Adapter) -> None:
+async def test_a_redacted_memory_is_not_found_by_the_tag_it_had(adapter: Adapter) -> None:
+    """What a redacted memory had is gone from the keyword stream (the order of the redaction's
+    own statements is pinned in test_redact_pg.py)."""
     gone = await write(adapter, "unrelated cooking recipe", tags=("pgbouncer",))
     kept = await write(adapter, "pgbouncer pool sizing")
     await adapter.store.withdraw_entry(gone.id, None, by_user="alice")
     await adapter.store.redact_entry(gone.id)
     everything = EntryFilters(include_inactive=True)
     assert await adapter.store.search_keyword("pgbouncer", everything, 10) == [kept.id]
+
+
+async def test_keyword_search_finds_a_hyphenated_topic_tag_by_one_of_its_words(
+    adapter: Adapter, request: pytest.FixtureRequest
+) -> None:
+    """Postgres splits ``k8s-upgrade`` into words; ``MemoryStore`` splits and stems nothing."""
+    if adapter.kind == "memory":
+        request.applymarker(
+            pytest.mark.xfail(strict=True, reason="MemoryStore tokenizes on whitespace only")
+        )
+    upgrade = await write(adapter, "unrelated cooking recipe", tags=("k8s-upgrade",))
+    assert await adapter.store.search_keyword("upgrade", EntryFilters(), 10) == [upgrade.id]
 
 
 async def test_vector_search_ranks_nearest_first(adapter: Adapter) -> None:

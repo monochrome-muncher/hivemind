@@ -15,9 +15,10 @@ def test_the_migration_excludes_exactly_the_status_tags() -> None:
     """The migration is frozen once shipped, so the Python constant cannot drift from it
     unnoticed: a change to ``STATUS_TAGS`` needs a new migration that replaces the function."""
     sql = Path(MIGRATION).read_text()
-    match = re.search(r"<> ALL \(ARRAY\[([^\]]*)\]\)", sql)
-    assert match is not None
-    assert set(re.findall(r"'([^']+)'", match.group(1))) == STATUS_TAGS
+    lists = re.findall(r"<> ALL \(ARRAY\[([^\]]*)\]\)", sql)
+    assert len(lists) == 2  # the trigger function and the backfill
+    for names in lists:
+        assert set(re.findall(r"'([^']+)'", names)) == STATUS_TAGS
 
 
 def test_topic_tags_drop_the_status_tags_and_keep_the_rest_in_order() -> None:
