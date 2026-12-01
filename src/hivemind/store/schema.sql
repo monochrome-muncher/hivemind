@@ -33,13 +33,17 @@ COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access met
 CREATE FUNCTION public.entries_search_tsv_update() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
-    BEGIN
-        NEW.search_tsv :=
-            setweight(to_tsvector('english', coalesce(NEW.summary, '')), 'A') ||
-            setweight(to_tsvector('english', coalesce(NEW.body, '')), 'B');
-        RETURN NEW;
-    END;
-    $$;
+BEGIN
+    NEW.search_tsv :=
+        setweight(to_tsvector('english', coalesce(NEW.summary, '')), 'A') ||
+        setweight(to_tsvector('english', coalesce(NEW.body, '')), 'B') ||
+        setweight(to_tsvector('english', array_to_string(ARRAY(
+            SELECT tag FROM unnest(NEW.tags) AS tag
+            WHERE tag <> ALL (ARRAY['unverified', 'alternative', 'open-question', 'anomaly', 'dead-end', 'security-finding'])
+        ), ' ')), 'C');
+    RETURN NEW;
+END;
+$$;
 
 SET default_tablespace = '';
 
@@ -312,7 +316,7 @@ CREATE INDEX entry_links_to_created_idx ON public.entry_links USING btree (to_id
 
 CREATE INDEX successions_successor_idx ON public.successions USING btree (successor);
 
-CREATE TRIGGER entries_search_tsv_trigger BEFORE INSERT OR UPDATE OF summary, body ON public.entries FOR EACH ROW EXECUTE FUNCTION public.entries_search_tsv_update();
+CREATE TRIGGER entries_search_tsv_trigger BEFORE INSERT OR UPDATE OF summary, body, tags ON public.entries FOR EACH ROW EXECUTE FUNCTION public.entries_search_tsv_update();
 
 ALTER TABLE ONLY public.agents
     ADD CONSTRAINT agents_home_fleet_id_fkey FOREIGN KEY (home_fleet_id) REFERENCES public.fleets(id);

@@ -115,6 +115,8 @@ The librarian is an ordinary contributor key with no new permissions. It writes,
 
 ## 5. Make tags findable (closing ROADMAP §4.2 (a))
 
+**Status (2026-12-01).** The keyword step is built: topic tags are in the keyword index at weight C, status tags left out ([ADR 0172](../adr/0172-tags-in-the-keyword-index.md)). The skill sentence is rewritten, not deleted. The embedding step is still open. `make measure-tags` measures the keyword step.
+
 **Gap.** Tags are filters only. The keyword index covers summary (weight A) and body (weight B) (`store/schema.sql:33-40`), and the embedding covers summary plus a body prefix (`domain/entry.py:400-414`). An entry tagged `pgbouncer` whose text says "the pooler" cannot be found by searching "pgbouncer". The skill spends 68 bytes warning agents about this (`SKILL.md:107`). ROADMAP §4.2 (a) (`ROADMAP.md:264-269`) lists embedding tags and entity names as open and unmeasured.
 
 **Change, in two separable steps:**

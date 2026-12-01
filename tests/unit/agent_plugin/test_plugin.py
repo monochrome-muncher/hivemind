@@ -83,7 +83,7 @@ def test_the_skill_carries_the_distillation_loop() -> None:
         "Write only the delta",
         "Check your draft first",
         "`check: true`",
-        "tags filter, they are not searched",
+        "key words go in the summary",
         "verified:",
         "Reading and agreeing is no test",
         "Judge by your outcome, not the counts",

@@ -7,10 +7,15 @@ from datetime import datetime
 
 from hivemind.domain.access import Visibility
 from hivemind.domain.entry import EntryFilters, SearchCount, embeddable_text
+from hivemind.domain.tags import topic_tags
 from hivemind.domain.validation import is_valid_uuid
 from hivemind.memstore.helpers import all_pairs_cosine, canon, cosine_similarity
 from hivemind.memstore.state import MemoryState
 from hivemind.ports import VectorMatch
+
+# A term only a topic tag holds counts a fraction of one the text holds, as weight C
+# against A and B in PgStore's ``ts_rank`` (ADR 0172).
+_TAG_WEIGHT = 0.2
 
 
 def _tokens(text: str) -> set[str]:
@@ -33,13 +38,12 @@ class SearchStore(MemoryState):
                     continue
                 # Same text the vector stream sees, at the default budget
                 # (ADR 0021; this store has no Settings).
-                haystack = _tokens(embeddable_text(entry.summary, entry.body)) | {
-                    tag.lower() for tag in entry.tags
-                }
-                overlap = len(query_tokens & haystack)
-                if overlap == 0:
+                text = _tokens(embeddable_text(entry.summary, entry.body))
+                topics = {tag.lower() for tag in topic_tags(entry.tags)}
+                score = len(query_tokens & text) + _TAG_WEIGHT * len(query_tokens & (topics - text))
+                if score == 0:
                     continue
-                rows.append((float(overlap), entry.created_at, entry.id))
+                rows.append((score, entry.created_at, entry.id))
             # Ties newest first, as PgStore's ``created_at DESC, id DESC``.
             rows.sort(key=lambda r: (r[1], r[2]), reverse=True)
             rows.sort(key=lambda r: -r[0])
