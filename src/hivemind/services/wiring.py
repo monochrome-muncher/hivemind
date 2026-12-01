@@ -22,6 +22,7 @@ from hivemind.services.pins import PinService
 from hivemind.services.read import ReadService
 from hivemind.services.search import SearchService
 from hivemind.services.successions import SuccessionService
+from hivemind.services.tag_directory import TagDirectoryService
 from hivemind.services.write import WriteService
 
 
@@ -45,6 +46,7 @@ class Services:
     metrics_service: MetricsService
     activity_service: ActivityService
     fleet_activity_service: FleetActivityService
+    tag_directory_service: TagDirectoryService
 
 
 def build_services(
@@ -74,10 +76,12 @@ def build_services(
     metrics_service = MetricsService(store, entry_counts_ttl=metrics_entry_counts_ttl)
     activity_service = ActivityService(store, ttl=metrics_entry_counts_ttl)
     fleet_activity_service = FleetActivityService(store, ttl=metrics_entry_counts_ttl)
+    tag_directory_service = TagDirectoryService(store)
     drop_cached = [
         metrics_service.invalidate,
         activity_service.invalidate,
         fleet_activity_service.invalidate,
+        tag_directory_service.invalidate,
     ]
     # A merge or undo moves entries between fleets: drop the cached scans.
     merge_service.on_change += drop_cached
@@ -104,6 +108,7 @@ def build_services(
         metrics_service=metrics_service,
         activity_service=activity_service,
         fleet_activity_service=fleet_activity_service,
+        tag_directory_service=tag_directory_service,
     )
 
 

@@ -116,6 +116,10 @@ _Avoid_: unconfirmed, draft, low-confidence (there is no confidence field)
 A status tag (`unverified`, `alternative`, `open-question`, `anomaly`, `dead-end`, `security-finding`) says what state a memory is in; every other tag is a topic tag. The keyword index holds topic tags only (ADR 0172).
 _Avoid_: label, category
 
+**Tag directory**:
+The list of topic tags with, per tag, the count of active entries a reader may read, the newest memory date, the flagged count and the open-question count. A page in the admin panel and the portal, never an MCP tool; it shows no authors and no helpful counts (ADR 0174).
+_Avoid_: tag cloud, facets, taxonomy
+
 **Contested**:
 An entry with at least one `helpful` report and at least one `stale` or `wrong` report, so its readers disagree; shown on the hit, never used for ranking.
 _Avoid_: disputed, controversial

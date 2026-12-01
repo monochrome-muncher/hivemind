@@ -120,6 +120,7 @@ async def test_every_registered_admin_route_is_403_for_non_admin_keys(headers) -
             ("GET", "/v1/admin/activity"),
             ("GET", "/v1/admin/feedback"),
             ("GET", "/v1/admin/flagged"),
+            ("GET", "/v1/admin/tags"),
             ("POST", "/v1/admin/agents/{name}/retire"),
             ("POST", "/v1/admin/owners/{alias}/offboard"),
             ("GET", "/v1/admin/successions"),

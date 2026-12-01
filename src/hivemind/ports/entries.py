@@ -15,6 +15,7 @@ from hivemind.domain.entry import (
 )
 from hivemind.domain.entry_restore import Restoration
 from hivemind.domain.redaction import RedactOutcome
+from hivemind.domain.tags import TagCount
 from hivemind.domain.upstream import UpstreamLink
 
 
@@ -119,6 +120,18 @@ class EntryPort(Protocol):
         self, filters: EntryFilters, *, visibility: Visibility | None = None
     ) -> int:
         """Count entries matching ``filters`` (SPEC §5.3); ``visibility`` as in ``list_entries``."""
+        ...
+
+    async def tag_directory(
+        self, limit: int, *, fleet_id: str | None = None, visibility: Visibility | None = None
+    ) -> list[TagCount]:
+        """The topic tags of the active memories ``visibility`` may read (``None`` = the flat
+        pool), with their counts (ADR 0174), most memories first, then by tag; at most ``limit``.
+
+        - Status tags (``STATUS_TAGS``) are not rows; ``open_questions`` counts the memories also
+          tagged ``open-question``, ``flagged`` those the ``flagged`` list filter keeps.
+        - ``fleet_id`` keeps one fleet's memories; an id naming no fleet matches nothing.
+        """
         ...
 
     async def withdraw_entry(self, entry_id: str, reason: str | None, by_user: str) -> Entry:

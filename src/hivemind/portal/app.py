@@ -32,6 +32,7 @@ SHARED_MODULES = (
     "charts.js",
     "explain.js",
     "since.js",
+    "tagdir.js",
     "admin.css",
     "favicon.svg",
     "outfit.woff2",
@@ -49,6 +50,7 @@ _ALLOWED = allowlist(
         # The portal's own routes.
         ("GET", r"portal/entries"),
         ("POST", r"portal/search"),
+        ("GET", r"portal/tags"),
         ("GET", r"portal/feedback"),
         ("GET", r"portal/flagged"),
         ("GET", r"portal/relied-on"),

@@ -14,6 +14,7 @@
 //   charts.js     the SVG activity chart
 //   explain.js    "Explain ranking": a hit's score as plain lines
 //   since.js      "since you last looked" (last visit in browser storage)
+//   tagdir.js     the tag directory table
 //
 // The admin session and core:
 //   admin.js      this file: entry point, routing, login
@@ -23,6 +24,7 @@
 //   overview.js   the landing view: Needs you, pending queue, KPIs
 //   memories.js   search and the newest-first listing
 //   feedback.js   the Feedback log (who rated what)
+//   tags.js       the Tags page: the tag directory (ADR 0174)
 //   stats.js      Fleets, Agents and Users rolled up from activity
 //   agents.js     the Agents list, with its agent dialogs and Scout card
 //   fleets.js     the Fleets list, with rename, phase and pins
@@ -58,6 +60,7 @@ import { closeDrawer, configureDrawer, initDrawer } from "./drawer.js";
 import { viewOverview } from "./overview.js";
 import { viewMemories } from "./memories.js";
 import { viewFeedback } from "./feedback.js";
+import { viewTags } from "./tags.js";
 import { viewStats } from "./stats.js";
 import { viewAgents } from "./agents.js";
 import { viewFleets } from "./fleets.js";
@@ -69,7 +72,7 @@ import { viewOwner } from "./owner.js";
 import { viewFleet } from "./fleet.js";
 
 const VIEWS = new Map(Object.entries({
-  overview: viewOverview, memories: viewMemories, feedback: viewFeedback, stats: viewStats, agents: viewAgents,
+  overview: viewOverview, memories: viewMemories, feedback: viewFeedback, tags: viewTags, stats: viewStats, agents: viewAgents,
   fleets: viewFleets, health: viewHealth, audit: viewAudit, keys: viewKeys, agent: viewAgent, owner: viewOwner, fleet: viewFleet,
 }));
 // A detail page lights up the list it belongs to in the sidebar.

@@ -19,6 +19,7 @@ from hivemind.domain.redaction import (
     RedactRefused,
     is_redaction_stub,
 )
+from hivemind.domain.tags import OPEN_QUESTION_TAG, STATUS_TAGS, TagCount
 from hivemind.domain.upstream import UpstreamLink
 from hivemind.domain.validation import canonical_uuid, is_valid_uuid, valid_uuids
 from hivemind.ports import EntryNotActiveConflict, SupersedeConflict, UnknownEntry
@@ -31,6 +32,7 @@ from hivemind.store.pgstore.sql_common import (
     _ENTRY_COLUMNS,
     _RATING_COUNTS,
     filter_conditions,
+    flagged_condition,
     readable_clause,
     visibility_clause,
 )
@@ -457,6 +459,36 @@ class EntryStore(PgConnections):
         async with self._connection() as conn:
             row = await conn.fetchrow(sql, *params)
         return int(row["n"]) if row is not None else 0
+
+    async def tag_directory(
+        self, limit: int, *, fleet_id: str | None = None, visibility: Visibility | None = None
+    ) -> list[TagCount]:
+        """One ``GROUP BY`` over the unnested tags of the entries ``list_entries`` would list
+        (same filter and visibility clauses), status tags left out."""
+        clauses, params = filter_conditions(EntryFilters(fleet_id=fleet_id), visibility)
+
+        def _p(value: object) -> str:
+            params.append(value)
+            return f"${len(params)}"
+
+        status, open_question = _p(sorted(STATUS_TAGS)), _p(OPEN_QUESTION_TAG)
+        sql = (
+            "SELECT t.tag, count(*) AS active, max(occurred_at) AS newest,"
+            f" count(*) FILTER (WHERE {flagged_condition('entries')}) AS flagged,"
+            f" count(*) FILTER (WHERE {open_question} = ANY(tags)) AS open_questions"
+            " FROM entries CROSS JOIN LATERAL (SELECT DISTINCT unnest(tags) AS tag) AS t"
+            f" WHERE {' AND '.join(clauses)} AND t.tag <> ALL({status}::text[])"
+            ' GROUP BY t.tag ORDER BY active DESC, t.tag COLLATE "C"'
+        )
+        sql += f" LIMIT {_p(limit)}"
+        # JIT is off: compiling costs more than this scan saves.
+        async with self._connection() as conn, conn.transaction(readonly=True):
+            await conn.execute("SET LOCAL jit = off")
+            rows = await conn.fetch(sql, *params)
+        return [
+            TagCount(r["tag"], r["active"], r["newest"], r["flagged"], r["open_questions"])
+            for r in rows
+        ]
 
     async def withdraw_entry(self, entry_id: str, reason: str | None, by_user: str) -> Entry:
         """Flip an entry to ``withdrawn`` (SPEC.md §4.1).

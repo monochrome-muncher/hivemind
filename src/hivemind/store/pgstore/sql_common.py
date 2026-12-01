@@ -65,6 +65,15 @@ def rating_counts(alias: str) -> str:
 _RATING_COUNTS = rating_counts("f")
 
 
+def flagged_condition(entry: str) -> str:
+    """Whether the entry read as ``entry`` has at least one stale or wrong report (ADR 0054), as a
+    hashed semi-join so a count over many entries probes ``feedbacks`` once, not per row."""
+    return (
+        f"{entry}.id IN (SELECT f.entry_id FROM feedbacks f"
+        " WHERE f.verdict IN ('stale', 'wrong') AND " + _RATING_COUNTS + ")"
+    )
+
+
 def unverified_condition(entry: str) -> str:
     """Whether the entry read as ``entry`` still carries the ``unverified`` tag unconfirmed:
     ``domain.feedback.still_unverified``. A confirmation is a noted ``helpful`` row newer than
@@ -127,12 +136,7 @@ def filter_conditions(
         add("created_at <= ?", filters.created_to)
 
     if filters.flagged:
-        # ADR 0054: at least one stale or wrong report. The feedbacks primary
-        # key (entry_id, "user", agent) serves the per-entry probe.
-        clauses.append(
-            "EXISTS (SELECT 1 FROM feedbacks f WHERE f.entry_id = entries.id"
-            " AND f.verdict IN ('stale', 'wrong') AND " + _RATING_COUNTS + ")"
-        )
+        clauses.append(flagged_condition("entries"))
 
     if filters.unverified:
         clauses.append(f"entries.state = 'active' AND {unverified_condition('entries')}")

@@ -8,7 +8,7 @@
 //   cleanup.js  the clean-up page (ADR 0118)
 // and the admin panel's shared modules, served as they are (ADR 0091):
 //   ui.js client.js lists.js memfilters.js csv.js drawer.js charts.js
-//   cleanupblocks.js explain.js since.js
+//   cleanupblocks.js explain.js since.js tagdir.js
 //
 // Rules every module keeps: API data reaches the page through textContent
 // (h()) and never through an HTML-parsing sink; the agent key lives in
@@ -16,10 +16,10 @@
 
 import { $, h, api, hooks, hasKey, setKey, clearKey, closeModal, openModal, guarded, refusedMessage, showLogin, showShell, renderPage, parseHash, state, refusal, isMine, fleetName, levelName, viewHref, canPin, PIN_REMINDER } from "./session.js";
 import { closeDrawer, configureDrawer, initDrawer } from "./drawer.js";
-import { viewMemories, viewAttention, viewGiven, viewReceived, viewFleet, viewSearch, viewHistory, viewRelied } from "./views.js";
+import { viewMemories, viewAttention, viewGiven, viewReceived, viewFleet, viewSearch, viewHistory, viewRelied, viewTags } from "./views.js";
 import { viewCleanup } from "./cleanup.js";
 
-const VIEWS = new Map(Object.entries({ memories: viewMemories, attention: viewAttention, relied: viewRelied, given: viewGiven, received: viewReceived, fleet: viewFleet, search: viewSearch, history: viewHistory, cleanup: viewCleanup }));
+const VIEWS = new Map(Object.entries({ memories: viewMemories, attention: viewAttention, relied: viewRelied, given: viewGiven, received: viewReceived, fleet: viewFleet, search: viewSearch, tags: viewTags, history: viewHistory, cleanup: viewCleanup }));
 
 let renderToken = 0;
 

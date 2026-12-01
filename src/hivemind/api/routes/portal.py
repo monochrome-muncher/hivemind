@@ -46,11 +46,13 @@ from hivemind.api.schemas import (
     PortalReliedOnOut,
     PortalSearchRequest,
     PortalWithdrawRequest,
+    TagCountOut,
     UnpinOut,
 )
 from hivemind.api.schemas.common import to_utc
 from hivemind.domain.entry import EntryFilters, EntryState, Kind
 from hivemind.domain.feedback import FeedbackLogFilters, Verdict
+from hivemind.domain.tags import DEFAULT_TAG_DIRECTORY_LIMIT, MAX_TAG_DIRECTORY_LIMIT
 from hivemind.domain.validation import (
     MAX_LIMIT,
     MAX_OFFSET,
@@ -109,6 +111,21 @@ async def portal_list_entries(
         filters, limit=limit, offset=offset, visibility=credential.visibility()
     )
     return await listed_with_counts(app, entries, EntryOut)
+
+
+@router.get("/portal/tags", response_model=list[TagCountOut])
+async def portal_tags(
+    credential: CredentialDep,
+    app: AppDep,
+    limit: Annotated[int, Query(ge=1, le=MAX_TAG_DIRECTORY_LIMIT)] = DEFAULT_TAG_DIRECTORY_LIMIT,
+) -> list[TagCountOut]:
+    """The directory of topic tags over the active memories the agent's key can read (ADR 0174):
+    per tag the count, the newest memory date, and the flagged and open-question counts, most
+    memories first. Status tags are not listed; nothing says who wrote what."""
+    counts = await app.services.tag_directory_service.directory(
+        credential.visibility(), limit=limit
+    )
+    return [TagCountOut.from_count(c) for c in counts]
 
 
 @router.post("/portal/search", response_model=list[ExplainedHitOut])

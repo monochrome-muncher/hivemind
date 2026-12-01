@@ -40,6 +40,7 @@ ROUTES = [
     ("GET", "/v1/portal/cleanups", None),
     ("GET", "/v1/portal/history", None),
     ("GET", "/v1/portal/fleet-activity", None),
+    ("GET", "/v1/portal/tags", None),
     ("POST", f"/v1/portal/cleanups/{FAKE_ID}/undo", None),
 ]
 
