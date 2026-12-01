@@ -1574,6 +1574,6 @@ set as they are (a regression check) and on a small tag vocabulary slice
 (`tests/eval/tag_vocabulary.py`), with a count of status-tag probes the keyword stream must not
 return.
 
-Run: `HIVEMIND_DATABASE_URL=postgresql://hivemind:hivemind@localhost:5432/hivemind_tags_eval HIVEMIND_EMBEDDING_DIM=<dim> HIVEMIND_EMBEDDING_ENDPOINT=... HIVEMIND_EMBEDDING_MODEL=... EVAL_EMBED_CACHE=<dir> make measure-tags`
+Run: `HIVEMIND_DATABASE_URL=postgresql://hivemind:hivemind@localhost:5432/<scratch db> HIVEMIND_EMBEDDING_DIM=<dim> HIVEMIND_EMBEDDING_ENDPOINT=... HIVEMIND_EMBEDDING_MODEL=... EVAL_EMBED_CACHE=<dir> make measure-tags`
 
 Results: not run yet.

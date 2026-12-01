@@ -1631,8 +1631,14 @@ deletes the `agent.rename` audit rows (it refuses without
 ## 22. Tags in the keyword index
 
 Migration `0037` (ADR 0172) puts an entry's topic tags into the keyword
-index, so a search for a tag word finds the entry. It rewrites every live
-row's `search_tsv` once, which takes seconds at current sizes, and a pod from
-before the release only adds terms when it writes. `make rollback` rebuilds
-the index without tags the same way. The status tags (`unverified`,
+index, so a search for a tag word finds the entry. It rewrites `search_tsv`
+of every live row that has a topic tag, once. That is a full update of each
+row (every index, the vector index too), measured at 7.8 s for 10,000
+entries with half of them tagged at 512 dimensions and 12.8 s at 1024; the
+rollback takes 7.1 s and 12.2 s. Writes that update an entry (withdraw,
+supersede, restore, a move, a rename) wait for the backfill, and the
+migration's 5 s `lock_timeout` also covers row-lock waits, so a long app
+transaction can make the migration fail. Nothing is applied then, and the
+entrypoint retries. A pod from before the release only adds terms when it
+writes. `make rollback` rebuilds the index without tags the same way. The status tags (`unverified`,
 `open-question` and the rest) are never indexed.
