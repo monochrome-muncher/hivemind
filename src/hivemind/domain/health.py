@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 
 # A source ref that only names another entry (bare id, ``entry:<id>`` or ``.../entries/<id>``),
 # since ``sources`` has no entry type (ADR 0057). One pattern for the ``no_primary_source``
@@ -153,3 +154,25 @@ class Convergence:
     echo_sampled: int = 0
     echo_hits: int = 0
     dispersion: tuple[TagDispersion, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class NearCopyEntry:
+    """One side of a near copy: what the admin needs to recognise the memory."""
+
+    id: str
+    summary: str
+    author: str
+    scope: str
+    fleet_id: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class NearCopy:
+    """A recent write (``newer``) and its nearest earlier active entry (``earlier``) at ``cosine``
+    >= ``ECHO_THRESHOLD``: one hit of the echo rate, with the entry behind it."""
+
+    newer: NearCopyEntry
+    earlier: NearCopyEntry
+    cosine: float

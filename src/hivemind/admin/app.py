@@ -58,6 +58,7 @@ _ALLOWED = allowlist(
         ("GET", r"admin/feedback"),
         ("GET", r"admin/fleets/[^/]+/pins"),
         ("GET", r"admin/flagged"),
+        ("GET", r"admin/near-copies"),  # ADR 0173
         # Fleet merge, rename, move and phase (ADRs 0107, 0109, 0112, 0143).
         ("POST", r"admin/fleets/[^/]+/merge"),
         ("PATCH", r"admin/fleets/[^/]+"),
