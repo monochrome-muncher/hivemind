@@ -37,11 +37,14 @@ from hivemind.domain.health import (
     Convergence,
     FleetHealth,
     HealthCounts,
+    NearCopy,
+    NearCopyEntry,
     RoleActivity,
     TagDispersion,
     is_entry_ref,
     owner_key,
 )
+from hivemind.domain.validation import canonical_uuid, is_valid_uuid
 from hivemind.memstore.helpers import all_pairs_cosine, cosine_similarity
 from hivemind.memstore.state import MemoryState
 
@@ -68,6 +71,10 @@ class _RivalAges(NamedTuple):
     alternative: tuple[float, ...]
     conflict: tuple[float, ...]
     contested: tuple[float, ...]
+
+
+def _near_copy_entry(e: Entry) -> NearCopyEntry:
+    return NearCopyEntry(e.id, e.summary, e.author, e.scope, e.fleet_id, e.created_at)
 
 
 def _top3(counts: Counter[str]) -> int:
@@ -454,21 +461,13 @@ class MetricsStore(MemoryState):
                 if e.embedding is not None and now - _DAYS_60 <= e.created_at <= now
             ]
             newest = sorted(window, key=lambda e: (e.created_at, e.id), reverse=True)
-            sampled = [e for e in newest if e.created_at >= now - _DAYS_30][:ECHO_SAMPLE]
-            hits = 0
-            for w in sampled:
-                assert w.embedding is not None
-                best = max(
-                    (
-                        cosine_similarity(list(w.embedding), list(e.embedding))
-                        for e in self._entries.values()
-                        if e.state is EntryState.ACTIVE
-                        and e.embedding is not None
-                        and (e.created_at, e.id) < (w.created_at, w.id)
-                    ),
-                    default=None,
-                )
-                hits += best is not None and best >= ECHO_THRESHOLD
+            sampled = self._echo_sample(now)
+            hits = sum(
+                1
+                for w in sampled
+                if (nearest := self._nearest_earlier(w)) is not None
+                and nearest[1] >= ECHO_THRESHOLD
+            )
             by_tag: dict[str, list[Entry]] = {}
             for e in newest:
                 if e.scope not in (SCOPE_ORG, SCOPE_FLEET):
@@ -497,3 +496,45 @@ class MetricsStore(MemoryState):
                     for _, tag, recent, before in busy[:DISPERSION_TAGS]
                 ),
             )
+
+    def _echo_sample(self, now: datetime) -> list[Entry]:
+        """The newest ``ECHO_SAMPLE`` writes of 30 days, newest first (any state)."""
+        recent = [
+            e
+            for e in self._entries.values()
+            if e.embedding is not None and now - _DAYS_30 <= e.created_at <= now
+        ]
+        return sorted(recent, key=lambda e: (e.created_at, e.id), reverse=True)[:ECHO_SAMPLE]
+
+    def _nearest_earlier(self, written: Entry) -> tuple[Entry, float] | None:
+        """The nearest earlier active entry and its cosine."""
+        assert written.embedding is not None
+        candidates = (
+            (e, cosine_similarity(list(written.embedding), list(e.embedding)))
+            for e in self._entries.values()
+            if e.state is EntryState.ACTIVE
+            and e.embedding is not None
+            and (e.created_at, e.id) < (written.created_at, written.id)
+        )
+        return max(candidates, key=lambda pair: pair[1], default=None)
+
+    async def near_copies(
+        self, now: datetime, fleet_id: str | None, limit: int, offset: int = 0
+    ) -> list[NearCopy]:
+        if fleet_id is not None:
+            if not is_valid_uuid(fleet_id):
+                return []
+            fleet_id = canonical_uuid(fleet_id)
+        with self._lock:
+            found: list[NearCopy] = []
+            for w in self._echo_sample(now):
+                if w.state is not EntryState.ACTIVE or (
+                    fleet_id is not None and w.fleet_id != fleet_id
+                ):
+                    continue
+                nearest = self._nearest_earlier(w)
+                if nearest is not None and nearest[1] >= ECHO_THRESHOLD:
+                    found.append(
+                        NearCopy(_near_copy_entry(w), _near_copy_entry(nearest[0]), nearest[1])
+                    )
+        return found[offset : offset + limit]

@@ -30,7 +30,13 @@ from hivemind.domain.access import (
 from hivemind.domain.agent_role import AgentRole
 from hivemind.domain.entry import ImportanceSource, Kind, SearchCount, UsageCount
 from hivemind.domain.feedback import FlagCount
-from hivemind.domain.health import OTHER_AGENTS, Convergence, FleetHealth, HealthCounts
+from hivemind.domain.health import (
+    OTHER_AGENTS,
+    Convergence,
+    FleetHealth,
+    HealthCounts,
+    NearCopy,
+)
 from hivemind.ports import Store
 
 logger = logging.getLogger(__name__)
@@ -159,6 +165,13 @@ class MetricsService:
             if ok:
                 self._health_at = now
             return health, convergence, ok
+
+    async def near_copies(
+        self, *, fleet_id: str | None = None, limit: int, offset: int = 0
+    ) -> list[NearCopy]:
+        """The recent writes behind the echo rate with the earlier entry each echoes (ADR 0173),
+        newest first. Read live, not from the cached report: it is the admin's list, not a gauge."""
+        return await self._store.near_copies(self._wall_clock(), fleet_id, limit, offset)
 
     async def usage_report(self) -> usage.UsageReport:
         """The full usage report: a fixed handful of queries however large the pool."""

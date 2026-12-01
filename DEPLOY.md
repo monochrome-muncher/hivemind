@@ -712,6 +712,7 @@ can do the following.
     0137).
 - Read the feedback log. (ADR 0090)
 - Work the flag backlog. (ADR 0093)
+- Review the near copies behind the echo rate. (ADR 0173)
 - Export lists as CSV. (ADR 0094)
 - Read the audit log, rotate the org key, and see daily activity, stats
   and the fleet health metrics.
