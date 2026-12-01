@@ -476,6 +476,75 @@ async def test_fleet_convergence_of_an_empty_pool(adapter: Adapter) -> None:
     assert (got.echo_sampled, got.echo_hits, got.dispersion) == (0, 0, ())
 
 
+async def test_near_copies_list_the_echoes_of_the_rate(adapter: Adapter) -> None:
+    """ADR 0173: the rate's own sample, newest first, each echo with its nearest earlier active
+    entry. A write withdrawn since is counted by the rate but not listed."""
+    store = adapter.store
+    blue = await store.create_fleet("blue")
+
+    async def make(summary: str, days: float, hot: int, **kwargs: object) -> Entry:
+        e = await write(adapter, summary, hot=hot, occurred_at=None, **kwargs)
+        await _backdate(adapter, e, NOW - days * _DAY)
+        return e
+
+    first = await make("first", 20, 0, author="ann")
+    copy = await make("first again", 10, 0, author="bob", scope="fleet", fleet_id=blue.id)
+    await make("alone", 9, 1)
+    other = await make("other", 8, 2)
+    echo = await make("other again", 6, 2, author="cy")
+    gone = await make("gone", 5, 3)
+    await store.withdraw_entry(gone.id, None, by_user="bob")
+    await make("only matched a withdrawn one", 4, 3)
+    await make("another", 3, 4)
+    await make("another again", 2, 4)
+    await make("later", 1.5, 5)
+    await store.withdraw_entry((await make("later again", 1, 5)).id, None, by_user="bob")
+    await make("ancient", 46, 6)
+    await make("ancient again", 44, 6)
+
+    got = await store.near_copies(NOW, None, 10)
+    assert [(c.newer.summary, c.earlier.summary) for c in got] == [
+        ("another again", "another"),
+        ("other again", "other"),
+        ("first again", "first"),
+    ]
+    assert [c.cosine for c in got] == [pytest.approx(1.0)] * 3
+    newest, middle, oldest = got
+    assert (middle.newer.id, middle.earlier.id) == (echo.id, other.id)
+    assert (oldest.newer.id, oldest.earlier.id) == (copy.id, first.id)
+    assert (oldest.newer.author, oldest.newer.scope, oldest.newer.fleet_id) == (
+        "bob",
+        "fleet",
+        blue.id,
+    )
+    assert (oldest.earlier.author, oldest.earlier.scope, oldest.earlier.fleet_id) == (
+        "ann",
+        "org",
+        None,
+    )
+    assert oldest.newer.created_at == NOW - 10 * _DAY
+    assert oldest.earlier.created_at == NOW - 20 * _DAY
+    assert newest.newer.summary == "another again"
+
+    rate = await store.fleet_convergence(NOW)
+    assert (rate.echo_sampled, rate.echo_hits) == (11, len(got) + 1)  # "later again" is withdrawn
+
+    async def summaries(at: datetime = NOW, fleet: str | None = None, **page: int) -> list[str]:
+        rows = await store.near_copies(at, fleet, page.get("limit", 10), page.get("offset", 0))
+        return [c.newer.summary for c in rows]
+
+    assert await summaries(limit=1, offset=1) == ["other again"]
+    assert await summaries(fleet=blue.id) == ["first again"]
+    assert await summaries(fleet=blue.id.upper()) == ["first again"]
+    assert await summaries(fleet=str(uuid.uuid4())) == []
+    assert await summaries(fleet="not-a-fleet") == []
+    assert await summaries(NOW - 15 * _DAY) == ["ancient again"]  # the window moves with ``now``
+
+
+async def test_near_copies_of_an_empty_pool(adapter: Adapter) -> None:
+    assert await adapter.store.near_copies(NOW, None, 10) == []
+
+
 async def test_usage_counts_group_every_state(adapter: Adapter) -> None:
     old = await write(adapter, "v1", author="bob")
     await write(adapter, "v2", author="bob", supersedes=(old.id,))

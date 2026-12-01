@@ -34,6 +34,7 @@ from hivemind.api.schemas import (
     HitOut,
     MoveToSelfOut,
     MoveToSelfRequest,
+    NearCopyOut,
     PinnedOut,
     PinsOut,
     RedactOut,
@@ -57,6 +58,7 @@ ADMIN_ENTRIES_DEFAULT_LIMIT = 50
 # GET /v1/admin/feedback default page size; the ceiling is MAX_LIMIT.
 ADMIN_FEEDBACK_DEFAULT_LIMIT = 50
 ADMIN_FLAGGED_DEFAULT_LIMIT = 50
+ADMIN_NEAR_COPIES_DEFAULT_LIMIT = 50
 MAX_FLAG_AGE_DAYS = 3650  # the flag backlog's age filter: ten years
 
 
@@ -265,6 +267,24 @@ async def admin_flagged(
         offset=offset,
     )
     return [FlaggedEntryOut.from_flagged(i) for i in items]
+
+
+@router.get("/admin/near-copies", response_model=list[NearCopyOut])
+async def admin_near_copies(
+    app: AppDep,
+    fleet_id: IdQuery = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = ADMIN_NEAR_COPIES_DEFAULT_LIMIT,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
+) -> list[NearCopyOut]:
+    """The writes behind the echo rate (ADR 0173): of the newest 200
+    writes of 30 days, those still active with an earlier active entry
+    at cosine 0.9 or more, newest first, each with that entry and the
+    cosine. ``fleet_id`` keeps writes of one fleet. Observation only,
+    like the health metrics."""
+    items = await app.services.metrics_service.near_copies(
+        fleet_id=fleet_id, limit=limit, offset=offset
+    )
+    return [NearCopyOut.from_near_copy(i) for i in items]
 
 
 @router.get("/admin/fleets/{fleet_id}/pins", response_model=PinsOut)

@@ -29,9 +29,12 @@ from hivemind.domain.health import (
     Convergence,
     FleetHealth,
     HealthCounts,
+    NearCopy,
+    NearCopyEntry,
     RoleActivity,
     TagDispersion,
 )
+from hivemind.domain.validation import is_valid_uuid
 from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.rows import ages
 from hivemind.store.pgstore.sql_common import (
@@ -334,22 +337,46 @@ SELECT 'contested', extract(epoch FROM ($1::timestamptz - e.created_at))::float8
                 HAVING bool_or(f.verdict = 'helpful') AND bool_or(f.verdict <> 'helpful'))
 """
 
-# Echo rate: for each of the newest $2 writes of 30 days, the nearest earlier active
-# entry (one HNSW lookup, search's settings); an echo when similarity >= $3.
-CONVERGENCE_ECHO = """
-WITH w AS (
+# The echo rate's two halves, shared with the near-copy list so the two agree: the newest $2
+# writes of 30 days, and for each the nearest earlier active entry (one HNSW lookup, search's
+# settings).
+_ECHO_SAMPLE = """w AS (
     SELECT id, embedding, created_at FROM entries
      WHERE created_at >= $1::timestamptz - interval '720 hours' AND created_at <= $1::timestamptz
        AND embedding IS NOT NULL
      ORDER BY created_at DESC, id DESC LIMIT $2
-)
-SELECT count(*) AS sampled, count(*) FILTER (WHERE nn.sim >= $3::float8 AND nn.sim <> 'NaN'::float8) AS echoes
-  FROM w
-  LEFT JOIN LATERAL (
-      SELECT 1 - (e.embedding <=> w.embedding) AS sim FROM entries e
+)"""
+_NEAREST_EARLIER = """(
+      SELECT e.id, 1 - (e.embedding <=> w.embedding) AS sim FROM entries e
        WHERE e.state = 'active' AND e.embedding IS NOT NULL
          AND (e.created_at, e.id) < (w.created_at, w.id)
-       ORDER BY e.embedding <=> w.embedding LIMIT 1) nn ON true
+       ORDER BY e.embedding <=> w.embedding LIMIT 1) nn"""
+
+# Echo rate: an echo when the nearest earlier entry's similarity is >= $3.
+CONVERGENCE_ECHO = f"""
+WITH {_ECHO_SAMPLE}
+SELECT count(*) AS sampled, count(*) FILTER (WHERE nn.sim >= $3::float8 AND nn.sim <> 'NaN'::float8) AS echoes
+  FROM w
+  LEFT JOIN LATERAL {_NEAREST_EARLIER} ON true
+"""
+
+# The echoes that are still active, newest first, with the entry each echoes; $4 is an optional
+# fleet of the newer write.
+NEAR_COPIES = f"""
+WITH {_ECHO_SAMPLE}
+SELECT n.id AS newer_id, n.summary AS newer_summary, n.author AS newer_author,
+       n.scope AS newer_scope, n.fleet_id AS newer_fleet_id, n.created_at AS newer_created_at,
+       p.id AS earlier_id, p.summary AS earlier_summary, p.author AS earlier_author,
+       p.scope AS earlier_scope, p.fleet_id AS earlier_fleet_id, p.created_at AS earlier_created_at,
+       nn.sim AS cosine
+  FROM w
+  JOIN entries n ON n.id = w.id
+  JOIN LATERAL {_NEAREST_EARLIER} ON true
+  JOIN entries p ON p.id = nn.id
+ WHERE n.state = 'active' AND ($4::uuid IS NULL OR n.fleet_id = $4::uuid)
+   AND nn.sim >= $3::float8 AND nn.sim <> 'NaN'::float8
+ ORDER BY w.created_at DESC, w.id DESC
+ LIMIT $5 OFFSET $6
 """
 
 # Topic dispersion: the $3 busiest org/fleet tags with >= $4 entries in both 30-day
@@ -662,3 +689,34 @@ class MetricsStore(PgConnections):
                 for row in rows
             ),
         )
+
+    async def near_copies(
+        self, now: datetime, fleet_id: str | None, limit: int, offset: int = 0
+    ) -> list[NearCopy]:
+        if fleet_id is not None and not is_valid_uuid(fleet_id):
+            return []
+        async with self._transaction() as conn:
+            await conn.execute("SET LOCAL jit = off")
+            await conn.execute(VECTOR_SEARCH_SETTINGS)
+            rows = await conn.fetch(
+                NEAR_COPIES, now, ECHO_SAMPLE, ECHO_THRESHOLD, fleet_id, limit, offset
+            )
+        return [
+            NearCopy(
+                newer=_near_copy_entry(row, "newer"),
+                earlier=_near_copy_entry(row, "earlier"),
+                cosine=float(row["cosine"]),
+            )
+            for row in rows
+        ]
+
+
+def _near_copy_entry(row: Record, side: str) -> NearCopyEntry:
+    return NearCopyEntry(
+        id=str(row[f"{side}_id"]),
+        summary=row[f"{side}_summary"],
+        author=row[f"{side}_author"],
+        scope=row[f"{side}_scope"],
+        fleet_id=None if row[f"{side}_fleet_id"] is None else str(row[f"{side}_fleet_id"]),
+        created_at=row[f"{side}_created_at"],
+    )

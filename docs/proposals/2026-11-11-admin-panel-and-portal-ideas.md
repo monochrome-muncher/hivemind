@@ -37,6 +37,8 @@ Health shows the echo rate as one number (`admin/static/health.js:62`; 40% on my
 
 Proposal: a "Near copies" list on Health: each recent memory with its earlier near copy and the cosine, both openable, newest first, with a fleet filter. The admin withdraws the duplicate or leaves it. It reuses the echo query (`store/pgstore/metrics.py:256`).
 
+Status: built, ADR 0173 (`GET /v1/admin/near-copies`, a Near copies list on Health).
+
 ### 5. Memory browser filters the API already has (S)
 
 `GET /v1/admin/entries` takes tags, entities and written/memory date ranges (`admin_entries.py:65-75`), but the Memories form offers none of them (`admin/static/memories.js:34`). Tags in the drawer are plain text (`drawer.js:171`). There is also no "withdrawn only" choice, which is what restore and redact work needs (`EntryFilters` has only `include_inactive`, `domain/entry.py:296`).
