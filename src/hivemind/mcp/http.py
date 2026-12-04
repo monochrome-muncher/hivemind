@@ -22,6 +22,12 @@ from hivemind.mcp.metrics import McpMetrics
 from hivemind.mcp.server import build_server
 from hivemind.ports import Authenticator, Credential, Embedder, HealthPort, Store
 from hivemind.services.wiring import build_services_for, log_startup
+from hivemind.wire_errors import (
+    CODE_KEY_LOCKED,
+    CODE_STORE_UNAVAILABLE,
+    STORE_RETRY_AFTER_SECONDS,
+    STORE_UNAVAILABLE_MESSAGE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -97,8 +103,8 @@ async def _send_store_unavailable(send: Send) -> None:
     await _send_json(
         send,
         503,
-        {"error": "store_unavailable", "detail": "the database is busy; retry shortly"},
-        extra_headers=((b"retry-after", b"2"),),
+        {"error": CODE_STORE_UNAVAILABLE, "detail": STORE_UNAVAILABLE_MESSAGE},
+        extra_headers=((b"retry-after", str(STORE_RETRY_AFTER_SECONDS).encode()),),
     )
 
 
@@ -130,7 +136,7 @@ class BearerAuthMiddleware:
         try:
             credential = await self._authenticator.verify(key) if key else None
         except KeyLocked:
-            await _send_unauthorized(send, "key_locked", KEY_LOCKED_MESSAGE)
+            await _send_unauthorized(send, CODE_KEY_LOCKED, KEY_LOCKED_MESSAGE)
             return
         except StoreUnavailable as exc:
             logger.warning("key verification failed on the store (%s); answering 503", exc.cause)
