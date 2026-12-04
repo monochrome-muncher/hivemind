@@ -8,7 +8,7 @@
 
 ## Result
 
-The layers still hold, and the earlier reviews did what they set out to do. What was left is smaller and mostly of one kind: a rule or value that has a name in one place and is written out again by hand in another, so a change to one has to be remembered in the other. Every fix below is a pure refactor: no wire value, schema, agent-facing text or behaviour changes, except where a PR says so (one 503 detail text in #586).
+The layers still hold, and the earlier reviews did what they set out to do. What was left is smaller and mostly of one kind: a rule or value that has a name in one place and is written out again by hand in another, so a change to one has to be remembered in the other. Every fix below is a pure refactor: no wire value, schema, agent-facing text or behaviour changes, except where a PR says so (one 503 detail text in #586, and the client alignment in #599, which the owner chose).
 
 ## Fixed
 
@@ -30,10 +30,10 @@ The layers still hold, and the earlier reviews did what they set out to do. What
 | #595 | "up to 10/16" in tool texts beside `MAX_GET_IDS`/`MAX_FEEDBACK_IDS`; five copies of the default page size; status tags and the admin actor as literals; a `getattr`/`cast` lazy loader | `mcp/contract.py:91`, `:135`; `api/routes/admin_entries.py:59-63`, `portal.py:64`; `api/main.py` |
 | #596 | Tests carried their own copies of a ticking clock, a draft builder, a write helper and the DSN | `TickingClock` in `tests/unit/test_agent_cleanup.py:42`, `test_fleet_merge.py:45`, `test_fleet_move.py:44`, `test_relied_on_changed.py:29`; nine `_dsn` copies |
 | #597 | The migration runner chose its texts and steps by a `work: str` flag and opened and closed each connection by hand; the store imported `default_actor` from the CLI module | `store/migrate.py:289-310`, `:376-382`; `store/keys.py:142` |
+| #599 | The TypeScript client read only the first page of tools, gave up after the MCP SDK's 60 s where Python waits 300 s, threw on an empty `url`/`apiKey` option instead of using the variable, and forced `type: "object"` in `toAnthropic`; the owner chose to align it with Python | `clients/typescript/src/client.ts:47`, `:118`; `formats.ts:26`; `clients/python/src/hivemind_memory/client.py:55`, `:228-236` |
 
 ## Left alone, and why
 
-- **The client packages' TypeScript and Python halves differ** in four places: TypeScript lists tools once while Python pages through them (`clients/typescript/src/client.ts:118` vs `clients/python/src/hivemind_memory/client.py:228-236`), TypeScript sets no timeout (`client.py:55` uses 30 s, 300 s read), an empty `url`/`apiKey` option counts as set in TypeScript (`client.ts:47`, `??`) but not in Python (`or`), and `toAnthropic` forces `type: "object"` (`formats.ts:26`). Aligning them changes behaviour, so it is the owner's call.
 - **`maxItems` on the MCP `entry_ids` schemas.** It would match the limits the server enforces, but it changes the published tool schema.
 - **The cleanup "expected totals" rule** stays in the REST routes (`api/routes/portal.py:269-284`): in the service it would change the service contract and, on the portal, the order of 403 and 422 for a dormant agent.
 - **Pin restore after a fleet merge** (`store/pgstore/fleet_merge.py:455-477`) repeats part of the pin rules; merging them touches undo, medium risk for little gain.
