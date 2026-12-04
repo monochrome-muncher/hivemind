@@ -107,7 +107,7 @@ async def test_the_directory_is_cached_for_a_while_and_dropped_on_invalidate() -
     assert "brand-new" in {r.tag for r in await service.directory(visibility)}
 
 
-async def test_the_cache_expires_after_its_ttl_and_is_kept_per_reader_and_limit() -> None:
+async def test_the_cache_expires_after_its_ttl_and_is_kept_per_reader() -> None:
     app, *_ = await _seed()
     now = [0.0]
     service = TagDirectoryService(app.store, ttl=10.0, clock=lambda: now[0])
@@ -121,3 +121,21 @@ async def test_the_cache_expires_after_its_ttl_and_is_kept_per_reader_and_limit(
     assert await service.directory(carol) == wide
     now[0] = 11.0
     assert "brand-new" in {r.tag for r in await service.directory(carol)}
+
+
+async def test_a_reader_varying_the_limit_scans_the_store_once() -> None:
+    app, *_ = await _seed()
+    scans: list[int] = []
+    store_directory = app.store.tag_directory
+
+    async def counted(limit: int, **kwargs):  # type: ignore[no-untyped-def]
+        scans.append(limit)
+        return await store_directory(limit, **kwargs)
+
+    app.store.tag_directory = counted
+    service = TagDirectoryService(app.store)
+    carol = Visibility(TrustLevel.CONTRIBUTOR, "carol")
+    full = await service.directory(carol, limit=MAX_TAG_DIRECTORY_LIMIT)
+    for limit in (1, 2, 3, MAX_TAG_DIRECTORY_LIMIT):
+        assert await service.directory(carol, limit=limit) == full[:limit]
+    assert scans == [MAX_TAG_DIRECTORY_LIMIT]
