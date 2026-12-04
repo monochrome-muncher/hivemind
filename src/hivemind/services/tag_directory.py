@@ -1,7 +1,8 @@
 """The tag directory (ADR 0174), served at ``GET /v1/admin/tags`` and ``GET /v1/portal/tags``.
 
-Counts only. The answer is cached per reader, fleet and limit for ``ttl`` seconds: the store scans
-every readable active entry, and a person reloading the page should not repeat that scan. A merge,
+Counts only. The answer is cached per reader and fleet for ``ttl`` seconds: the store scans every
+readable active entry, and a person reloading the page, or a caller varying ``limit``, should not
+repeat that scan. Every read loads the longest list and returns its first ``limit`` rows. A merge,
 a cleanup, an owner change or a rename drops the cache; an ordinary write shows up within ``ttl``.
 """
 
@@ -18,7 +19,7 @@ from hivemind.services.ttl_cache import TtlCache
 
 DEFAULT_TTL = 60.0
 
-_CacheKey = tuple[Visibility, str | None, int]
+_CacheKey = tuple[Visibility, str | None]
 
 
 class TagDirectoryService:
@@ -48,8 +49,11 @@ class TagDirectoryService:
         if not 1 <= limit <= MAX_TAG_DIRECTORY_LIMIT:
             raise InvalidInput(f"limit must be between 1 and {MAX_TAG_DIRECTORY_LIMIT}")
         check_text(fleet_id, "fleet_id", MAX_FILTER_VALUE_CHARS)
-        key: _CacheKey = (visibility, fleet_id, limit)
-        return await self._cache.get_or_load(
+        key: _CacheKey = (visibility, fleet_id)
+        rows = await self._cache.get_or_load(
             key,
-            lambda: self._store.tag_directory(limit, fleet_id=fleet_id, visibility=visibility),
+            lambda: self._store.tag_directory(
+                MAX_TAG_DIRECTORY_LIMIT, fleet_id=fleet_id, visibility=visibility
+            ),
         )
+        return rows[:limit]
