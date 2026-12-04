@@ -3,7 +3,7 @@
 
 import {
   api, h, state, loadAgentsAndFleets, fetchMetrics, fetchActivity, optional, pageHead, refreshButton, windowSelector,
-  card, stat, unavailable, fmtNum, fmtPct, fmtAgo, fmtTime, link, memoriesHref, feedbackHref, viewHref, auditHref, hooks, miniBar, fleetName, agentHref, fill,
+  card, stat, unavailable, fmtNum, plural, fmtPct, fmtAgo, fmtTime, link, memoriesHref, feedbackHref, viewHref, auditHref, hooks, miniBar, fleetName, agentHref, fill,
 } from "./core.js";
 import { needsYouItems } from "./needs.js";
 import { pendingQueue } from "./agents.js";
@@ -24,7 +24,7 @@ function activityCard(activity) {
   return card(`Activity, last ${activity.days} days`, h("div", { class: "charts" },
     stackedBars({ daily: activity.daily, series: WRITES, title: "Writes per day" }),
     stackedBars({ daily: activity.daily, series: VERDICTS, title: "Verdicts per day" })),
-  { head: [h("span", { class: "muted small", text: `${fmtNum(activity.totals.writers)} ${activity.totals.writers === 1 ? "writer" : "writers"} · ${fmtNum(activity.totals.reporters)} ${activity.totals.reporters === 1 ? "reporter" : "reporters"}` }),
+  { head: [h("span", { class: "muted small", text: `${plural(activity.totals.writers, "writer")} · ${plural(activity.totals.reporters, "reporter")}` }),
     link("Who rated what", feedbackHref(), { class: "link small" })] });
 }
 

@@ -35,9 +35,9 @@ const lockNote = (memories) => {
 
 const side = (s) => h("div", { class: "merge-side" },
   h("h3", { text: s.new ? `${s.name} (new fleet)` : s.name }),
-  h("div", { class: "small", text: `${fmtNum(s.agents)} agent${s.agents === 1 ? "" : "s"}` }),
+  h("div", { class: "small", text: `${plural(s.agents, "agent")}` }),
   h("div", { class: "small", text: entryCounts(s.entries) }),
-  h("div", { class: "small", text: `${fmtNum(s.pins)} pin${s.pins === 1 ? "" : "s"}` }));
+  h("div", { class: "small", text: `${plural(s.pins, "pin")}` }));
 
 /** The pin checklist: the newest `limit` are ticked and no more than `limit` can be. */
 function pinChecklist(preview, pool = "The two fleets hold") {
@@ -320,7 +320,7 @@ export function undoDialog(merge, onDone) {
           if (!done) return;
           closeModal();
           const skipped = done.pins_skipped.length;
-          toast(`Undone: ${fmtNum(done.entries_restored)} memories, ${done.agents_restored.length} agents${skipped ? `; ${skipped} pin${skipped === 1 ? "" : "s"} did not fit and stayed unpinned` : ""}`);
+          toast(`Undone: ${fmtNum(done.entries_restored)} memories, ${done.agents_restored.length} agents${skipped ? `; ${plural(skipped, "pin")} did not fit and stayed unpinned` : ""}`);
           onDone();
         },
       },
