@@ -76,3 +76,5 @@ bad7b4f7fc9d3e79c9b48783c99cff78151af0f78514267b8d70477acff319a2  0036.agent-ren
 c4e33d29c12f9765c21aaa1e316f6f61dfbb9c1f574aef78e042605bd4ca2847  0036.agent-rename.rollback.sql
 cbcbbbdfcf9dae638b577966e5691f69362774721446c6d63bf62f7b9019c5e4  0037.tags-in-keyword-index.sql
 f6c7900fae50cfedf7a35e5ca1adbd5436c0651cdac9f27fc2fe74e095d8d83d  0037.tags-in-keyword-index.rollback.sql
+c5cf0b447933fbc3a9f4847742eb7f84b67ff964760af9a6d06630d222a4ee9c  0038.status-tags-lowercase.sql
+7d93f84e049cec3b9abeb60cd870f929ff48017db05f75f4844d56dc0923f582  0038.status-tags-lowercase.rollback.sql

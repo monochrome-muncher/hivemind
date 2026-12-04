@@ -113,7 +113,7 @@ An active entry tagged `unverified` (its writer did not see the claim hold: a li
 _Avoid_: unconfirmed, draft, low-confidence (there is no confidence field)
 
 **Status tag** / **topic tag**:
-A status tag (`unverified`, `alternative`, `open-question`, `anomaly`, `dead-end`, `security-finding`) says what state a memory is in; every other tag is a topic tag. The keyword index holds topic tags only (ADR 0172).
+A status tag (`unverified`, `alternative`, `open-question`, `anomaly`, `dead-end`, `security-finding`) says what state a memory is in; every other tag is a topic tag. A status tag is always stored in lowercase (ADR 0175). The keyword index holds topic tags only (ADR 0172).
 _Avoid_: label, category
 
 **Tag directory**:

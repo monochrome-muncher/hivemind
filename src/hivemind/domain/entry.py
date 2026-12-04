@@ -9,6 +9,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
+from hivemind.domain.tags import canonical_tags
 from hivemind.domain.validation import (
     MAX_BODY_CHARS,
     MAX_FILTER_VALUE_CHARS,
@@ -155,6 +156,7 @@ class EntryDraft:
         # Raw strings become enum members: ``matches`` compares by identity.
         object.__setattr__(self, "kind", Kind(self.kind))
         object.__setattr__(self, "importance_source", ImportanceSource(self.importance_source))
+        object.__setattr__(self, "tags", canonical_tags(self.tags))
         if not 1 <= self.importance <= 5:
             raise ValueError(f"importance must be 1..5, got {self.importance}")
         if self.importance_source is ImportanceSource.DEFAULT and self.importance != 3:
@@ -306,6 +308,9 @@ class EntryFilters:
     # credential. ``matches`` only relaxes the state check; each store applies the rest.
     relied_on_changed: bool = False
     reporter: tuple[str, str] | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "tags", canonical_tags(self.tags))
 
     def validate(self) -> None:
         """Bounds for filters from caller input (ADR 0040). The read and search services validate
