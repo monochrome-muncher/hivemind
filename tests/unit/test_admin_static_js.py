@@ -1,406 +1,21 @@
-"""The admin panel runner (``hivemind-admin``, ADR 0029).
+"""The admin panel's static ES modules, as they ship (ADR 0029, ADR 0091).
 
-Pins the proxy allowlist, the headers that do and do not cross, the
-security headers, the static bundle's no-inline/no-innerHTML rules, and
-that no key ever reaches a log line — end to end through the proxy into
-an in-process ``hivemind-api``.
+Pins the rules over every module (sibling imports only, no HTML sink,
+links only from the in-panel hash helpers) and runs the pure modules
+under Node.
 """
 
 from __future__ import annotations
 
 import json
-import logging
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
-import httpx
 import pytest
 
-from hivemind.admin import app as admin_module
-from hivemind.admin.app import CONTENT_SECURITY_POLICY, STATIC_DIR, create_admin_app, is_allowed
-from hivemind.api.deps import create_app
-from hivemind.api.main import create_app_for_config
-from hivemind.config import Settings
-from hivemind.domain.access import TrustLevel
-from hivemind.memstore import MemoryStore
-from hivemind.portal import app as portal_module
-from tests.fakes import FakeAuthenticator, make_clock, make_embedder, make_search_config
-
-ADMIN = {"X-API-Key": "hm_admin"}
-
-
-def _api():
-    hivemind = create_app_for_config(
-        Settings(),
-        store=MemoryStore(make_clock()),
-        embedder=make_embedder(),
-        authenticator=FakeAuthenticator(),
-        search_config=make_search_config(),
-    )
-    return hivemind, create_app(hivemind)
-
-
-def _panel(transport: httpx.AsyncBaseTransport) -> httpx.AsyncClient:
-    app = create_admin_app("http://hivemind-api.test", transport=transport)
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://admin.test")
-
-
-# -- the allowlist -----------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("GET", "health"),
-        ("GET", "metrics"),
-        ("GET", "admin/agents"),
-        ("POST", "admin/agents"),
-        ("GET", "admin/fleets"),
-        ("POST", "admin/fleets"),
-        ("GET", "admin/audit-log"),
-        ("POST", "admin/agents/alice/activate"),
-        ("POST", "admin/agents/alice/revoke"),
-        ("POST", "admin/agents/alice/key"),
-        ("PATCH", "admin/agents/alice"),
-        ("POST", "admin/org-key/rotate"),
-        ("GET", "admin/entries"),
-        ("GET", "admin/entries/abc123"),
-        ("POST", "admin/entries/abc123/withdraw"),
-        ("POST", "admin/entries/abc123/restore"),
-        ("POST", "admin/search"),
-        ("GET", "admin/activity"),
-        ("GET", "admin/feedback"),
-        ("GET", "admin/fleets/abc/pins"),
-        ("GET", "admin/flagged"),
-        ("GET", "admin/near-copies"),
-        ("GET", "admin/tags"),
-        ("POST", "admin/fleets/abc/merge"),
-        ("PATCH", "admin/fleets/abc"),
-        ("PUT", "admin/fleets/abc/phase"),
-        ("DELETE", "admin/fleets/abc/phase"),
-        ("PUT", "admin/agents/alice/role"),
-        ("DELETE", "admin/agents/alice/role"),
-        ("POST", "admin/agents/alice/rename"),
-        ("POST", "admin/fleets/abc/move"),
-        ("GET", "admin/fleet-merges"),
-        ("POST", "admin/fleet-merges/abc/undo"),
-        ("POST", "admin/agents/alice/retire"),
-        ("POST", "admin/owners/jane.doe/offboard"),
-        ("POST", "admin/owners/ops/jane/offboard"),  # an alias may hold a slash
-        ("GET", "admin/successions"),
-        ("POST", "admin/successions/alice/undo"),
-        ("POST", "admin/agents/bob/cleanup"),
-        ("GET", "admin/agent-cleanups"),
-        ("POST", "admin/agent-cleanups/abc/undo"),
-        ("POST", "admin/entries/abc/redact"),
-    ],
-)
-def test_the_admin_surface_is_forwarded(method: str, path: str) -> None:
-    assert is_allowed(method, path)
-
-
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("GET", "entries"),
-        ("POST", "entries"),
-        ("POST", "search"),
-        ("POST", "agents"),  # registration is org-key self-service, not admin
-        ("POST", "entries/x/withdraw"),
-        ("GET", "admin/agents/alice/activate"),  # right path, wrong method
-        ("DELETE", "admin/agents/alice"),
-        ("PATCH", "admin/agents/alice/extra"),
-        ("GET", "admin/agents/../../entries"),
-        ("GET", "admin/audit-logx"),
-        ("GET", "portal/history"),  # the portal's own route, never the admin proxy's
-        ("GET", "admin/entries/x/withdraw"),  # right path, wrong method
-        ("DELETE", "admin/entries/x"),
-        ("PATCH", "admin/entries/x"),
-        ("POST", "admin/entries"),
-        ("PUT", "admin/entries/x/withdraw"),
-        ("GET", "admin/entries/x/restore"),  # right path, wrong method
-        ("POST", "admin/entries//restore"),
-        ("GET", "admin/search"),
-        ("POST", "admin/activity"),
-        ("POST", "admin/feedback"),
-        ("GET", "admin/feedback/x"),
-        ("POST", "admin/fleets/abc/pins"),
-        ("GET", "admin/fleets/abc/pins/x"),
-        ("GET", "admin/fleets//pins"),
-        ("POST", "admin/flagged"),
-        ("POST", "admin/tags"),
-        ("GET", "admin/tags/x"),
-        ("GET", "portal/tags"),
-        ("GET", "admin/flagged/x"),
-        ("POST", "admin/near-copies"),
-        ("GET", "admin/near-copies/x"),
-        ("GET", "admin/entries/x/extra"),
-        ("GET", "admin/entries/"),
-        ("GET", "admin/fleets/abc/merge"),  # right path, wrong method
-        ("POST", "admin/fleets//merge"),
-        ("GET", "admin/fleets/abc/move"),  # right path, wrong method
-        ("GET", "admin/fleets/abc/phase"),  # right path, wrong method
-        ("POST", "admin/fleets/abc/phase"),
-        ("PUT", "admin/fleets//phase"),
-        ("GET", "admin/agents/alice/role"),  # right path, wrong method
-        ("POST", "admin/agents/alice/role"),
-        ("PUT", "admin/agents//role"),
-        ("GET", "admin/agents/alice/rename"),  # right path, wrong method
-        ("PUT", "admin/agents/alice/rename"),
-        ("POST", "admin/agents//rename"),
-        ("POST", "admin/agents/alice/rename/x"),
-        ("POST", "admin/fleets//move"),
-        ("POST", "admin/fleets/abc/move/x"),
-        ("POST", "admin/fleets/abc/merge/x"),
-        ("POST", "admin/fleet-merges"),
-        ("GET", "admin/fleet-merges/abc"),
-        ("GET", "admin/fleet-merges/abc/undo"),
-        ("DELETE", "admin/fleet-merges/abc"),
-        ("POST", "admin/fleet-merges//undo"),
-        ("GET", "admin/agents/alice/retire"),  # right path, wrong method
-        ("POST", "admin/agents//retire"),
-        ("POST", "admin/owners//offboard"),
-        ("POST", "admin/owners/jane/offboard/x"),
-        ("GET", "admin/owners/jane/offboard"),
-        ("GET", "admin/owners"),
-        ("POST", "admin/agents/alice/retire/x"),
-        ("POST", "admin/successions"),
-        ("GET", "admin/successions/alice"),
-        ("GET", "admin/successions/alice/undo"),
-        ("DELETE", "admin/successions/alice"),
-        ("POST", "admin/successions//undo"),
-        ("GET", "admin/agents/bob/cleanup"),  # right path, wrong method
-        ("POST", "admin/agents//cleanup"),
-        ("POST", "admin/agents/bob/cleanup/x"),
-        ("POST", "admin/agent-cleanups"),
-        ("GET", "admin/agent-cleanups/abc"),
-        ("GET", "admin/agent-cleanups/abc/undo"),
-        ("DELETE", "admin/agent-cleanups/abc"),
-        ("POST", "admin/agent-cleanups//undo"),
-    ],
-)
-def test_everything_else_is_refused(method: str, path: str) -> None:
-    assert not is_allowed(method, path)
-
-
-# -- the upstream URL is built from re-quoted segments (ADR 0040, ADMIN-1) ---------
-
-
-@pytest.mark.parametrize(
-    ("incoming", "upstream_raw_path"),
-    [
-        ("/v1/admin/agents/bob%23", b"/v1/admin/agents/bob%23"),
-        ("/v1/admin/agents/x%3Fy", b"/v1/admin/agents/x%3Fy"),
-        ("/v1/admin/agents/a%2541", b"/v1/admin/agents/a%2541"),
-        ("/v1/admin/agents/a%20b", b"/v1/admin/agents/a%20b"),
-        ("/v1/admin/agents/a.b", b"/v1/admin/agents/a.b"),
-    ],
-)
-async def test_a_name_with_reserved_url_characters_reaches_the_same_resource(
-    incoming: str, upstream_raw_path: bytes
-) -> None:
-    seen: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json={})
-
-    async with _panel(httpx.MockTransport(handler)) as panel:
-        resp = await panel.patch(incoming, json={"trust_level": 1}, headers=ADMIN)
-    assert resp.status_code == 200
-    [request] = seen
-    assert request.url.raw_path == upstream_raw_path
-    assert request.url.query == b""
-
-
-@pytest.mark.parametrize("segment", ["%2e%2e", "%2E%2E", "%2e", "."])
-async def test_dot_segments_are_refused_not_collapsed(segment: str) -> None:
-    seen: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json={})
-
-    async with _panel(httpx.MockTransport(handler)) as panel:
-        revoke = await panel.post(f"/v1/admin/agents/{segment}/revoke", headers=ADMIN)
-        patch = await panel.patch(f"/v1/admin/agents/{segment}", json={}, headers=ADMIN)
-    assert revoke.status_code == patch.status_code == 404
-    assert seen == []
-
-
-async def test_patching_bob_hash_through_the_panel_does_not_touch_bob() -> None:
-    """The reported bug: PATCH on ``bob%23`` mutated ``bob``."""
-    hivemind, api_app = _api()
-    fleet = await hivemind.store.create_fleet("f")
-    for name in ("bob", "bob#"):  # a legacy name: registration now refuses '#'
-        await hivemind.store.register_agent(name, None)
-        await hivemind.store.activate_agent(
-            name, trust_level=TrustLevel.LURKER, home_fleet_id=fleet.id
-        )
-    async with _panel(httpx.ASGITransport(app=api_app)) as panel:
-        resp = await panel.patch("/v1/admin/agents/bob%23", json={"trust_level": 3}, headers=ADMIN)
-    assert resp.status_code == 200
-    assert resp.json()["name"] == "bob#"
-    assert (await hivemind.store.get_agent("bob")).trust_level is TrustLevel.LURKER
-    assert (await hivemind.store.get_agent("bob#")).trust_level is TrustLevel.PRIVILEGED
-
-
-# -- the allowlists name real API routes ----------------------------------------------
-
-
-def _api_routes_from(spec: dict) -> set[tuple[str, str]]:
-    """The API's (METHOD, path after /v1/) pairs, ``{id}`` as the allowlist's ``[^/]+``."""
-    return {
-        (method.upper(), re.sub(r"\{[^}]+\}", "[^/]+", path.removeprefix("/v1/")))
-        for path, operations in spec["paths"].items()
-        if path.startswith("/v1/")
-        for method in operations
-    }
-
-
-@pytest.mark.parametrize("front_end", ["admin", "portal"])
-async def test_every_allowlisted_call_names_a_real_api_route(front_end: str) -> None:
-    """A renamed API route would otherwise turn into a silent 404 at the proxy."""
-    allowed = {"admin": admin_module._ALLOWED, "portal": portal_module._ALLOWED}[front_end]
-    _, api_app = _api()
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=api_app), base_url="http://api.test"
-    ) as api:
-        routes = _api_routes_from((await api.get("/openapi.json")).json())
-    assert allowed
-    for method, pattern in allowed:
-        # ``[^/].*`` is a ``{name:path}`` parameter, which the OpenAPI document shows as ``{name}``.
-        path = pattern.pattern.replace("[^/].*", "[^/]+")
-        assert (method, path) in routes, (method, pattern.pattern)
-
-
-STATIC_TRAVERSALS = [
-    "/static/../webapp.py",
-    "/static/%2e%2e/webapp.py",
-    "/static/%2E%2E/webapp.py",
-    "/static/..%2Fwebapp.py",
-    "/static/%2e%2e%2fwebapp.py",
-    "/static/..%2F..%2Fapi%2Fdeps.py",
-    "/static/%2e%2e/admin/app.py",
-    "/static//etc/passwd",
-]
-
-
-@pytest.mark.parametrize("front_end", ["admin", "portal"])
-@pytest.mark.parametrize("path", STATIC_TRAVERSALS)
-async def test_static_never_serves_a_file_outside_its_folder(front_end: str, path: str) -> None:
-    create = {"admin": create_admin_app, "portal": portal_module.create_portal_app}[front_end]
-    app = create("http://hivemind-api.test")
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://panel.test"
-    ) as panel:
-        resp = await panel.get(path)
-    assert resp.status_code in (400, 404)
-    assert "import " not in resp.text and "root:" not in resp.text
-
-
-# -- what crosses the proxy ----------------------------------------------------
-
-
-async def test_only_the_key_and_content_headers_cross() -> None:
-    seen: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json=[])
-
-    async with _panel(httpx.MockTransport(handler)) as panel:
-        await panel.get(
-            "/v1/admin/audit-log?action=agent.revoke&limit=5",
-            headers={**ADMIN, "Cookie": "session=abc", "Authorization": "Bearer x", "X-Other": "y"},
-        )
-    [request] = seen
-    assert request.url.path == "/v1/admin/audit-log"
-    assert dict(request.url.params) == {"action": "agent.revoke", "limit": "5"}
-    assert request.headers["x-api-key"] == "hm_admin"
-    for dropped in ("cookie", "authorization", "x-other"):
-        assert dropped not in request.headers
-
-
-@pytest.mark.parametrize(("front_end", "path"), [("admin", "admin"), ("portal", "portal")])
-async def test_the_search_notices_cross_back_and_nothing_else(front_end: str, path: str) -> None:
-    """The memory browser and the portal show the keyword-only notice from these headers."""
-    notices = {
-        "X-Hivemind-Degraded": "keyword-only",
-        "X-Hivemind-Closest": "loose",
-        "X-Hivemind-Recency": "ignore_age",
-        "Retry-After": "2",
-    }
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200, json=[], headers={**notices, "Set-Cookie": "s=1", "X-Other": "y"}
-        )
-
-    create = {"admin": create_admin_app, "portal": portal_module.create_portal_app}[front_end]
-    app = create("http://hivemind-api.test", transport=httpx.MockTransport(handler))
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://panel.test"
-    ) as panel:
-        resp = await panel.post(f"/v1/{path}/search", json={"query": "q"}, headers=ADMIN)
-    assert {name: resp.headers.get(name) for name in notices} == notices
-    assert "set-cookie" not in resp.headers and "x-other" not in resp.headers
-    assert resp.headers["cache-control"] == "no-store"
-
-
-async def test_an_unreachable_api_is_a_502_in_the_api_error_shape(caplog) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("boom hm_admin", request=request)
-
-    caplog.set_level(logging.DEBUG)
-    async with _panel(httpx.MockTransport(handler)) as panel:
-        resp = await panel.get("/v1/admin/agents", headers=ADMIN)
-    assert resp.status_code == 502
-    assert resp.json()["error"]["code"] == "api_unreachable"
-    assert "hivemind-api unreachable: ConnectError" in caplog.text  # something was logged
-    assert "hm_admin" not in caplog.text
-
-
-# -- end to end into a real API app ----------------------------------------------
-
-
-async def test_activation_through_the_proxy_returns_the_key_uncached_and_unlogged(
-    caplog,
-) -> None:
-    hivemind, api_app = _api()
-    await hivemind.store.register_agent("alice", "john")
-    fleet = await hivemind.store.create_fleet("data-eng")
-    caplog.set_level(logging.DEBUG)
-    caplog.set_level(logging.INFO, logger="httpx")  # other tests may have quieted it
-    async with _panel(httpx.ASGITransport(app=api_app)) as panel:
-        pending = await panel.get("/v1/admin/agents", headers=ADMIN)
-        activated = await panel.post(
-            "/v1/admin/agents/alice/activate",
-            json={"trust_level": 2, "home_fleet_id": fleet.id},
-            headers=ADMIN,
-        )
-        denied = await panel.get("/v1/admin/agents", headers={"X-API-Key": "hm_org"})
-    assert [a["status"] for a in pending.json()] == ["pending"]
-    assert activated.status_code == 200
-    raw_key = activated.json()["key"]
-    assert activated.headers["cache-control"] == "no-store"
-    assert denied.status_code == 403  # the API still does the authorization
-    assert "/v1/admin/agents/alice/activate" in caplog.text  # the proxied call was logged
-    assert raw_key not in caplog.text
-    assert "hm_admin" not in caplog.text
-
-
-# -- the static bundle and its headers ----------------------------------------------
-
-
-def test_the_csp_allows_only_same_origin_scripts_and_connections() -> None:
-    directives = dict(d.strip().split(" ", 1) for d in CONTENT_SECURITY_POLICY.split(";"))
-    assert directives["script-src"] == "'self'"
-    assert directives["connect-src"] == "'self'"
-    assert directives["default-src"] == "'none'"
-    assert "unsafe" not in CONTENT_SECURITY_POLICY
+from hivemind.admin.app import STATIC_DIR
+from tests.node import run_module_json
 
 
 def _scripts() -> list[Path]:
@@ -438,60 +53,6 @@ def test_the_scripts_never_build_a_link_from_entry_data() -> None:
         assert re.search(rf"export const {helper} = \([^)]*\) => viewHref\(", ui), helper
 
 
-# -- the pre-auth guard (ADR 0040), as on the API --------------------------------
-
-
-async def test_a_keyless_call_is_refused_before_its_body_is_read() -> None:
-    seen: list[httpx.Request] = []
-    pulled: list[int] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json={})
-
-    async def body():  # type: ignore[no-untyped-def]
-        for _ in range(4):
-            pulled.append(1)  # the app asked for another chunk
-            yield b"x" * 1024
-
-    async with _panel(httpx.MockTransport(handler)) as panel:
-        resp = await panel.post("/v1/admin/fleets", content=body())
-        health = await panel.get("/v1/health")
-    assert resp.status_code == 401
-    assert pulled == []
-    assert resp.json()["error"]["code"] == "missing_api_key"
-    # The public probe still needs no key.
-    assert health.status_code == 200
-    assert [r.url.path for r in seen] == ["/v1/health"]
-
-
-@pytest.mark.parametrize("chunked", [False, True])
-async def test_an_oversized_body_is_refused_and_never_forwarded(chunked: bool) -> None:
-    from hivemind.domain.validation import MAX_REQUEST_BODY_BYTES
-
-    seen: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(201, json={})
-
-    big = b"x" * (MAX_REQUEST_BODY_BYTES + 1)
-
-    async def stream():
-        for i in range(0, len(big), 65536):
-            yield big[i : i + 65536]
-
-    async with _panel(httpx.MockTransport(handler)) as panel:
-        resp = await panel.post(
-            "/v1/admin/fleets", content=stream() if chunked else big, headers=ADMIN
-        )
-        ok = await panel.post("/v1/admin/fleets", json={"name": "f"}, headers=ADMIN)
-    assert resp.status_code == 413
-    assert resp.json()["error"]["code"] == "payload_too_large"
-    assert ok.status_code == 201
-    assert len(seen) == 1
-
-
 def test_the_fleet_page_is_routed_and_reads_only_allowlisted_fleet_routes() -> None:
     admin = (STATIC_DIR / "admin.js").read_text()
     assert 'import { viewFleet } from "./fleet.js";' in admin
@@ -525,21 +86,13 @@ def test_the_fleet_page_picks_its_members_and_merges() -> None:
       merges: recordsForFleet(merges, "a").map((m) => m.id), members: membersOf(agents, "a").map((a) => a.name),
     }))
     """
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (STATIC_DIR / "fleetdata.js").as_uri()],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    got = json.loads(out.stdout)
+    got = run_module_json(script, (STATIC_DIR / "fleetdata.js").as_uri())
     assert got["merges"] == ["1", "2"]
     assert got["members"] == ["amy", "zed"]
 
 
 def _since(script: str) -> object:
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (STATIC_DIR / "since.js").as_uri()],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    return json.loads(out.stdout)
+    return run_module_json(script, (STATIC_DIR / "since.js").as_uri())
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -695,13 +248,7 @@ def test_csv_export_quotes_cells_defuses_formulas_and_pages_to_the_end() -> None
       name: csv.csvName("agent-a/b c", new Date("2026-10-18T12:00:00Z")),
     }))
     """
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (STATIC_DIR / "csv.js").as_uri()],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    result = json.loads(out.stdout)
+    result = run_module_json(script, (STATIC_DIR / "csv.js").as_uri())
     assert result["text"] == (
         "summary,tags,n,none\r\n"
         '"say ""hi"", then\nleave",a; b,-3,\r\n'
@@ -731,11 +278,7 @@ def test_the_needs_you_row_lists_only_what_is_above_zero_locked_keys_first() -> 
     ], { health: { flagged_backlog_14d: 3 } })
     console.log(JSON.stringify({ quiet, noMetrics, busy: busy.map((i) => [i.id, i.count, i.href, Boolean(i.urgent), i.hint]) }))
     """
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (STATIC_DIR / "needs.js").as_uri()],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    got = json.loads(out.stdout)
+    got = run_module_json(script, (STATIC_DIR / "needs.js").as_uri())
     assert got["quiet"] == [] and got["noMetrics"] == []
     assert got["busy"] == [
         ["locked", 1, "#/agents?activity=locked", True, "A leak was reported"],
@@ -791,11 +334,7 @@ def test_the_vital_signs_bands_turn_to_watch_at_the_thresholds() -> None:
       fleets: vitalSigns(calm()).breathing.fleets.map((f) => [f.name, f.state, f.unverified]),
     }))
     """
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (STATIC_DIR / "vitals.js").as_uri()],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    got = json.loads(out.stdout)
+    got = run_module_json(script, (STATIC_DIR / "vitals.js").as_uri())
     # Exactly at a threshold is still steady; the quiet fleet is the one with entries and no breath.
     assert got["calm"] == ["Steady", "Steady", "Steady"]
     assert got["troubled"] == ["Watch", "Watch", "Watch"]
@@ -859,11 +398,7 @@ def test_a_memory_id_in_the_search_box_reads_that_memory() -> None:
     try { await ui.entryById(async () => { throw boom }) } catch (err) { other = err.status }
     console.log(JSON.stringify({ ids, found, missing, signedOut: signedOut === undefined, other }))
     """
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (STATIC_DIR / "ui.js").as_uri()],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    got = json.loads(out.stdout)
+    got = run_module_json(script, (STATIC_DIR / "ui.js").as_uri())
     entry_id = "3f2b9c1e-8a4d-4e6f-9b0a-1c2d3e4f5a6b"
     assert got["ids"] == [entry_id, entry_id, None, None, None, None, None]
     assert got["found"] == [{"id": entry_id}]
@@ -893,11 +428,7 @@ def test_the_shared_text_and_confirm_helpers_behave_as_the_dialogs_expect() -> N
       spaced: [attempt("bob", spaced), attempt("rob", spaced)],
     }))
     """
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (STATIC_DIR / "ui.js").as_uri()],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    got = json.loads(out.stdout)
+    got = run_module_json(script, (STATIC_DIR / "ui.js").as_uri())
     assert got["plurals"] == ["1 memory", "2 pins", f"{1234:,} agents"]
     assert got["local"] == "2026-01-05T07:03"
     assert got["typed"] == ["ok", "ok", "Type \u201cbob\u201d to confirm."]
@@ -946,11 +477,7 @@ def test_search_as_an_agent_says_why_each_hidden_memory_is_hidden() -> None:
       rows: rows.map((r) => [r.hit.id, r.reason]),
     }))
     """
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (STATIC_DIR / "asagent.js").as_uri()],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    got = json.loads(out.stdout)
+    got = run_module_json(script, (STATIC_DIR / "asagent.js").as_uri())
     assert got["banner"] == "Results as amy sees them (contributor, home fleet blue)"
     assert got["reasons"] == [
         "a private note of bob",
@@ -990,12 +517,7 @@ def _explain_lines(*explains: dict) -> list[list[str]]:  # type: ignore[type-arg
     const { explainLines } = await import(process.argv[1])
     console.log(JSON.stringify(JSON.parse(process.argv[2]).map(explainLines)))
     """
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (STATIC_DIR / "explain.js").as_uri(),
-         json.dumps(explains)],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    return json.loads(out.stdout)  # type: ignore[no-any-return]
+    return run_module_json(script, (STATIC_DIR / "explain.js").as_uri(), json.dumps(explains))
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -1098,11 +620,7 @@ def test_the_memory_filters_become_api_fields_with_whole_day_ranges() -> None:
       ],
     }))
     """
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (STATIC_DIR / "memfilters.js").as_uri()],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    got = json.loads(out.stdout)
+    got = run_module_json(script, (STATIC_DIR / "memfilters.js").as_uri())
     assert got["plain"] == {"state": "active"}
     assert got["all"] == {"include_inactive": True}
     assert got["full"] == {
@@ -1155,11 +673,7 @@ def test_the_bar_chart_axis_ticks_whole_counts_and_labels_days_without_crowding(
       month: xLabelDays(30, 440), week: xLabelDays(7, 640), one: xLabelDays(1, 440), none: xLabelDays(0, 440),
     }))
     """
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (STATIC_DIR / "charts.js").as_uri()],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    got = json.loads(out.stdout)
+    got = run_module_json(script, (STATIC_DIR / "charts.js").as_uri())
     assert got["empty"] == {"top": 1, "ticks": [0, 1]}
     assert got["small"] == {"top": 3, "ticks": [0, 1, 2, 3]}
     assert got["mid"] == {"top": 40, "ticks": [0, 10, 20, 30, 40]}

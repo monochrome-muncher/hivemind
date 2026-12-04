@@ -19,4 +19,4 @@ A second front end is being considered: an app where a person signs in with an a
 
 - A second app can serve these five files beside its own entry module, with its own client, routes and drawer configuration. It would still need its own runner and proxy allowlist (ADR 0029 forbids the admin proxy from relaying the data plane), and its own decision on SPEC §9.
 - The admin key never shares a storage slot with another app's key: each app makes its own client.
-- `tests/unit/test_admin_panel.py` keeps its rules over every module: no HTML sink, sibling imports only, every API path on the allowlist, and hrefs only from the in-panel hash helpers in `ui.js`.
+- `tests/unit/test_admin_static_js.py` and `test_admin_proxy.py` keep their rules over every module: no HTML sink, sibling imports only, every API path on the allowlist, and hrefs only from the in-panel hash helpers in `ui.js`.
