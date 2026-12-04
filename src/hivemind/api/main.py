@@ -6,7 +6,6 @@ Store and embeddings are imported lazily, so unit tests injecting fakes never im
 from __future__ import annotations
 
 import logging
-from typing import Any, cast
 
 import uvicorn
 from fastapi import FastAPI
@@ -94,50 +93,27 @@ def run() -> None:
     )
 
 
-def _lazy_module(name: str, missing_hint: str) -> Any:
-    import importlib
-
-    try:
-        return importlib.import_module(name)
-    except ModuleNotFoundError as exc:
-        raise RuntimeError(f"{name} is not available; {missing_hint}") from exc
-
-
 def _build_store(settings: Settings) -> Store:
-    module = _lazy_module("hivemind.store", "pass an explicit store")
-    builder = getattr(module, "build_store", None)
-    if builder is None:
-        raise RuntimeError("hivemind.store does not expose build_store(settings) -> Store")
-    return cast(Store, builder(settings))
+    from hivemind.store import build_store
+
+    return build_store(settings)
 
 
 def _build_embedder(settings: Settings) -> Embedder:
-    module = _lazy_module("hivemind.embeddings", "pass an explicit embedder")
-    builder = getattr(module, "build_embedder", None)
-    if builder is None:
-        raise RuntimeError(
-            "hivemind.embeddings does not expose build_embedder(settings) -> Embedder"
-        )
-    return cast(Embedder, builder(settings))
+    from hivemind.embeddings import build_embedder
+
+    return build_embedder(settings)
 
 
 def _build_authenticator(settings: Settings) -> Authenticator:
     """The production Authenticator; keys live in the credentials table (ADR 0012)."""
-    module = _lazy_module("hivemind.store", "pass an explicit authenticator")
-    builder = getattr(module, "build_authenticator", None)
-    if builder is None:
-        raise RuntimeError(
-            "hivemind.store does not expose build_authenticator(settings) -> Authenticator"
-        )
-    return cast(Authenticator, builder(settings))
+    from hivemind.store import build_authenticator
+
+    return build_authenticator(settings)
 
 
 def _build_extractor(settings: Settings) -> Extractor | None:
     """The production Extractor, or ``None`` when its endpoint is unset (ADR 0016)."""
-    module = _lazy_module("hivemind.extractor", "pass an explicit extractor")
-    builder = getattr(module, "build_extractor", None)
-    if builder is None:
-        raise RuntimeError(
-            "hivemind.extractor does not expose build_extractor(settings) -> Extractor"
-        )
-    return cast("Extractor | None", builder(settings))
+    from hivemind.extractor import build_extractor
+
+    return build_extractor(settings)

@@ -18,7 +18,6 @@ from hivemind.domain.activity import (
     ReporterActivity,
 )
 from hivemind.domain.entry import ImportanceSource, Kind, UsageCount
-from hivemind.domain.feedback import UNVERIFIED_TAG
 from hivemind.domain.health import (
     DISPERSION_CAP,
     DISPERSION_MIN,
@@ -34,6 +33,7 @@ from hivemind.domain.health import (
     RoleActivity,
     TagDispersion,
 )
+from hivemind.domain.tags import UNVERIFIED_TAG
 from hivemind.domain.validation import is_valid_uuid
 from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.rows import ages

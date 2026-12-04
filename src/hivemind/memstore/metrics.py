@@ -44,6 +44,7 @@ from hivemind.domain.health import (
     is_entry_ref,
     owner_key,
 )
+from hivemind.domain.tags import ALTERNATIVE_TAG, ANOMALY_TAG, DEAD_END_TAG, OPEN_QUESTION_TAG
 from hivemind.domain.validation import canonical_uuid, is_valid_uuid
 from hivemind.memstore.helpers import all_pairs_cosine, cosine_similarity
 from hivemind.memstore.state import MemoryState
@@ -293,9 +294,9 @@ class MetricsStore(MemoryState):
                     days=ORPHAN_SILENCE_DAYS
                 )
             c["floating"] += e.occurred_at < now - _DAYS_90 and e.id not in fresh
-            c["anomaly"] += "anomaly" in e.tags
-            c["open_question"] += "open-question" in e.tags
-            c["dead_end"] += "dead-end" in e.tags
+            c["anomaly"] += ANOMALY_TAG in e.tags
+            c["open_question"] += OPEN_QUESTION_TAG in e.tags
+            c["dead_end"] += DEAD_END_TAG in e.tags
             c["unverified"] += self._still_unverified(e)
         return tuple(
             HealthCounts(
@@ -401,7 +402,7 @@ class MetricsStore(MemoryState):
             return Verdict.HELPFUL in seen and len(seen) > 1
 
         return _RivalAges(
-            alternative=ages(lambda e: "alternative" in e.tags),
+            alternative=ages(lambda e: ALTERNATIVE_TAG in e.tags),
             conflict=ages(lambda e: e.summary.startswith("Conflict:")),
             contested=ages(contested),
         )

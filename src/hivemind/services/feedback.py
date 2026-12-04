@@ -25,6 +25,7 @@ from hivemind.domain.feedback import (
     Verdict,
 )
 from hivemind.domain.validation import (
+    ADMIN_ACTOR,
     MAX_FEEDBACK_IDS,
     MAX_IDENTITY_CHARS,
     MAX_NOTE_CHARS,
@@ -47,14 +48,11 @@ def _own_entry_message(ids: list[str]) -> str:
     )
 
 
-ADMIN_REPORTER = "admin"  # reserved name (ADR 0060)
-
-
 def reporter_agent(credential: Credential, agent: str | None) -> str | None:
     """The agent a feedback row is filed under (ADR 0066): ``admin`` for the admin key, else the
     credential's agent, else the self-reported one (``None``: the caller must refuse)."""
     if credential.is_admin:
-        return ADMIN_REPORTER
+        return ADMIN_ACTOR
     return credential.agent_id or agent
 
 

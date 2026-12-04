@@ -6,8 +6,22 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
+UNVERIFIED_TAG = "unverified"
+ALTERNATIVE_TAG = "alternative"
+OPEN_QUESTION_TAG = "open-question"
+ANOMALY_TAG = "anomaly"
+DEAD_END_TAG = "dead-end"
+SECURITY_FINDING_TAG = "security-finding"
+
 STATUS_TAGS = frozenset(
-    {"unverified", "alternative", "open-question", "anomaly", "dead-end", "security-finding"}
+    {
+        UNVERIFIED_TAG,
+        ALTERNATIVE_TAG,
+        OPEN_QUESTION_TAG,
+        ANOMALY_TAG,
+        DEAD_END_TAG,
+        SECURITY_FINDING_TAG,
+    }
 )
 
 
@@ -18,7 +32,6 @@ def topic_tags(tags: Iterable[str]) -> list[str]:
 
 DEFAULT_TAG_DIRECTORY_LIMIT = 100
 MAX_TAG_DIRECTORY_LIMIT = 500
-OPEN_QUESTION_TAG = "open-question"
 
 
 @dataclass(frozen=True, slots=True)

@@ -54,6 +54,7 @@ from hivemind.domain.entry import EntryFilters, EntryState, Kind
 from hivemind.domain.feedback import FeedbackLogFilters, Verdict
 from hivemind.domain.tags import DEFAULT_TAG_DIRECTORY_LIMIT, MAX_TAG_DIRECTORY_LIMIT
 from hivemind.domain.validation import (
+    DEFAULT_PAGE_LIMIT,
     MAX_LIMIT,
     MAX_OFFSET,
     utcnow,
@@ -61,7 +62,6 @@ from hivemind.domain.validation import (
 
 router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(require_agent_key)])
 
-PORTAL_DEFAULT_LIMIT = 50
 DEFAULT_FLEET_ACTIVITY_DAYS = 30
 MAX_FLEET_ACTIVITY_DAYS = 90
 
@@ -84,7 +84,7 @@ async def portal_list_entries(
     state: Annotated[EntryState | None, Query()] = None,
     flagged: bool = False,
     unverified: bool = False,
-    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = PORTAL_DEFAULT_LIMIT,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> list[EntryOut]:
     """List what the agent's key can read, newest first (ADR 0095):
@@ -161,7 +161,7 @@ async def portal_feedback(
     direction: Annotated[Literal["given", "received"], Query()],
     verdict: Annotated[Verdict | None, Query()] = None,
     entry_id: IdQuery = None,
-    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = PORTAL_DEFAULT_LIMIT,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> list[FeedbackLogItemOut]:
     """The agent's side of the feedback log (ADR 0095): the verdicts it
@@ -209,7 +209,7 @@ async def portal_move_to_self(
 async def portal_flagged(
     credential: CredentialDep,
     app: AppDep,
-    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = PORTAL_DEFAULT_LIMIT,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> list[FlaggedEntryOut]:
     """The agent's own and inherited active memories that carry a
@@ -227,7 +227,7 @@ async def portal_relied_on(
     credential: CredentialDep,
     app: AppDep,
     kind: Annotated[Kind | None, Query()] = None,
-    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = PORTAL_DEFAULT_LIMIT,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> list[PortalReliedOnOut]:
     """The memories the agent rated helpful that were superseded, withdrawn or flagged since (ADR
@@ -314,7 +314,7 @@ async def portal_history(
     credential: CredentialDep,
     app: AppDep,
     before: Annotated[UUID | None, Query()] = None,
-    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = PORTAL_DEFAULT_LIMIT,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
 ) -> list[PortalHistoryItemOut]:
     """What happened to the signed-in agent and to the agents it inherits
     from (ADR 0113), newest first, from the audit log (ADR 0123): its own

@@ -428,7 +428,7 @@ def test_the_always_on_text_says_entries_may_be_wrong() -> None:
 def test_untested_claims_are_tagged_unverified() -> None:
     """ADR 0156: the write description asks for the tag where every harness reads it, and the skill
     says what ends it."""
-    from hivemind.domain.feedback import UNVERIFIED_TAG
+    from hivemind.domain.tags import UNVERIFIED_TAG
     from hivemind.mcp.contract import DESC_WRITE
 
     assert f"did not test '{UNVERIFIED_TAG}'" in DESC_WRITE

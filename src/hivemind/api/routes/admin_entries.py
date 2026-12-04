@@ -48,6 +48,7 @@ from hivemind.domain.entry import EntryFilters, EntryState, Kind
 from hivemind.domain.feedback import FeedbackLogFilters, Verdict
 from hivemind.domain.tags import DEFAULT_TAG_DIRECTORY_LIMIT, MAX_TAG_DIRECTORY_LIMIT
 from hivemind.domain.validation import (
+    DEFAULT_PAGE_LIMIT,
     MAX_LIMIT,
     MAX_OFFSET,
 )
@@ -55,12 +56,6 @@ from hivemind.services.activity import DEFAULT_DAYS, MAX_DAYS, MIN_DAYS
 
 router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(require_admin_key)])
 
-# GET /v1/admin/entries default page size (ADR 0080); the ceiling is MAX_LIMIT.
-ADMIN_ENTRIES_DEFAULT_LIMIT = 50
-# GET /v1/admin/feedback default page size; the ceiling is MAX_LIMIT.
-ADMIN_FEEDBACK_DEFAULT_LIMIT = 50
-ADMIN_FLAGGED_DEFAULT_LIMIT = 50
-ADMIN_NEAR_COPIES_DEFAULT_LIMIT = 50
 MAX_FLAG_AGE_DAYS = 3650  # the flag backlog's age filter: ten years
 
 
@@ -83,7 +78,7 @@ async def admin_list_entries(
     state: Annotated[EntryState | None, Query()] = None,
     flagged: bool = False,
     unverified: bool = False,
-    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = ADMIN_ENTRIES_DEFAULT_LIMIT,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int | None, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> list[EntryOut]:
     """List/filter entries as the admin sees them (ADR 0080): every
@@ -242,7 +237,7 @@ async def admin_feedback(
     author: ActorQuery = None,
     fleet_id: IdQuery = None,
     entry_id: IdQuery = None,
-    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = ADMIN_FEEDBACK_DEFAULT_LIMIT,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> list[FeedbackLogItemOut]:
     """Who gave which verdict on which entry, newest first: every
@@ -268,7 +263,7 @@ async def admin_flagged(
     fleet_id: IdQuery = None,
     older_than_days: Annotated[int, Query(ge=0, le=MAX_FLAG_AGE_DAYS)] = 0,
     orphaned: bool = False,
-    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = ADMIN_FLAGGED_DEFAULT_LIMIT,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> list[FlaggedEntryOut]:
     """The flag backlog (ADR 0093): active entries with a standing
@@ -291,7 +286,7 @@ async def admin_flagged(
 async def admin_near_copies(
     app: AppDep,
     fleet_id: IdQuery = None,
-    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = ADMIN_NEAR_COPIES_DEFAULT_LIMIT,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> list[NearCopyOut]:
     """The writes behind the echo rate (ADR 0173): of the newest 200

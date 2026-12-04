@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from hivemind.domain.access import SCOPE_FLEET, SCOPE_ORG, SCOPE_RANK
 from hivemind.domain.entry import Entry, EntryDraft, EntryState, ImportanceSource, Source
 from hivemind.domain.health import is_entry_ref
+from hivemind.domain.tags import ANOMALY_TAG, OPEN_QUESTION_TAG
 from hivemind.domain.validation import id_key
 
 if TYPE_CHECKING:
@@ -32,7 +33,7 @@ NEAR_DUPLICATE_SIMILARITY = 0.90
 _OPEN_QUESTION_SIMILARITY = 0.70
 
 # Tags that mark a gap or surprise waiting for an answer.
-_OPEN_TAGS = frozenset({"open-question", "anomaly"})
+_OPEN_TAGS = frozenset({OPEN_QUESTION_TAG, ANOMALY_TAG})
 
 # A local path: a home directory (/home/x, /Users/x, ~/x) or a Windows
 # profile (C:\Users\x, C:/Users/x, or JSON-escaped C:\\Users\\x). Not
