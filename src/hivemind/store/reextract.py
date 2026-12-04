@@ -102,6 +102,12 @@ class Tally:
     stopped_early: bool = False
     failed_ids: list[str] = field(default_factory=list)
 
+    def counts(self, apply: bool) -> str:
+        return (
+            f"{self.scanned} scanned, {self.changed} {'changed' if apply else 'to change'}, "
+            f"{self.kept_clear} kept rather than cleared, {self.failed} failed"
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class _Stored:
@@ -139,52 +145,66 @@ async def reextract(
         if not batch:
             break
         results = await asyncio.gather(*(_extract(extractor, stored, gate) for stored in batch))
-        attempted = [
-            result
-            for stored, result in zip(batch, results, strict=True)
-            if stored.draft is not None
-        ]
-        if attempted and all(result is None for result in attempted):
-            tally.stopped_early = True
-            where = f"after {tally.resume_after}" if tally.resume_after else "at the start"
-            report(f"every extraction in the batch {where} failed; stopping")
+        if _every_attempt_failed(batch, results):
+            _stop(tally, report, "every extraction in the batch {where} failed")
             break
-        changes: list[tuple[_Stored, tuple[ExtractedEntity, ...]]] = []
-        for stored, result in zip(batch, results, strict=True):
-            if result is None:
-                tally.failed += 1
-                tally.failed_ids.append(stored.id)
-                reason = "extraction failed" if stored.draft else "summary fails today's checks"
-                report(f"failed {stored.id}: {reason}, facets kept")
-            elif not _differs(stored.entities, result):
-                continue
-            elif not result and not options.allow_clear:
-                tally.kept_clear += 1
-                report(f"kept {stored.id}: {_names(stored.entities)} -> [] needs --allow-clear")
-            else:
-                changes.append((stored, result))
+        changes = _classify(batch, results, options, tally, report)
         if options.apply:
             try:
                 await _write(conn, changes, extractor.model_name)
             except asyncpg.DeadlockDetectedError, asyncpg.LockNotAvailableError:
-                tally.stopped_early = True
-                where = f"after {tally.resume_after}" if tally.resume_after else "at the start"
-                report(f"the batch {where} could not be written (row locks); stopping")
+                _stop(tally, report, "the batch {where} could not be written (row locks)")
                 break
+        verb = "changed" if options.apply else "would change"
         for stored, result in changes:
-            verb = "changed" if options.apply else "would change"
             report(f"{verb} {stored.id}: {_names(stored.entities)} -> {_names(result)}")
         tally.scanned += len(batch)
         tally.changed += len(changes)
         cursor = (batch[-1].created_at, batch[-1].id)
         tally.resume_after = batch[-1].id
-        report(
-            f"{tally.scanned} scanned, {tally.changed} "
-            f"{'changed' if options.apply else 'to change'}, {tally.kept_clear} kept rather than "
-            f"cleared, {tally.failed} failed; "
-            f"resume with --after {tally.resume_after}"
-        )
+        report(f"{tally.counts(options.apply)}; resume with --after {tally.resume_after}")
     return tally
+
+
+def _every_attempt_failed(
+    batch: Sequence[_Stored], results: Sequence[tuple[ExtractedEntity, ...] | None]
+) -> bool:
+    attempted = [
+        result for stored, result in zip(batch, results, strict=True) if stored.draft is not None
+    ]
+    return bool(attempted) and all(result is None for result in attempted)
+
+
+def _stop(tally: Tally, report: Callable[[str], None], reason: str) -> None:
+    """Ends the run; ``reason`` is a template with a ``{where}`` slot for the batch's position."""
+    tally.stopped_early = True
+    where = f"after {tally.resume_after}" if tally.resume_after else "at the start"
+    report(f"{reason.format(where=where)}; stopping")
+
+
+def _classify(
+    batch: Sequence[_Stored],
+    results: Sequence[tuple[ExtractedEntity, ...] | None],
+    options: Options,
+    tally: Tally,
+    report: Callable[[str], None],
+) -> list[tuple[_Stored, tuple[ExtractedEntity, ...]]]:
+    """The entries to rewrite; counts and reports the failed and the kept-back ones on the way."""
+    changes: list[tuple[_Stored, tuple[ExtractedEntity, ...]]] = []
+    for stored, result in zip(batch, results, strict=True):
+        if result is None:
+            tally.failed += 1
+            tally.failed_ids.append(stored.id)
+            reason = "extraction failed" if stored.draft else "summary fails today's checks"
+            report(f"failed {stored.id}: {reason}, facets kept")
+        elif not _differs(stored.entities, result):
+            continue
+        elif not result and not options.allow_clear:
+            tally.kept_clear += 1
+            report(f"kept {stored.id}: {_names(stored.entities)} -> [] needs --allow-clear")
+        else:
+            changes.append((stored, result))
+    return changes
 
 
 async def _start_cursor(conn: asyncpg.Connection, after: str | None) -> tuple[datetime, str]:
@@ -392,11 +412,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     except UnknownEntry as exc:
         _fail(f"--after names no entry: {exc}")
     mode = "written" if args.apply else "dry run, nothing written; add --apply to write"
-    print(
-        f"done ({mode}): {tally.scanned} scanned, {tally.changed} "
-        f"{'changed' if args.apply else 'to change'}, {tally.kept_clear} kept rather than "
-        f"cleared, {tally.failed} failed"
-    )
+    print(f"done ({mode}): {tally.counts(args.apply)}")
     if tally.stopped_early:
         sys.exit(2)
 
