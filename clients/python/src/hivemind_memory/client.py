@@ -227,6 +227,7 @@ class Hivemind:
 
     async def _handshake(self) -> None:
         cursor: str | None = None
+        seen: set[str] = set()
         while True:
             page = await self._client.list_tools(cursor=cursor)
             self.tools.extend(
@@ -240,6 +241,9 @@ class Hivemind:
             cursor = page.next_cursor
             if cursor is None:
                 break
+            if cursor in seen:
+                raise HivemindError("invalid_reply", "the server repeated a tool list cursor")
+            seen.add(cursor)
         await self.refresh_whoami()
 
     async def _call_text(self, name: str, arguments: Mapping[str, Any]) -> str:

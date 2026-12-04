@@ -1,8 +1,13 @@
 from __future__ import annotations
 
-import pytest
+from types import SimpleNamespace
+from typing import Any, cast
 
-from hivemind_memory import AuthenticationError, Hivemind
+import pytest
+from mcp import Client
+
+from hivemind_memory import AuthenticationError, Hivemind, HivemindError
+from hivemind_memory.client import _Rejection
 from tests.conftest import (
     GOOD_KEY,
     LOCKED_DETAIL,
@@ -88,6 +93,20 @@ async def test_connect_keeps_whoami_tools_and_instructions(connected: Connected)
     async with connected() as hive:
         assert dict(hive.whoami) == {"key_kind": "agent", "name": "fake-agent"}
         assert [tool["name"] for tool in hive.tools] == ["hive_whoami", "hive_search", "hive_get"]
+
+
+class _LoopingToolList:
+    """A session whose tool list keeps answering with the same next cursor."""
+
+    async def list_tools(self, cursor: str | None = None) -> Any:
+        return SimpleNamespace(tools=[], next_cursor="2")
+
+
+async def test_a_server_that_repeats_a_tool_list_cursor_is_refused() -> None:
+    hive = Hivemind(cast(Client, _LoopingToolList()), _Rejection())
+    with pytest.raises(HivemindError) as caught:
+        await hive._handshake()
+    assert caught.value.code == "invalid_reply"
 
 
 async def test_an_error_in_the_body_is_not_wrapped_in_an_exception_group(

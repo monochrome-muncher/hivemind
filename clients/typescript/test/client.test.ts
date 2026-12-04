@@ -3,7 +3,7 @@ import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 import { AuthenticationError, Hivemind, HivemindError, INSTRUCTIONS as SHIPPED_INSTRUCTIONS, REMINDER } from "../dist/index.js";
 import { aiSdkTools, systemPrompt } from "../dist/ai-sdk.js";
-import { GOOD_KEY, INSTRUCTIONS, LOCKED_DETAIL, LOCKED_KEY, TOOLS, startFakeHive, type FakeHive } from "./fake-server.js";
+import { GOOD_KEY, INSTRUCTIONS, LOCKED_DETAIL, LOCKED_KEY, LOOPING_KEY, TOOLS, startFakeHive, type FakeHive } from "./fake-server.js";
 
 const ENV = ["HIVEMIND_MCP_URL", "HIVEMIND_API_KEY"] as const;
 
@@ -43,6 +43,13 @@ describe("connect", () => {
     assert.deepEqual(
       hive.tools.map((t) => t.name),
       TOOLS.map((t) => t.name),
+    );
+  });
+
+  it("refuses a server that repeats a tool list cursor", async () => {
+    await assert.rejects(
+      Hivemind.connect({ url: fake.url, apiKey: LOOPING_KEY }),
+      (error: unknown) => error instanceof HivemindError && error.code === "invalid_reply",
     );
   });
 
