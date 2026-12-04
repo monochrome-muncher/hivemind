@@ -8,21 +8,19 @@ from pathlib import Path
 import pytest
 
 from hivemind.config import SearchConfig, load_settings
-from hivemind.domain.entry import EntryDraft, ImportanceSource, Kind
+from hivemind.domain.entry import EntryDraft, ImportanceSource
 from hivemind.domain.feedback import Feedback, Verdict
 from hivemind.memstore import MemoryStore
 from hivemind.services.search import SearchService
+from tests.builders import make_draft
 from tests.fakes import FIXED_NOW, make_clock, make_embedder
 
 QUERY = "gamma rollout note"
 
 
 def _draft(importance: int) -> EntryDraft:
-    return EntryDraft(
-        kind=Kind.FACT,
-        summary=QUERY,
-        author="alice",
-        agent="agent-1",
+    return make_draft(
+        QUERY,
         occurred_at=FIXED_NOW - timedelta(days=1),
         importance=importance,
         importance_source=ImportanceSource.CALLER,

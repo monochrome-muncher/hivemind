@@ -9,23 +9,22 @@ when the DB is unreachable.
 
 from __future__ import annotations
 
+from typing import Any
+
 import asyncpg
 import pytest
 import pytest_asyncio
-from tests.pg import ensure_migrated, reset_tables
+from tests.builders import make_draft
+from tests.pg import database_dsn, ensure_migrated, reset_tables
 
 from hivemind.config import Settings
-from hivemind.domain.entry import EntryDraft, Kind
+from hivemind.domain.entry import EntryDraft
 from hivemind.store import PgStore
 from hivemind.store.pgstore.entries import SELECT_PREDECESSORS
 
 VEC_DIM = Settings().embedding_dim
 VEC = [0.01] * VEC_DIM
 VEC[3] = 1.0
-
-
-def _dsn() -> str:
-    return Settings().database_url
 
 
 async def _truncate(dsn: str) -> None:
@@ -38,7 +37,7 @@ async def _truncate(dsn: str) -> None:
 
 @pytest.fixture
 async def pg() -> PgStore:
-    dsn = _dsn()
+    dsn = database_dsn()
     await ensure_migrated(dsn, VEC_DIM)
     await reset_tables(dsn)
     store = PgStore(dsn)
@@ -48,14 +47,8 @@ async def pg() -> PgStore:
         await store.close()
 
 
-def _draft(summary: str, **kw) -> EntryDraft:
-    return EntryDraft(
-        kind=kw.pop("kind", Kind.FACT),
-        summary=summary,
-        author=kw.pop("author", "alice"),
-        agent="alice",
-        **kw,
-    )
+def _draft(summary: str, **kw: Any) -> EntryDraft:
+    return make_draft(summary, agent="alice", **kw)
 
 
 async def test_chain_walk_on_postgres_hides_an_invisible_middle_version(pg: PgStore) -> None:
@@ -92,8 +85,8 @@ async def test_chain_walk_on_postgres_hides_an_invisible_middle_version(pg: PgSt
 
 
 async def _plan(sql: str, *args: object) -> str:
-    await ensure_migrated(_dsn(), VEC_DIM)
-    conn = await asyncpg.connect(_dsn())
+    await ensure_migrated(database_dsn(), VEC_DIM)
+    conn = await asyncpg.connect(database_dsn())
     try:
         await conn.execute("SET enable_seqscan = off")
         return "\n".join(r[0] for r in await conn.fetch("EXPLAIN " + sql, *args))
@@ -114,7 +107,7 @@ async def listed_entries():
     """The table the list-order plans are read from: seeded once per class
     rather than per test, and not by the ``pg`` fixture, whose TRUNCATE
     would empty it."""
-    dsn = _dsn()
+    dsn = database_dsn()
     await ensure_migrated(dsn, VEC_DIM)
     await _truncate(dsn)
     conn = await asyncpg.connect(dsn)

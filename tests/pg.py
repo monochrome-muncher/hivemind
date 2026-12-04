@@ -39,6 +39,10 @@ _tables: dict[str, list[str]] = {}
 _ENTRIES_TRUNCATE_BYTES = 2 * 8192
 
 
+def database_dsn() -> str:
+    return Settings().database_url
+
+
 def _chain_ids() -> set[str]:
     """The shipped migration ids (a yoyo id is the file name without its
     extension; ``.rollback.sql`` files are not migrations)."""

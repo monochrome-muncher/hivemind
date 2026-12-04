@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx
 import pytest
@@ -22,7 +23,7 @@ from hivemind.domain.audit import ActorKind, AuditAction, AuditFilters
 from hivemind.domain.entry import EntryDraft, EntryState, Kind
 from hivemind.domain.feedback import Correction, Verdict
 from hivemind.domain.upstream import UpstreamChange, UpstreamChangeKind
-from hivemind.mcp.app import McpHivemind
+from hivemind.mcp.app import McpHivemind, hive_write
 from hivemind.memstore import MemoryStore
 from hivemind.ports import Authenticator, Credential, Embedder, Extractor, KeyReplacement, Store
 from hivemind.services.access import AccessService
@@ -35,6 +36,30 @@ from tests.fakes import (
     make_embedder,
     make_search_config,
 )
+
+# --- entries --------------------------------------------------------------------------------
+
+
+def make_draft(
+    summary: str = "s",
+    *,
+    kind: Kind = Kind.FACT,
+    author: str = "alice",
+    agent: str = "agent-1",
+    **fields: Any,
+) -> EntryDraft:
+    """A valid draft; keyword arguments set any other ``EntryDraft`` field."""
+    return EntryDraft(kind=kind, summary=summary, author=author, agent=agent, **fields)
+
+
+async def write_entry(
+    store: Store, credential: Credential, summary: str, *, kind: str = "fact", **fields: Any
+) -> str:
+    """Write through ``hive_write`` as ``credential``; the id of the stored entry."""
+    result = await hive_write(mcp_app(store, credential), kind=kind, summary=summary, **fields)
+    assert "error" not in result, result
+    return str(result["id"])
+
 
 # --- the MCP surface ------------------------------------------------------------------------
 
@@ -268,11 +293,14 @@ ADMIN_H = {"X-API-Key": "hm_admin"}
 
 
 class TickingClock:
-    def __init__(self) -> None:
-        self._now = T0
+    """Every reading is one ``step`` later than the last, so writes order strictly."""
+
+    def __init__(self, start: datetime = T0, step: timedelta = timedelta(seconds=1)) -> None:
+        self._now = start
+        self._step = step
 
     def __call__(self) -> datetime:
-        self._now += timedelta(seconds=1)
+        self._now += self._step
         return self._now
 
 

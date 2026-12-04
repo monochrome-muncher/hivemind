@@ -10,20 +10,16 @@ from __future__ import annotations
 
 import asyncpg
 import pytest
-from tests.pg import ensure_migrated, reset_tables
+from tests.pg import database_dsn, ensure_migrated, reset_tables
 
 from hivemind.config import Settings
 from hivemind.domain import ActorKind, AuditAction, AuditEvent, AuditFilters
 from hivemind.store import PgStore
 
 
-def _dsn() -> str:
-    return Settings().database_url
-
-
 @pytest.fixture
 async def pg():
-    dsn = _dsn()
+    dsn = database_dsn()
     await ensure_migrated(dsn, Settings().embedding_dim)
     await reset_tables(dsn)
     store = PgStore(dsn)
@@ -53,7 +49,7 @@ async def test_null_target_and_empty_detail(pg) -> None:
 
 
 async def test_the_vocabulary_checks_reject_unknown_values(pg) -> None:
-    conn = await asyncpg.connect(_dsn())
+    conn = await asyncpg.connect(database_dsn())
     try:
         with pytest.raises(asyncpg.CheckViolationError, match="audit_log_action_check"):
             await conn.execute(

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 
 import pytest
 
@@ -25,9 +26,10 @@ from hivemind.mcp.app import hive_list, hive_search, hive_write
 from hivemind.memstore import MemoryStore
 from hivemind.ports import Credential
 from hivemind.services.write import WriteService
-from tests.builders import ALICE, make_hivemind_app, mcp_app
-from tests.fakes import CountingEmbedder, make_client, make_clock, minimal_draft
+from tests.builders import ALICE, make_draft, make_hivemind_app, mcp_app
+from tests.fakes import CountingEmbedder, make_client, make_clock
 
+minimal_draft = partial(make_draft, author="a", agent="g")
 KEY = {"X-API-Key": "key-alice"}
 ADMIN = {"X-API-Key": "key-admin"}
 LEGACY = "L" * 300  # registered before ADR 0040, when names were unbounded

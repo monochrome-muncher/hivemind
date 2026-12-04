@@ -133,12 +133,6 @@ class CountingEmbedder:
         return await self.inner.embed_entry(d)
 
 
-def minimal_draft(**over: object) -> EntryDraft:
-    """A valid one-field-per-need fact draft; keyword overrides replace fields."""
-    base: dict[str, object] = {"kind": Kind.FACT, "summary": "s", "author": "a", "agent": "g"}
-    return EntryDraft(**{**base, **over})  # type: ignore[arg-type]
-
-
 class FakeExtractor:
     """Deterministic Extractor fake (ADR 0016): no live LLM needed.
 

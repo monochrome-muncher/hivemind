@@ -4,8 +4,6 @@ The per-store semantics are pinned in ``tests/integration/store_contract/``."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
-
 import httpx
 
 from hivemind.api.deps import create_app
@@ -15,10 +13,9 @@ from hivemind.domain.access import TrustLevel
 from hivemind.mcp.app import hive_feedback, hive_list, hive_withdraw, hive_write
 from hivemind.memstore import MemoryStore
 from hivemind.ports import Credential
-from tests.builders import mcp_app
+from tests.builders import TickingClock, mcp_app
 from tests.fakes import (
     FakeAuthenticator,
-    FixedClock,
     agent_credential,
     make_clock,
     make_embedder,
@@ -26,16 +23,8 @@ from tests.fakes import (
 )
 
 
-class TickingClock(FixedClock):
-    """Every reading is a second later: events order strictly, as in real time."""
-
-    def __call__(self) -> datetime:
-        self._now += timedelta(seconds=1)
-        return self._now
-
-
 def _store() -> MemoryStore:
-    return MemoryStore(TickingClock(make_clock()()))
+    return MemoryStore(TickingClock(start=make_clock()()))
 
 
 AUTHOR, ME, OTHER = (

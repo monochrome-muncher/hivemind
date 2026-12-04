@@ -22,7 +22,7 @@ import sys
 
 import asyncpg
 import pytest
-from tests.pg import ensure_migrated, exec_sql, fetch_rows, reset_tables
+from tests.pg import database_dsn, ensure_migrated, exec_sql, fetch_rows, reset_tables
 from tests.unit.test_key_format import KEY_FORMAT
 
 from hivemind.config import Settings
@@ -41,10 +41,6 @@ from hivemind.store.keys import (
     _revoke_admin,
     _rotate_org,
 )
-
-
-def _dsn() -> str:
-    return Settings().database_url
 
 
 async def _prepare(dsn: str) -> None:
@@ -72,7 +68,7 @@ async def _audit_rows(dsn: str) -> list[asyncpg.Record]:
 
 @pytest.fixture
 async def dsn():
-    dsn = _dsn()
+    dsn = database_dsn()
     await _prepare(dsn)
     yield dsn
 
@@ -128,7 +124,7 @@ async def test_revoke_of_an_already_revoked_agent_records_nothing_more(dsn: str)
 def test_revoke_cli_reports_unknown_and_already_revoked(
     monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
-    dsn = _dsn()
+    dsn = database_dsn()
     asyncio.run(_prepare(dsn))
     asyncio.run(_register_agent(dsn, "alice"))
 
@@ -149,7 +145,7 @@ def test_revoke_cli_reports_unknown_and_already_revoked(
 def test_issue_agent_on_a_keyed_agent_points_at_rotate_agent(
     monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
-    dsn = _dsn()
+    dsn = database_dsn()
     asyncio.run(_prepare(dsn))
     asyncio.run(_register_agent(dsn, "alice"))
     asyncio.run(_issue_agent(dsn, "alice", actor="john"))
@@ -207,7 +203,7 @@ async def test_the_audit_row_shares_the_mutations_transaction(
 
 def test_actor_defaults_to_the_os_user(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     """Through ``main()`` — the real argparse surface, no ``--actor``."""
-    dsn = _dsn()
+    dsn = database_dsn()
     asyncio.run(_prepare(dsn))
     monkeypatch.setattr(sys, "argv", ["hivemind-keys", "rotate-org"])
     keys_cli.main()

@@ -9,12 +9,13 @@ exempt from it).
 
 from __future__ import annotations
 
-from hivemind.domain.entry import EntryDraft, Kind
+from hivemind.domain.entry import EntryDraft
 from hivemind.mcp.local_embedder import LocalEmbedder
+from tests.builders import make_draft
 
 
 def _draft(body: str) -> EntryDraft:
-    return EntryDraft(kind=Kind.FACT, summary="summary", body=body, author="alice", agent="agent-1")
+    return make_draft("summary", body=body)
 
 
 def test_the_default_prefix_budget_is_the_spec_default() -> None:

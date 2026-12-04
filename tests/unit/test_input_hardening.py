@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from functools import partial
 
 import pytest
 
@@ -42,7 +43,14 @@ from hivemind.ports import Credential
 from hivemind.services.access import AccessService
 from hivemind.services.search import SearchService
 from hivemind.services.write import WriteService
-from tests.builders import ALICE, ORG, make_hivemind_app, make_rest_authenticator, mcp_app
+from tests.builders import (
+    ALICE,
+    ORG,
+    make_draft,
+    make_hivemind_app,
+    make_rest_authenticator,
+    mcp_app,
+)
 from tests.fakes import (
     CountingEmbedder,
     RecordingStore,
@@ -50,9 +58,9 @@ from tests.fakes import (
     make_clock,
     make_embedder,
     make_search_config,
-    minimal_draft,
 )
 
+minimal_draft = partial(make_draft, author="a", agent="g")
 KEY = {"X-API-Key": "key-alice"}
 USER_KEY = {"X-API-Key": "key-alice-user"}  # no agent identity: self-reports it
 ADMIN = {"X-API-Key": "key-admin"}

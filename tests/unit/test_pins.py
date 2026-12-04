@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 
 import httpx
 
@@ -21,13 +22,12 @@ from hivemind.mcp.app import (
     hive_pin,
     hive_pinned,
     hive_withdraw,
-    hive_write,
 )
 from hivemind.memstore import MemoryStore
 from hivemind.ports import Credential
 from hivemind.services.governance import GovernanceService
 from hivemind.services.pins import PinService
-from tests.builders import mcp_app
+from tests.builders import mcp_app, write_entry
 from tests.fakes import (
     FakeAuthenticator,
     agent_credential,
@@ -45,10 +45,7 @@ OUTSIDER = agent_credential("outsider", "fleet-b")
 ADMIN = Credential(user_id="admin", is_admin=True)
 
 
-async def _write(store: MemoryStore, cred: Credential, summary: str, **kw: object) -> str:
-    result = await hive_write(mcp_app(store, cred), kind="decision", summary=summary, **kw)  # type: ignore[arg-type]
-    assert "error" not in result, result
-    return str(result["id"])
+_write = partial(write_entry, kind="decision")
 
 
 def _pinned_ids(result: dict[str, object]) -> list[str]:

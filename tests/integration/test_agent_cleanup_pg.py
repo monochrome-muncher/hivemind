@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 
 import asyncpg
 import pytest
+from tests.builders import make_draft
 from tests.fakes import FakeAuthenticator
 from tests.pg import wait_until_blocked
 
@@ -30,19 +31,10 @@ UNTIL = datetime(2100, 1, 1, tzinfo=UTC)
 ADMIN = Credential(user_id="admin", is_admin=True, key_id="abcdef012345")
 
 
-def _draft(summary: str, author: str = "bad", **kwargs: object) -> EntryDraft:
-    return EntryDraft(
-        kind=Kind.FACT,
-        summary=summary,
-        author=author,
-        agent=author,
-        scope="org",
-        **kwargs,  # type: ignore[arg-type]
-    )
-
-
 async def _entry(store: PgStore, summary: str, author: str = "bad", **kwargs: object) -> str:
-    return (await store.create_entry(_draft(summary, author, **kwargs), None)).id
+    return (
+        await store.create_entry(make_draft(summary, author=author, agent=author, **kwargs), None)
+    ).id
 
 
 async def _row(dsn: str, sql: str, *args: object):  # type: ignore[no-untyped-def]
