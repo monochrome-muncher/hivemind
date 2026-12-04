@@ -41,7 +41,7 @@ const NOT_CONFIGURED = "HIVEMIND_API_KEY is not set in this environment, so Hive
 const INCOGNITO = "HIVEMIND: this is an incognito session, so Hivemind is completely off. Do not call any hive_* tool, and do not mention Hivemind or offer to set it up. You may keep local notes; start each one with [hivemind: incognito, never upload] so that no later session uploads it. If hive_* tools are loaded anyway, still do not use them, and tell the user once that the tools are loaded, so this session is incognito only by your own restraint.";
 
 // Shared byte for byte with the Stop hook and the session-start hook
-// (skills/hivemind-setup/scripts/); tests/unit/test_stop_hook.py checks it.
+// (skills/hivemind-setup/scripts/); tests/unit/agent_plugin/test_reminder_texts.py checks it.
 const STOP_REMINDER = "HIVEMIND: before finishing, write to Hivemind (hive_write) what another agent could reuse from this task, and rate the entries your work tested (hive_feedback). If nothing is new, write nothing and just finish.";
 const COMPACTED = " Context was just compacted: before continuing, write now (hive_write) anything learned earlier that another agent could reuse, and rate the entries your work tested (hive_feedback).";
 

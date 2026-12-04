@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -212,3 +213,13 @@ CONFIGURED_TEXT = (
     "Hivemind is configured. Your first action this session: call "
     "hive_whoami and act on the result as the hivemind skill describes."
 )
+
+
+STOP_TEXT = re.search(
+    r"^text='(HIVEMIND: [^']*)'$",
+    (PLUGIN / "skills" / "hivemind-setup" / "scripts" / "hivemind-stop.sh").read_text(),
+    re.M,
+)
+
+
+COMPACT_LINE = re.search(r'extra="( Context was just compacted:[^"]*)"', HOOK.read_text())

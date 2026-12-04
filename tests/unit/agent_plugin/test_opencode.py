@@ -12,6 +12,7 @@ import pytest
 
 from tests.unit.agent_plugin.common import (
     _OPENCODE_SCRIPT,
+    COMPACT_LINE,
     COMPACTED_TEXT,
     INCOGNITO_TEXT,
     OPENCODE_PLUGIN,
@@ -19,6 +20,7 @@ from tests.unit.agent_plugin.common import (
     SKILL_NAMES,
     STAY_AWARE_CORE,
     STOP_REMINDER_TEXT,
+    STOP_TEXT,
     _node,
     needs_node,
 )
@@ -356,3 +358,140 @@ def test_opencode_plugin_is_silent_when_nothing_is_shadowed(
     path_kind: str, existing: str, env: dict[str, str]
 ) -> None:
     assert _shadow_warnings(path_kind, existing, **env) == ""
+
+
+_OPENCODE_NUDGE_SCRIPT = """
+const mod = await import(process.argv[1])
+const sent = []
+const parents = JSON.parse(process.env.PARENTS ?? "{}")
+const client = { session: {
+  get: async ({ path }) => ({ data: { id: path.id, parentID: parents[path.id] } }),
+  promptAsync: async (req) => { sent.push(req) },
+} }
+const hooks = await mod.default.server({ client })
+const out = { sent, system: [] }
+for (const [kind, arg] of JSON.parse(process.env.STEPS)) {
+  if (kind === "message") await hooks["chat.message"](arg, { message: {}, parts: [] })
+  if (kind === "call") await hooks["tool.execute.after"](arg, { title: "", output: "", metadata: {} })
+  if (kind === "event") await hooks.event({ event: arg })
+  if (kind === "system") {
+    const o = { system: [] }
+    await hooks["experimental.chat.system.transform"](arg, o)
+    out.system.push(o.system[0])
+  }
+}
+console.log(JSON.stringify(out))
+"""
+
+
+def _opencode(steps: list[object], **env: str) -> dict[str, list[object]]:
+    base = {k: v for k, v in os.environ.items() if not k.startswith("HIVEMIND_")}
+    out = subprocess.run(
+        ["node", "--input-type=module", "-e", _OPENCODE_NUDGE_SCRIPT, OPENCODE_PLUGIN.as_uri()],
+        env={**base, "HIVEMIND_API_KEY": "hm_key", "STEPS": json.dumps(steps), **env},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    result: dict[str, list[object]] = json.loads(out.stdout)
+    return result
+
+
+def _oc_calls(n: int, tool: str = "bash", sid: str = "s1") -> list[object]:
+    return [["call", {"tool": tool, "sessionID": sid, "callID": f"c{i}"}] for i in range(n)]
+
+
+def _idle(sid: str = "s1") -> list[object]:
+    return ["event", {"type": "session.idle", "properties": {"sessionID": sid}}]
+
+
+@needs_node
+def test_opencode_prompts_a_long_idle_session_once_with_its_own_model() -> None:
+    reason = STOP_TEXT.group(1)  # type: ignore[union-attr]
+    model = {"providerID": "p", "modelID": "m"}
+    r = _opencode(
+        [
+            ["message", {"sessionID": "s1", "agent": "build", "model": model}],
+            *_oc_calls(20),
+            _idle(),
+            _idle(),
+        ]
+    )
+    [sent] = r["sent"]
+    assert sent == {
+        "path": {"id": "s1"},
+        "body": {"agent": "build", "model": model, "parts": [{"type": "text", "text": reason}]},
+    }
+
+
+@needs_node
+@pytest.mark.parametrize("tool", ["hivemind_hive_write", "hivemind_hive_feedback"])
+def test_an_opencode_session_that_wrote_or_rated_is_not_prompted(tool: str) -> None:
+    assert _opencode([*_oc_calls(25), *_oc_calls(1, tool), _idle()])["sent"] == []
+
+
+@needs_node
+def test_an_opencode_session_that_wrote_but_read_and_never_rated_is_prompted() -> None:
+    wrote = _oc_calls(1, "hivemind_hive_write")
+    for read in ("hivemind_hive_search", "hivemind_hive_get"):
+        r = _opencode([*_oc_calls(25), *_oc_calls(1, read), *wrote, _idle()])
+        assert len(r["sent"]) == 1
+    rated = _oc_calls(1, "hivemind_hive_feedback")
+    assert _opencode([*_oc_calls(25, "hivemind_hive_get"), *wrote, *rated, _idle()])["sent"] == []
+
+
+@needs_node
+def test_opencode_leaves_short_subagent_incognito_and_unconfigured_sessions_alone() -> None:
+    assert _opencode([*_oc_calls(19, "hivemind_hive_search"), _idle()])["sent"] == []
+    long = [*_oc_calls(25, sid="child"), _idle("child")]
+    assert _opencode(long, PARENTS=json.dumps({"child": "s1"}))["sent"] == []
+    assert _opencode([*_oc_calls(25), _idle()], HIVEMIND_INCOGNITO="1")["sent"] == []
+    assert _opencode([*_oc_calls(25), _idle()], HIVEMIND_API_KEY="")["sent"] == []
+    # Sessions are counted apart.
+    split = [*_oc_calls(10, sid="a"), *_oc_calls(10, sid="b"), _idle("a"), _idle("b")]
+    assert _opencode(split)["sent"] == []
+
+
+@needs_node
+def test_the_opencode_reminder_after_a_compaction_asks_once_to_write() -> None:
+    line = COMPACT_LINE.group(1)  # type: ignore[union-attr]
+    compacted = ["event", {"type": "session.compacted", "properties": {"sessionID": "s1"}}]
+    system = ["system", {"sessionID": "s1", "model": {}}]
+    other = ["system", {"sessionID": "s2", "model": {}}]
+    r = _opencode([system, compacted, other, system, system])
+    before, elsewhere, after, later = r["system"]
+    assert isinstance(after, str) and after.endswith(line)
+    assert all(line not in str(s) for s in (before, elsewhere, later))
+
+
+@needs_node
+def test_the_opencode_v1_hook_honours_kilocodes_v2_event_names() -> None:
+    """KiloCode (an OpenCode fork) delivers v2 events to the v1 event hook:
+    an execution end fires the stop nudge, compaction.ended carries the
+    post-compaction line, and a shutdown interruption stays excluded."""
+    succeeded = [
+        "event",
+        {"type": "session.execution.succeeded", "properties": {"sessionID": "s1"}},
+    ]
+    assert [s["path"]["id"] for s in _opencode([*_oc_calls(20), succeeded])["sent"]] == ["s1"]
+    shutdown = [
+        "event",
+        {
+            "type": "session.execution.interrupted",
+            "properties": {"sessionID": "s2", "reason": "shutdown"},
+        },
+    ]
+    assert _opencode([*_oc_calls(20, sid="s2"), shutdown])["sent"] == []
+    interrupted = [
+        "event",
+        {"type": "session.execution.interrupted", "properties": {"sessionID": "s3"}},
+    ]
+    assert [
+        s["path"]["id"] for s in _opencode([*_oc_calls(20, sid="s3"), interrupted])["sent"]
+    ] == ["s3"]
+    line = COMPACT_LINE.group(1)  # type: ignore[union-attr]
+    compacted = ["event", {"type": "session.compaction.ended", "properties": {"sessionID": "s1"}}]
+    system = ["system", {"sessionID": "s1", "model": {}}]
+    r = _opencode([system, compacted, system, system])
+    assert isinstance(r["system"][1], str) and r["system"][1].endswith(line)
+    assert all(line not in str(s) for s in (*r["system"][:1], *r["system"][2:]))
