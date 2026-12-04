@@ -20,13 +20,21 @@ const objectSchema = (properties: Record<string, unknown>, required: string[] = 
   required,
 });
 
-const TOOLS = [
+export const TOOLS = [
   { name: "hive_whoami", description: "who", inputSchema: objectSchema({}) },
   { name: "hive_search", description: "search", inputSchema: objectSchema({ query: { type: "string" } }, ["query"]) },
   { name: "hive_get", description: "get", inputSchema: objectSchema({ entry_id: { type: "string" } }) },
   { name: "hive_write", description: "write", inputSchema: objectSchema({ kind: { type: "string" } }) },
   { name: "hive_feedback", description: "feedback", inputSchema: objectSchema({ verdict: { type: "string" } }) },
 ];
+
+const PAGE_SIZE = 2;
+
+function toolPage(cursor: string | undefined) {
+  const start = Number(cursor ?? 0);
+  const end = start + PAGE_SIZE;
+  return { tools: TOOLS.slice(start, end), nextCursor: end < TOOLS.length ? String(end) : undefined };
+}
 
 function reply(body: unknown, isError = false) {
   return { content: [{ type: "text", text: JSON.stringify(body) }], isError };
@@ -47,7 +55,7 @@ function build(calls: Call[]): Server {
     { name: "fake-hivemind", version: "0.0.0" },
     { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
   );
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+  server.setRequestHandler(ListToolsRequestSchema, async ({ params }) => toolPage(params?.cursor));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     const args = (params.arguments ?? {}) as Record<string, unknown>;
     calls.push({ name: params.name, args });

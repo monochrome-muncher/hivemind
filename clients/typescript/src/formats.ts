@@ -1,13 +1,15 @@
+export type InputSchema = { type: "object"; [key: string]: unknown };
+
 export interface ToolDefinition {
   name: string;
   description: string;
-  inputSchema: Record<string, unknown>;
+  inputSchema: InputSchema;
 }
 
 export interface AnthropicTool {
   name: string;
   description: string;
-  input_schema: { type: "object"; [key: string]: unknown };
+  input_schema: InputSchema;
 }
 
 export interface OpenAITool {
@@ -23,16 +25,21 @@ export interface OpenAIResponsesTool {
 }
 
 export function toAnthropic(tools: readonly ToolDefinition[]): AnthropicTool[] {
-  return tools.map((t) => ({ name: t.name, description: t.description, input_schema: { ...t.inputSchema, type: "object" } }));
+  return tools.map((t) => ({ name: t.name, description: t.description, input_schema: structuredClone(t.inputSchema) }));
 }
 
 export function toOpenAI(tools: readonly ToolDefinition[]): OpenAITool[] {
   return tools.map((t) => ({
     type: "function",
-    function: { name: t.name, description: t.description, parameters: t.inputSchema },
+    function: { name: t.name, description: t.description, parameters: structuredClone(t.inputSchema) },
   }));
 }
 
 export function toOpenAIResponses(tools: readonly ToolDefinition[]): OpenAIResponsesTool[] {
-  return tools.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.inputSchema }));
+  return tools.map((t) => ({
+    type: "function",
+    name: t.name,
+    description: t.description,
+    parameters: structuredClone(t.inputSchema),
+  }));
 }
