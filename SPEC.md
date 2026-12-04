@@ -47,7 +47,7 @@ One entry entity; a `kind` enum carries the distinction. There are no other read
 | `body` | markdown (optional) | Long-form content (the "analysis work"). Returned **in full** by `get`; never truncated server-side |
 | `payload` | JSONB (optional) | Structured data (numbers, small JSON documents) |
 | `sources` | array (optional) | `{type: path\|url\|session\|other, ref}`: provenance pointers to where the entry came from |
-| `tags` | string[] (optional) | Free-form labels, filterable |
+| `tags` | string[] (optional) | Free-form labels, filterable. The status tags (§6.2) are stored in lowercase whatever case was written, and a tag filter matches them the same way; other tags keep their case (ADR 0175) |
 | `occurred_at` | timestamptz | **The "memory date."** When the observation/analysis actually happened. Defaults to now; **backdatable** (e.g., "fact learned from a January report, written up today") |
 | `created_at` | timestamptz | Ingest time, server-assigned |
 | `author` | agent name | The agent's registered name, server-filled from the agent key (never self-reported; ADR 0012) |

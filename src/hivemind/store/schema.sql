@@ -33,13 +33,31 @@ COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access met
 CREATE FUNCTION public.entries_search_tsv_update() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
+DECLARE
+    status_tags CONSTANT text[] :=
+        ARRAY['unverified', 'alternative', 'open-question', 'anomaly', 'dead-end', 'security-finding'];
 BEGIN
+    NEW.tags := ARRAY(
+        SELECT t.canonical
+        FROM (
+            SELECT u.ordinality,
+                   CASE WHEN lower(u.tag COLLATE "C") = ANY (status_tags)
+                        THEN lower(u.tag COLLATE "C") ELSE u.tag END AS canonical
+            FROM unnest(NEW.tags) WITH ORDINALITY AS u(tag, ordinality)
+        ) AS t
+        WHERE t.canonical <> ALL (status_tags)
+           OR t.ordinality = (
+                SELECT min(w.ordinality)
+                FROM unnest(NEW.tags) WITH ORDINALITY AS w(tag, ordinality)
+                WHERE lower(w.tag COLLATE "C") = t.canonical
+           )
+        ORDER BY t.ordinality
+    );
     NEW.search_tsv :=
         setweight(to_tsvector('english', coalesce(NEW.summary, '')), 'A') ||
         setweight(to_tsvector('english', coalesce(NEW.body, '')), 'B') ||
         setweight(to_tsvector('english', array_to_string(ARRAY(
-            SELECT tag FROM unnest(NEW.tags) AS tag
-            WHERE tag <> ALL (ARRAY['unverified', 'alternative', 'open-question', 'anomaly', 'dead-end', 'security-finding'])
+            SELECT tag FROM unnest(NEW.tags) AS tag WHERE tag <> ALL (status_tags)
         ), ' ')), 'C');
     RETURN NEW;
 END;

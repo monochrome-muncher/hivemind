@@ -25,6 +25,24 @@ STATUS_TAGS = frozenset(
 )
 
 
+def canonical_tags(tags: Iterable[str]) -> tuple[str, ...]:
+    """``tags`` with each status tag in lowercase, whatever case it was given in (ADR 0175).
+
+    A status tag is kept once, at its first position. Topic tags keep their case and are never
+    merged or dropped."""
+    canonical: list[str] = []
+    seen_status: set[str] = set()
+    for tag in tags:
+        lowered = tag.lower()
+        if lowered in STATUS_TAGS:
+            if lowered in seen_status:
+                continue
+            seen_status.add(lowered)
+            tag = lowered
+        canonical.append(tag)
+    return tuple(canonical)
+
+
 def topic_tags(tags: Iterable[str]) -> list[str]:
     """``tags`` without the status tags: what the keyword index holds."""
     return [tag for tag in tags if tag not in STATUS_TAGS]

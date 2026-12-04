@@ -54,6 +54,7 @@ CHAIN = [
     "0035.entry-move-to-self",
     "0036.agent-rename",
     "0037.tags-in-keyword-index",
+    "0038.status-tags-lowercase",
 ]
 
 HEAD = CHAIN[-1]

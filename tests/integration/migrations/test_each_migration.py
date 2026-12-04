@@ -1061,11 +1061,100 @@ async def test_rolling_back_0037_rebuilds_the_index_without_tags() -> None:
     async with connected(dsn) as conn:
         await conn.execute(_TAGGED_ROWS)
 
-    assert await _guarded_rollback(dsn, dim, count=1) == [HEAD]
+    assert await _guarded_rollback(dsn, dim, count=2) == [HEAD, ID[37]]
     assert await current_schema_version(dsn) == ID[36]
     tsv = (await _tsv_terms(dsn))["the pooler runs in transaction mode"]
     assert tsv is not None and "pgbouncer" not in tsv and "'pooler'" in tsv
     async with connected(dsn) as conn:
         await conn.execute("UPDATE entries SET tags = '{k8s}'")
         assert "k8s" not in await conn.fetchval("SELECT search_tsv::text FROM entries")
+    await migrate(dsn, dim)
+
+
+# ADR 0175: 0038 lowercases the status tags, in the rows stored and in the trigger.
+
+
+async def _insert_tagged(conn: asyncpg.Connection, summary: str, *tags: str) -> None:
+    await conn.execute(
+        "INSERT INTO entries (kind, summary, tags, author, agent, occurred_at) "
+        "VALUES ('fact', $1, $2, 'a', 'x', now())",
+        summary,
+        list(tags),
+    )
+
+
+async def _tags_and_tsv(conn: asyncpg.Connection) -> dict[str, asyncpg.Record]:
+    rows = await conn.fetch("SELECT summary, tags, search_tsv::text AS tsv FROM entries")
+    return {r["summary"]: r for r in rows}
+
+
+async def test_0038_rewrites_mixed_case_status_tags_and_keeps_the_rest() -> None:
+    dsn, dim = database_url(), Settings().embedding_dim
+    await start_at(dsn, dim, ID[37])
+    async with connected(dsn) as conn:
+        await _insert_tagged(conn, "question", "Open-Question", "Postgres")
+        await _insert_tagged(
+            conn, "repeat", "UNVERIFIED", "pgbouncer", "unverified", "Postgres", "Postgres"
+        )
+        await _insert_tagged(conn, "pair", "unverified", "UNVERIFIED")
+        await _insert_tagged(conn, "plain", "Postgres", "pgbouncer")
+        await _insert_tagged(conn, "lowercase", "unverified", "anomaly")
+        await _insert_tagged(conn, "dotted", "unver\u0130fied")
+        await _insert_tagged(conn, "withdrawn", "Anomaly")
+        await conn.execute("UPDATE entries SET state = 'withdrawn' WHERE summary = 'withdrawn'")
+        await conn.execute(
+            "INSERT INTO entries (kind, summary, author, agent, occurred_at, state, redacted_at) "
+            "VALUES ('fact', '[redacted]', 'a', 'x', now(), 'withdrawn', now())"
+        )
+        await conn.execute("UPDATE entries SET search_tsv = NULL WHERE redacted_at IS NOT NULL")
+        indexed = (await _tags_and_tsv(conn))["question"]["tsv"]
+    assert "'open-quest'" in indexed  # the old function indexes the odd-case status tag
+
+    await migrate(dsn, dim)
+
+    async with connected(dsn) as conn:
+        rows = await _tags_and_tsv(conn)
+    assert rows["question"]["tags"] == ["open-question", "Postgres"]
+    assert rows["repeat"]["tags"] == ["unverified", "pgbouncer", "Postgres", "Postgres"]
+    assert rows["pair"]["tags"] == ["unverified"]
+    assert rows["plain"]["tags"] == ["Postgres", "pgbouncer"]
+    assert rows["lowercase"]["tags"] == ["unverified", "anomaly"]
+    assert rows["dotted"]["tags"] == ["unver\u0130fied"]
+    assert rows["withdrawn"]["tags"] == ["anomaly"]
+    assert rows["[redacted]"]["tags"] == []
+    assert rows["[redacted]"]["tsv"] is None
+    assert "open" not in rows["question"]["tsv"].replace("question", "")
+    assert "'postgr'" in rows["question"]["tsv"]
+    assert "unverifi" not in rows["repeat"]["tsv"]
+
+
+async def test_after_0038_the_database_lowercases_status_tags_on_write() -> None:
+    dsn, dim = database_url(), Settings().embedding_dim
+    await start_at_head(dsn, dim)
+    async with connected(dsn) as conn:
+        await _insert_tagged(conn, "inserted", "Open-Question", "Postgres")
+        await _insert_tagged(conn, "updated", "pgbouncer")
+        await conn.execute(
+            "UPDATE entries SET tags = '{Unverified,Postgres,UNVERIFIED}' WHERE summary = 'updated'"
+        )
+        rows = await _tags_and_tsv(conn)
+    assert rows["inserted"]["tags"] == ["open-question", "Postgres"]
+    assert rows["updated"]["tags"] == ["unverified", "Postgres"]
+    assert "unverifi" not in rows["updated"]["tsv"]
+
+
+async def test_rolling_back_0038_restores_the_0037_function_and_keeps_the_tags() -> None:
+    dsn, dim = database_url(), Settings().embedding_dim
+    await start_at_head(dsn, dim)
+    async with connected(dsn) as conn:
+        await _insert_tagged(conn, "stored", "Open-Question", "Postgres")
+
+    assert await _guarded_rollback(dsn, dim, count=1) == [HEAD]
+    assert await current_schema_version(dsn) == ID[37]
+    async with connected(dsn) as conn:
+        await _insert_tagged(conn, "raw", "Open-Question", "unverified", "Postgres")
+        rows = await _tags_and_tsv(conn)
+    assert rows["stored"]["tags"] == ["open-question", "Postgres"]
+    assert rows["raw"]["tags"] == ["Open-Question", "unverified", "Postgres"]
+    assert "unverifi" not in rows["raw"]["tsv"]
     await migrate(dsn, dim)
