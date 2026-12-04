@@ -30,6 +30,7 @@ from hivemind.ports import Credential
 from hivemind.services.access import AccessService
 from hivemind.services.agent_cleanup import AgentCleanupService
 from hivemind.services.errors import PermissionDenied
+from tests.builders import TickingClock
 from tests.fakes import FakeAuthenticator, make_embedder, make_search_config
 
 ADMIN = Credential(user_id="admin", is_admin=True, key_id="abcdef012345")
@@ -37,17 +38,6 @@ AGENT = Credential(user_id="dev", agent_name="dev", access_controlled=True)
 T0 = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
 FAR = T0 + timedelta(days=30)
 VEC = [1.0, 0.0, 0.0, 0.0]
-
-
-class TickingClock:
-    """Every reading is one second later, so writes order strictly."""
-
-    def __init__(self) -> None:
-        self._now = T0
-
-    def __call__(self) -> datetime:
-        self._now += timedelta(seconds=1)
-        return self._now
 
 
 class World:

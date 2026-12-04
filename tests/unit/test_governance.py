@@ -11,7 +11,7 @@ import asyncio
 import pytest
 
 from hivemind.domain.access import TrustLevel, Visibility
-from hivemind.domain.entry import EntryDraft, EntryFilters, Kind
+from hivemind.domain.entry import EntryFilters
 from hivemind.domain.feedback import Verdict
 from hivemind.domain.validation import InvalidInput
 from hivemind.memstore import MemoryStore
@@ -27,17 +27,8 @@ from hivemind.services.feedback import FeedbackService
 from hivemind.services.governance import GovernanceService
 from hivemind.services.pins import PinService
 from hivemind.services.write import WriteService
+from tests.builders import make_draft
 from tests.fakes import FakeEmbedder, FakeExtractor, make_clock, make_embedder
-
-
-def make_draft(summary: str, **kwargs) -> EntryDraft:
-    return EntryDraft(
-        kind=kwargs.pop("kind", Kind.FACT),
-        summary=summary,
-        author=kwargs.pop("author", "alice"),
-        agent=kwargs.pop("agent", "agent-1"),
-        **kwargs,
-    )
 
 
 class TestWriteService:

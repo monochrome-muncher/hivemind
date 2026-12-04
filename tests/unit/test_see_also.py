@@ -16,7 +16,7 @@ from hivemind.mcp.app import McpHivemind, hive_get, hive_withdraw, hive_write
 from hivemind.memstore import MemoryStore
 from hivemind.ports import Credential
 from hivemind.services.chain import MAX_LINKED_FROM
-from tests.builders import mcp_app
+from tests.builders import mcp_app, write_entry
 from tests.fakes import (
     FakeAuthenticator,
     agent_credential,
@@ -34,20 +34,16 @@ def _surface(store: MemoryStore, credential: Credential) -> McpHivemind:
     return mcp_app(store, credential)
 
 
-async def _write(store: MemoryStore, cred: Credential, summary: str, **kw: object) -> str:
-    result = await hive_write(_surface(store, cred), kind="fact", summary=summary, **kw)  # type: ignore[arg-type]
-    assert "error" not in result, result
-    return str(result["id"])
-
-
 def _ids(refs: object) -> list[str]:
     return [str(r["id"]) for r in refs]  # type: ignore[attr-defined, index]
 
 
 async def test_links_show_on_both_ends() -> None:
     store = MemoryStore(make_clock())
-    target = await _write(store, ALICE, "billing deploys need the kaniko image")
-    linker = await _write(store, BOB, "billing runner moved to the new cluster", see_also=[target])
+    target = await write_entry(store, ALICE, "billing deploys need the kaniko image")
+    linker = await write_entry(
+        store, BOB, "billing runner moved to the new cluster", see_also=[target]
+    )
     alice = _surface(store, ALICE)
 
     from_linker = await hive_get(alice, linker)
@@ -64,7 +60,7 @@ async def test_writer_must_be_able_to_read_every_target() -> None:
     """An id the writer cannot read is rejected like an unknown one, so a
     link cannot be used to probe for entries in another fleet."""
     store = MemoryStore(make_clock())
-    other_fleet = await _write(store, CAROL, "fleet-b internal note")
+    other_fleet = await write_entry(store, CAROL, "fleet-b internal note")
     result = await hive_write(
         _surface(store, ALICE), kind="fact", summary="a note", see_also=[other_fleet]
     )
@@ -87,7 +83,7 @@ async def test_readers_see_only_links_they_may_read() -> None:
     org_entry = await store.create_entry(
         EntryDraft(kind="fact", summary="org-wide fact", author="admin", agent="admin", scope="org")
     )
-    await _write(store, CAROL, "fleet-b builds on the org fact", see_also=[org_entry.id])
+    await write_entry(store, CAROL, "fleet-b builds on the org fact", see_also=[org_entry.id])
     seen = await hive_get(_surface(store, ALICE), org_entry.id)
     assert seen["linked_from"] == []
     seen_by_carol = await hive_get(_surface(store, CAROL), org_entry.id)
@@ -96,8 +92,8 @@ async def test_readers_see_only_links_they_may_read() -> None:
 
 async def test_linked_from_lists_active_entries_only() -> None:
     store = MemoryStore(make_clock())
-    target = await _write(store, ALICE, "the target")
-    linker = await _write(store, ALICE, "the linker", see_also=[target])
+    target = await write_entry(store, ALICE, "the target")
+    linker = await write_entry(store, ALICE, "the linker", see_also=[target])
     await hive_withdraw(_surface(store, ALICE), linker, reason="wrong")
     result = await hive_get(_surface(store, ALICE), target)
     assert result["linked_from"] == []
@@ -108,12 +104,12 @@ async def test_linked_from_lists_active_entries_only() -> None:
 
 async def test_see_also_is_bounded_and_deduplicated() -> None:
     store = MemoryStore(make_clock())
-    targets = [await _write(store, ALICE, f"fact {i}") for i in range(MAX_SEE_ALSO + 1)]
+    targets = [await write_entry(store, ALICE, f"fact {i}") for i in range(MAX_SEE_ALSO + 1)]
     too_many = await hive_write(
         _surface(store, ALICE), kind="fact", summary="too many", see_also=targets
     )
     assert too_many["error"]["code"] == "invalid_input"  # type: ignore[index]
-    linker = await _write(store, ALICE, "dupes", see_also=[targets[0], targets[0].upper()])
+    linker = await write_entry(store, ALICE, "dupes", see_also=[targets[0], targets[0].upper()])
     assert _ids((await hive_get(_surface(store, ALICE), linker))["see_also"]) == [targets[0]]
 
 
@@ -126,9 +122,9 @@ async def test_linked_from_is_capped_newest_first() -> None:
         return clock()
 
     store = MemoryStore(ticking)
-    target = await _write(store, ALICE, "popular")
+    target = await write_entry(store, ALICE, "popular")
     linkers = [
-        await _write(store, ALICE, f"linker {i}", see_also=[target])
+        await write_entry(store, ALICE, f"linker {i}", see_also=[target])
         for i in range(MAX_LINKED_FROM + 2)
     ]
     result = await hive_get(_surface(store, ALICE), target)
@@ -142,13 +138,13 @@ async def test_unreadable_and_withdrawn_links_do_not_crowd_out_a_visible_one() -
     target = await store.create_entry(
         EntryDraft(kind="fact", summary="org-wide fact", author="admin", agent="admin", scope="org")
     )
-    visible = await _write(store, ALICE, "visible linker", see_also=[target.id])
+    visible = await write_entry(store, ALICE, "visible linker", see_also=[target.id])
     for i in range(MAX_LINKED_FROM):
-        await _write(store, CAROL, f"fleet-b linker {i}", see_also=[target.id])
-    withdrawn = await _write(store, ALICE, "withdrawn linker", see_also=[target.id])
+        await write_entry(store, CAROL, f"fleet-b linker {i}", see_also=[target.id])
+    withdrawn = await write_entry(store, ALICE, "withdrawn linker", see_also=[target.id])
     await hive_withdraw(_surface(store, ALICE), withdrawn, reason="wrong")
     for i in range(MAX_LINKED_FROM):
-        await _write(store, CAROL, f"carol self {i}", see_also=[target.id], scope="self")
+        await write_entry(store, CAROL, f"carol self {i}", see_also=[target.id], scope="self")
     alice = _surface(store, ALICE)
     assert _ids((await hive_get(alice, target.id))["linked_from"])[-1] == visible
     batch = await hive_get(alice, entry_ids=[target.id])
@@ -190,9 +186,9 @@ async def test_any_uuid_spelling_names_the_target() -> None:
     read as they do for a single read and ``supersedes`` (a hyphen-less id
     used to be "unknown see_also entries")."""
     store = MemoryStore(make_clock())
-    target = await _write(store, ALICE, "billing deploys need the kaniko image")
+    target = await write_entry(store, ALICE, "billing deploys need the kaniko image")
     bare = target.replace("-", "")
-    linker = await _write(store, BOB, "billing runner moved", see_also=[bare, target.upper()])
+    linker = await write_entry(store, BOB, "billing runner moved", see_also=[bare, target.upper()])
     alice = _surface(store, ALICE)
     assert _ids((await hive_get(alice, linker))["see_also"]) == [target]
     assert _ids((await hive_get(alice, bare))["linked_from"]) == [linker]

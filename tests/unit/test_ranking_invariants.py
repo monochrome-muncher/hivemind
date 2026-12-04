@@ -33,6 +33,7 @@ from __future__ import annotations
 import inspect
 import math
 from datetime import timedelta
+from typing import Any
 
 import pytest
 
@@ -43,6 +44,7 @@ from hivemind.memstore import MemoryStore
 from hivemind.retrieval import scoring
 from hivemind.retrieval.scoring import SOCIAL_MAX, entry_score, feedback_quality
 from hivemind.services.search import SearchService
+from tests.builders import make_draft
 from tests.fakes import FIXED_NOW, make_clock, make_embedder
 
 CONFIG = SearchConfig()
@@ -277,16 +279,10 @@ class TestBitIdentity:
 # --- helpers -----------------------------------------------------------------
 
 
-def _draft(summary: str, *, age_days: float, **kwargs: object) -> EntryDraft:
-    kind = kwargs.pop("kind", Kind.INSIGHT)
-    return EntryDraft(
-        kind=kind,  # type: ignore[arg-type]
-        summary=summary,
-        author=str(kwargs.pop("author", "alice")),
-        agent=str(kwargs.pop("agent", "agent-1")),
-        occurred_at=NOW - timedelta(days=age_days),
-        **kwargs,  # type: ignore[arg-type]
-    )
+def _draft(
+    summary: str, *, age_days: float, kind: Kind = Kind.INSIGHT, **kwargs: Any
+) -> EntryDraft:
+    return make_draft(summary, kind=kind, occurred_at=NOW - timedelta(days=age_days), **kwargs)
 
 
 def _service(store: MemoryStore, config: SearchConfig = CONFIG) -> SearchService:

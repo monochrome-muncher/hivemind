@@ -16,31 +16,24 @@ into a failure that asks for the mark to be removed; none is open today.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
+from tests.builders import TickingClock
 from tests.integration.store_contract.helpers import T0, Adapter, _pg_adapter
 
 from hivemind.config import Settings
 from hivemind.memstore import MemoryStore
 
-
-class TickingClock:
-    """Every reading is 1 ms later, so ``created_at`` orders writes the way
-    Postgres's per-transaction ``now()`` does."""
-
-    def __init__(self) -> None:
-        self._now = T0
-
-    def __call__(self) -> datetime:
-        self._now += timedelta(milliseconds=1)
-        return self._now
+# Postgres's per-transaction now() orders ``created_at`` between writes; a millisecond tick does the same.
+WRITE_TICK = timedelta(milliseconds=1)
 
 
 @pytest.fixture(params=["memory", "pg"])
 async def adapter(request: pytest.FixtureRequest) -> AsyncIterator[Adapter]:
     if request.param == "memory":
-        yield Adapter("memory", MemoryStore(clock=TickingClock()), Settings().embedding_dim)
+        clock = TickingClock(start=T0, step=WRITE_TICK)
+        yield Adapter("memory", MemoryStore(clock=clock), Settings().embedding_dim)
         return
     async for pg in _pg_adapter():
         yield pg

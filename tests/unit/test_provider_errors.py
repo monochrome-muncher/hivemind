@@ -20,7 +20,7 @@ from hivemind.embeddings import EmbeddingError, OpenAICompatEmbedder
 from hivemind.extractor import ExtractorError, OpenAICompatExtractor
 from hivemind.mcp.app import hive_search, hive_write
 from hivemind.memstore import MemoryStore
-from tests.builders import ALICE, make_rest_authenticator, mcp_app
+from tests.builders import ALICE, make_draft, make_rest_authenticator, mcp_app
 from tests.fakes import make_client, make_clock, make_search_config
 
 KEY = "sk-SECRETKEYVALUE"
@@ -52,7 +52,7 @@ def _chat(content: str) -> httpx.Response:
 
 
 def _draft() -> EntryDraft:
-    return EntryDraft(kind=Kind.INSIGHT, summary="s", author="a", agent="b")
+    return make_draft(kind=Kind.INSIGHT, author="a", agent="b")
 
 
 def _leaky(req: httpx.Request) -> httpx.Response:

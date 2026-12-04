@@ -10,21 +10,17 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from tests.pg import ensure_migrated, reset_tables, wait_until_blocked
+from tests.pg import database_dsn, ensure_migrated, reset_tables, wait_until_blocked
 
 from hivemind.config import Settings
 from hivemind.store import PgStore
 from hivemind.store.pgstore.agents import AGENT_NAME_LOCK
 
 
-def _dsn() -> str:
-    return Settings().database_url
-
-
 @pytest.fixture
 async def pg():
     """A ready ``PgStore`` on a clean dev DB (skips when Postgres is down)."""
-    dsn = _dsn()
+    dsn = database_dsn()
     dim = Settings().embedding_dim
     await ensure_migrated(dsn, dim)
     await reset_tables(dsn)

@@ -17,7 +17,7 @@ import secrets
 
 import asyncpg
 import pytest
-from tests.pg import ensure_migrated, exec_sql, reset_tables
+from tests.pg import database_dsn, ensure_migrated, exec_sql, reset_tables
 from tests.unit.test_key_format import KEY_FORMAT
 
 from hivemind.config import Settings
@@ -33,14 +33,10 @@ from hivemind.store.keys import (
 )
 
 
-def _dsn() -> str:
-    return Settings().database_url
-
-
 @pytest.fixture
 async def pg():
     """A clean dev DB for the keys table (skips when Postgres is down)."""
-    dsn = _dsn()
+    dsn = database_dsn()
     dim = Settings().embedding_dim
     await ensure_migrated(dsn, dim)
     await reset_tables(dsn)
@@ -55,7 +51,7 @@ async def pg():
 
 
 async def test_issued_admin_key_verifies(pg) -> None:
-    dsn = _dsn()
+    dsn = database_dsn()
     raw_key = await _issue_admin(dsn)
     credential = await pg.verify(raw_key)
     assert credential is not None
@@ -63,7 +59,7 @@ async def test_issued_admin_key_verifies(pg) -> None:
 
 
 async def test_cli_keys_have_the_servers_format(pg) -> None:
-    dsn = _dsn()
+    dsn = database_dsn()
     assert KEY_FORMAT.fullmatch(await _issue_admin(dsn))
     assert KEY_FORMAT.fullmatch(await _rotate_org(dsn))
     await exec_sql(
@@ -76,7 +72,7 @@ async def test_cli_keys_have_the_servers_format(pg) -> None:
 async def test_a_key_in_the_cli_s_earlier_hex_format_keeps_working(pg) -> None:
     """Up to 2.34.1 the CLI issued ``hm_`` + 64 hex characters. Only the hash is stored and
     nothing parses a key's shape, so such keys verify and revoke as before."""
-    dsn = _dsn()
+    dsn = database_dsn()
     hex_key = "hm_" + secrets.token_hex(32)
     conn = await asyncpg.connect(dsn)
     try:
@@ -90,7 +86,7 @@ async def test_a_key_in_the_cli_s_earlier_hex_format_keeps_working(pg) -> None:
 
 
 async def test_rotate_org_replaces_the_shared_key(pg) -> None:
-    dsn = _dsn()
+    dsn = database_dsn()
     old_key = await _rotate_org(dsn)
     assert await pg.verify(old_key) is not None  # the new key verifies
     old_key_2 = await _rotate_org(dsn)
@@ -103,7 +99,7 @@ async def test_issue_agent_for_unregistered_name_refuses(pg) -> None:
     """A key for an unregistered name would resolve to a non-identity
     (ADR 0012): the CLI refuses loudly instead of minting a dangling
     key that every read/write seam would later reject opaquely."""
-    dsn = _dsn()
+    dsn = database_dsn()
     with pytest.raises(AgentNotRegistered):
         await _issue_agent(dsn, "never-registered-agent", actor="test")
 
@@ -112,7 +108,7 @@ async def test_issue_agent_for_unregistered_name_refuses(pg) -> None:
 
 
 async def test_revoke_admin_by_raw_key_kills_only_that_key(pg) -> None:
-    dsn = _dsn()
+    dsn = database_dsn()
     key_a = await _issue_admin(dsn)
     key_b = await _issue_admin(dsn)
     assert await _revoke_admin(dsn, raw_key=key_a) is True
@@ -122,7 +118,7 @@ async def test_revoke_admin_by_raw_key_kills_only_that_key(pg) -> None:
 
 
 async def test_revoke_admin_by_stored_hash(pg) -> None:
-    dsn = _dsn()
+    dsn = database_dsn()
     raw_key = await _issue_admin(dsn)
     assert await _revoke_admin(dsn, stored_hash=key_hash(raw_key)) is True
     assert await pg.verify(raw_key) is None
@@ -130,7 +126,7 @@ async def test_revoke_admin_by_stored_hash(pg) -> None:
 
 async def test_revoke_admin_by_fingerprint_prefix(pg) -> None:
     # `hivemind-keys list` prints a 12-char fingerprint; that must be enough.
-    dsn = _dsn()
+    dsn = database_dsn()
     orphan = await _issue_admin(dsn)
     keeper = await _issue_admin(dsn)
     assert await _revoke_admin(dsn, stored_hash=key_hash(orphan)[:12]) is True
@@ -139,7 +135,7 @@ async def test_revoke_admin_by_fingerprint_prefix(pg) -> None:
 
 
 async def test_revoke_admin_refuses_short_or_non_hex_hash(pg) -> None:
-    dsn = _dsn()
+    dsn = database_dsn()
     raw = await _issue_admin(dsn)
     for bad in ("abc", "zzzzzzzzzzzz", ""):
         with pytest.raises(ValueError):
@@ -148,7 +144,7 @@ async def test_revoke_admin_refuses_short_or_non_hex_hash(pg) -> None:
 
 
 async def test_revoke_admin_refuses_an_ambiguous_prefix(pg) -> None:
-    dsn = _dsn()
+    dsn = database_dsn()
     conn = await asyncpg.connect(dsn)
     try:
         for suffix in ("a", "b"):  # two admin rows sharing a 12-char prefix
@@ -164,7 +160,7 @@ async def test_revoke_admin_refuses_an_ambiguous_prefix(pg) -> None:
 
 
 async def test_revoke_admin_of_unknown_key_is_a_loud_noop(pg) -> None:
-    dsn = _dsn()
+    dsn = database_dsn()
     surviving = await _issue_admin(dsn)
     # A raw key that was never issued (and its hash) match nothing.
     assert await _revoke_admin(dsn, raw_key="hm_00000000000000000000000000000000") is False

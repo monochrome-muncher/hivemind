@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 from hivemind.domain.access import Visibility
 from hivemind.domain.entry import Entry
 from hivemind.domain.feedback import Feedback, FeedbackCounts
 from hivemind.domain.validation import MAX_GET_IDS
 from hivemind.mcp.app import hive_feedback, hive_get, hive_write
 from hivemind.memstore import MemoryStore
-from hivemind.ports import Credential
-from tests.builders import mcp_app
+from tests.builders import mcp_app, write_entry
 from tests.fakes import (
     agent_credential,
     make_agent_client,
@@ -21,9 +22,7 @@ WRITER = agent_credential("writer", "fleet-a")
 OUTSIDER = agent_credential("outsider", "fleet-b")
 
 
-async def _write(store: MemoryStore, credential: Credential, summary: str) -> str:
-    entry = await hive_write(mcp_app(store, credential), kind="fact", summary=summary, body="b")
-    return str(entry["id"])
+_write = partial(write_entry, body="b")
 
 
 async def test_mcp_reads_several_entries_in_the_order_asked() -> None:

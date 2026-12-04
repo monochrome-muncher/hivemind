@@ -8,6 +8,7 @@ behavior against a hand-built chain.
 from __future__ import annotations
 
 from hivemind.services.chain import supersession_chain
+from tests.builders import make_draft
 from tests.fakes import make_store
 
 
@@ -19,25 +20,13 @@ async def _build_chain(store) -> tuple:
     copy, not the earlier return value) — the chain service's contract
     is a freshly-fetched entry (as REST/MCP both supply).
     """
-    a = await store.create_entry(_draft("v1"))
-    b = await store.create_entry(_draft("v2", supersedes=(a.id,)))
-    c = await store.create_entry(_draft("v3", supersedes=(b.id,)))
+    a = await store.create_entry(make_draft("v1"))
+    b = await store.create_entry(make_draft("v2", supersedes=(a.id,)))
+    c = await store.create_entry(make_draft("v3", supersedes=(b.id,)))
     return (
         await store.get_entry(a.id),
         await store.get_entry(b.id),
         await store.get_entry(c.id),
-    )
-
-
-def _draft(summary, **kw):
-    from hivemind.domain.entry import EntryDraft, Kind
-
-    return EntryDraft(
-        kind=kw.pop("kind", Kind.FACT),
-        summary=summary,
-        author=kw.pop("author", "alice"),
-        agent="agent-1",
-        **kw,
     )
 
 
@@ -66,8 +55,8 @@ async def test_a_corrupt_superseded_by_cycle_is_bounded_and_deduped() -> None:
     import dataclasses
 
     store = make_store()
-    a = await store.create_entry(_draft("v1"))
-    b = await store.create_entry(_draft("v2", supersedes=(a.id,)))
+    a = await store.create_entry(make_draft("v1"))
+    b = await store.create_entry(make_draft("v2", supersedes=(a.id,)))
     # Corrupt: point b's superseded_by back at a.
     store._entries[b.id] = dataclasses.replace(store._entries[b.id], superseded_by=a.id)
     successors, superseded = await supersession_chain(store, await store.get_entry(a.id))
@@ -86,7 +75,7 @@ async def test_tail_entry_has_no_superseded() -> None:
 
 async def test_unrelated_entry_has_empty_chain() -> None:
     store = make_store()
-    lone = await store.create_entry(_draft("lone fact"))
+    lone = await store.create_entry(make_draft("lone fact"))
     successors, superseded = await supersession_chain(store, lone)
     assert successors == []
     assert superseded == []
@@ -98,11 +87,11 @@ async def test_reverse_walk_asks_for_predecessors_not_the_pool() -> None:
     whole pool."""
     store = make_store()
     # A long chain plus unrelated bystanders the walk must never read.
-    prev = await store.create_entry(_draft("v0"))
+    prev = await store.create_entry(make_draft("v0"))
     for i in range(1, 6):
-        prev = await store.create_entry(_draft(f"v{i}", supersedes=(prev.id,)))
+        prev = await store.create_entry(make_draft(f"v{i}", supersedes=(prev.id,)))
     for i in range(20):
-        await store.create_entry(_draft(f"bystander {i}"))
+        await store.create_entry(make_draft(f"bystander {i}"))
     head = await store.get_entry(prev.id)
 
     calls = {"predecessors": 0}
@@ -126,9 +115,9 @@ async def test_reverse_walk_asks_for_predecessors_not_the_pool() -> None:
 
 async def test_hop_cap_bounds_the_reverse_walk() -> None:
     store = make_store()
-    prev = await store.create_entry(_draft("v0"))
+    prev = await store.create_entry(make_draft("v0"))
     for i in range(1, 6):
-        prev = await store.create_entry(_draft(f"v{i}", supersedes=(prev.id,)))
+        prev = await store.create_entry(make_draft(f"v{i}", supersedes=(prev.id,)))
     head = await store.get_entry(prev.id)
     _, superseded = await supersession_chain(store, head, max_hops=2)
     assert len(superseded) == 2
@@ -140,9 +129,9 @@ async def test_invisible_middle_version_stays_out_but_does_not_cut_the_walk() ->
     from hivemind.domain.access import TrustLevel, Visibility
 
     store = make_store()
-    a = await store.create_entry(_draft("v1", scope="org"))
-    b = await store.create_entry(_draft("v2", scope="self", author="bob", supersedes=(a.id,)))
-    c = await store.create_entry(_draft("v3", scope="self", author="bob", supersedes=(b.id,)))
+    a = await store.create_entry(make_draft("v1", scope="org"))
+    b = await store.create_entry(make_draft("v2", scope="self", author="bob", supersedes=(a.id,)))
+    c = await store.create_entry(make_draft("v3", scope="self", author="bob", supersedes=(b.id,)))
     reader = Visibility(level=TrustLevel.CONTRIBUTOR, name="alice")
     _, superseded = await supersession_chain(store, await store.get_entry(c.id), visibility=reader)
     assert [e.id for e in superseded] == [a.id]
@@ -154,11 +143,11 @@ async def _build_tree(store, *, fan_out: int, depth: int):
     """A legal supersession tree: every version supersedes ``fan_out``
     older ones (each write may name up to MAX_SUPERSEDES targets), built
     bottom-up so every target is still active when it is superseded."""
-    level = [await store.create_entry(_draft(f"leaf {i}")) for i in range(fan_out**depth)]
+    level = [await store.create_entry(make_draft(f"leaf {i}")) for i in range(fan_out**depth)]
     for d in range(depth):
         level = [
             await store.create_entry(
-                _draft(
+                make_draft(
                     f"level {d} node {i}",
                     supersedes=tuple(e.id for e in level[i * fan_out : (i + 1) * fan_out]),
                 )
@@ -201,10 +190,10 @@ async def test_a_wide_tree_loads_at_most_one_page_of_versions() -> None:
 async def test_the_version_budget_spans_both_directions() -> None:
     """Successors count against the same budget, and are taken first."""
     store = make_store()
-    prev = await store.create_entry(_draft("v0"))
+    prev = await store.create_entry(make_draft("v0"))
     entries = [prev]
     for i in range(1, 9):
-        prev = await store.create_entry(_draft(f"v{i}", supersedes=(prev.id,)))
+        prev = await store.create_entry(make_draft(f"v{i}", supersedes=(prev.id,)))
         entries.append(prev)
     middle = await store.get_entry(entries[4].id)
     successors, superseded = await supersession_chain(store, middle, max_versions=6)

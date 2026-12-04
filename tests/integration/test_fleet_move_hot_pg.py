@@ -10,22 +10,11 @@ down, like the rest of the suite."""
 from __future__ import annotations
 
 import asyncpg
+from tests.pg import fleet_draft
 
-from hivemind.domain.entry import EntryDraft, Kind
 from hivemind.store.pgstore import fleet_merge as fleet_merge_sql
 
 ENTRIES = 6
-
-
-def _draft(fleet_id: str, i: int) -> EntryDraft:
-    return EntryDraft(
-        kind=Kind.FACT,
-        summary=f"memory {i}",
-        author="amy",
-        agent="amy",
-        scope="fleet",
-        fleet_id=fleet_id,
-    )
 
 
 async def test_no_index_on_entries_covers_fleet_id(store_pool) -> None:
@@ -85,7 +74,10 @@ async def test_the_merge_undo_and_move_statements_are_hot_updates(store_pool) ->
     can go negative.)"""
     dsn, store = store_pool
     source, target = (await store.create_fleet("a")).id, (await store.create_fleet("b")).id
-    ids = [(await store.create_entry(_draft(source, i), None)).id for i in range(ENTRIES)]
+    ids = [
+        (await store.create_entry(fleet_draft(source, f"memory {i}"), None)).id
+        for i in range(ENTRIES)
+    ]
     merge_id = (
         await store.merge_fleets(source, target_fleet_id=target, merged_by="admin:1")
     ).record.id

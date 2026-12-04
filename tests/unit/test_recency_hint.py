@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from datetime import timedelta
+from typing import Any
 
 import httpx
 import pytest
@@ -24,7 +25,13 @@ from hivemind.memstore import MemoryStore
 from hivemind.ports import Credential
 from hivemind.retrieval.scoring import entry_score
 from hivemind.services.search import SearchService
-from tests.builders import make_hivemind_app, make_rest_authenticator, mcp_app, post_entry
+from tests.builders import (
+    make_draft,
+    make_hivemind_app,
+    make_rest_authenticator,
+    mcp_app,
+    post_entry,
+)
 from tests.fakes import FIXED_NOW, make_clock, make_embedder, make_search_config
 
 NOW = FIXED_NOW
@@ -35,15 +42,8 @@ NON_DEFAULT = (RecencyHint.PREFER_RECENT, RecencyHint.IGNORE_AGE)
 QUERY = "gamma rollout note"
 
 
-def _draft(summary: str, age_days: float, **kwargs: object) -> EntryDraft:
-    return EntryDraft(
-        kind=kwargs.pop("kind", Kind.FACT),  # type: ignore[arg-type]
-        summary=summary,
-        author=str(kwargs.pop("author", "alice")),
-        agent=str(kwargs.pop("agent", "agent-1")),
-        occurred_at=NOW - timedelta(days=age_days),
-        **kwargs,  # type: ignore[arg-type]
-    )
+def _draft(summary: str, age_days: float, **kwargs: Any) -> EntryDraft:
+    return make_draft(summary, occurred_at=NOW - timedelta(days=age_days), **kwargs)
 
 
 def _service(store: MemoryStore, config: SearchConfig) -> SearchService:

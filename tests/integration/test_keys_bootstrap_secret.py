@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncpg
 import pytest
-from tests.pg import ensure_migrated, exec_sql, fetch_rows, reset_tables
+from tests.pg import database_dsn, ensure_migrated, exec_sql, fetch_rows, reset_tables
 
 from hivemind.config import Settings
 from hivemind.store import PgAuthenticator
@@ -51,13 +51,9 @@ class FakeSecrets:
         self.data.pop(name, None)
 
 
-def _dsn() -> str:
-    return Settings().database_url
-
-
 @pytest.fixture
 async def dsn():
-    dsn = _dsn()
+    dsn = database_dsn()
     await ensure_migrated(dsn, Settings().embedding_dim)
     await reset_tables(dsn)
     yield dsn

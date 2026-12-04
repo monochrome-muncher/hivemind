@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
-from tests.pg import ensure_migrated, reset_tables
+from tests.pg import database_dsn, ensure_migrated, reset_tables
 
 from hivemind.config import Settings
 from hivemind.domain.entry import (
@@ -32,10 +32,6 @@ FIXED_NOW = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
 
 
 # --- helpers (mirroring test_pgstore.py's self-contained fixture) ---------------
-
-
-def _dsn() -> str:
-    return Settings().database_url
 
 
 def _dim() -> int:
@@ -55,7 +51,7 @@ def make_draft(summary: str, body: str | None = None) -> EntryDraft:
 @pytest.fixture
 async def pg():
     """A ready ``PgStore`` on a clean dev database (skip when unreachable)."""
-    dsn = _dsn()
+    dsn = database_dsn()
     dim = _dim()
     await ensure_migrated(dsn, dim)
     await reset_tables(dsn)

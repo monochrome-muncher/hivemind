@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 import asyncpg
 import pytest
 from tests.fakes import FakeEmbedder
-from tests.pg import ensure_migrated, reset_tables
+from tests.pg import database_dsn, ensure_migrated, reset_tables
 
 from hivemind.config import Settings
 from hivemind.domain.access import TrustLevel, Visibility
@@ -44,10 +44,6 @@ from hivemind.store import PgAuthenticator, PgStore
 from hivemind.store.credential_sql import key_hash
 
 # --- helpers -------------------------------------------------------------------
-
-
-def _dsn() -> str:
-    return Settings().database_url
 
 
 def _dim() -> int:
@@ -94,7 +90,7 @@ async def pg():
     fixture setup) when Postgres is unreachable, keeping the suite green
     on machines without a database.
     """
-    dsn = _dsn()
+    dsn = database_dsn()
     dim = _dim()
     await ensure_migrated(dsn, dim)
     await reset_tables(dsn)
@@ -376,7 +372,7 @@ async def test_keyword_search_respects_filters(pg) -> None:
 
 async def test_authenticator_resolves_key_to_credential(pg) -> None:
     _store, auth, _dim = pg
-    dsn = _dsn()
+    dsn = database_dsn()
     # Insert an agent-scoped credential directly, then verify via the port.
     conn = await asyncpg.connect(dsn)
     try:
