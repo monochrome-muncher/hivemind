@@ -18,6 +18,12 @@ from hivemind.domain.access import KEY_LOCKED_MESSAGE, FleetBusy, KeyLocked, Sto
 from hivemind.domain.validation import MAX_REQUEST_BODY_BYTES, InvalidInput
 from hivemind.ports import Authenticator, Credential, Embedder, Store
 from hivemind.services.wiring import Services
+from hivemind.wire_errors import (
+    CODE_KEY_LOCKED,
+    CODE_STORE_UNAVAILABLE,
+    STORE_RETRY_AFTER_SECONDS,
+    STORE_UNAVAILABLE_MESSAGE,
+)
 
 if TYPE_CHECKING:
     from hivemind.api.prometheus import PrometheusMetrics
@@ -80,7 +86,7 @@ async def require_credential(request: Request) -> Credential:
     try:
         credential = await app.authenticator.verify(key)
     except KeyLocked as exc:  # say what to do, not "unknown"
-        raise api_error(401, "key_locked", KEY_LOCKED_MESSAGE) from exc
+        raise api_error(401, CODE_KEY_LOCKED, KEY_LOCKED_MESSAGE) from exc
     if credential is None:
         raise api_error(401, "unknown_api_key", "the API key is unknown or revoked")
     # ADR 0082.
@@ -124,18 +130,15 @@ def _handle_body_too_large(_request: Request, exc: Exception) -> JSONResponse:
 
 # A pool acquire or statement timeout is the store's (ROADMAP 3.13; provider calls raise typed
 # errors, ADR 0041): 503 with a short Retry-After.
-STORE_RETRY_AFTER_SECONDS = 2
-
-
 def _handle_store_timeout(_request: Request, exc: Exception) -> JSONResponse:
     if isinstance(exc, FleetBusy):  # ADR 0107
         code, message = "fleet_busy", str(exc)
-    elif isinstance(exc, StoreUnavailable):
-        logger.warning("store unreachable (%s); answering 503", exc.cause)
-        code, message = "store_unavailable", "the database is busy or unreachable; retry shortly"
     else:
-        logger.warning("store call timed out (pool acquire or statement); answering 503")
-        code, message = "store_unavailable", "the database is busy or unreachable; retry shortly"
+        if isinstance(exc, StoreUnavailable):
+            logger.warning("store unreachable (%s); answering 503", exc.cause)
+        else:
+            logger.warning("store call timed out (pool acquire or statement); answering 503")
+        code, message = CODE_STORE_UNAVAILABLE, STORE_UNAVAILABLE_MESSAGE
     return JSONResponse(
         status_code=503,
         headers={"Retry-After": str(STORE_RETRY_AFTER_SECONDS)},

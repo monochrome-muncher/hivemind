@@ -35,11 +35,11 @@ from hivemind.mcp.errors import (
     ERR_KEY_LOCKED,
     ERR_STORE_UNAVAILABLE,
     ERR_UNAUTHENTICATED,
-    STORE_UNAVAILABLE_MESSAGE,
     error_reply,
 )
 from hivemind.mcp.metrics import CODE_RAISED, McpMetrics, error_code_label
 from hivemind.ports import Credential
+from hivemind.wire_errors import STORE_UNAVAILABLE_MESSAGE
 
 logger = logging.getLogger(__name__)
 

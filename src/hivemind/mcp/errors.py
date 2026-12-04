@@ -17,6 +17,7 @@ from hivemind.services.errors import (
     PermissionDenied,
     SupersedeDenied,
 )
+from hivemind.wire_errors import CODE_KEY_LOCKED, CODE_STORE_UNAVAILABLE
 
 logger = logging.getLogger(__name__)
 
@@ -30,11 +31,10 @@ ERR_FLEET_MERGED = "fleet_merged"
 ERR_FLEET_BUSY = "fleet_busy"  # a merge, move or rename holds what the write needs: retry shortly
 ERR_EMBEDDING_UNAVAILABLE = "embedding_unavailable"  # provider down or misconfigured
 ERR_UNAUTHENTICATED = "unauthenticated"  # ADR 0042: the key is gone / not resolvable
-ERR_KEY_LOCKED = "key_locked"  # locked from the portal; ask the admin for a new key
 ERR_INVALID_VERDICT = "invalid_verdict"
 ERR_NAME_CONFLICT = "name_conflict"
-ERR_STORE_UNAVAILABLE = "store_unavailable"  # a store call timed out: retry shortly
-STORE_UNAVAILABLE_MESSAGE = "the database is busy or unreachable; retry shortly"
+ERR_KEY_LOCKED = CODE_KEY_LOCKED
+ERR_STORE_UNAVAILABLE = CODE_STORE_UNAVAILABLE
 
 ERROR_CODES = frozenset(
     {
