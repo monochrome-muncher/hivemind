@@ -74,6 +74,7 @@ function parsed(text: string): unknown {
 
 async function listAllTools(client: Client): Promise<ToolDefinition[]> {
   const tools: ToolDefinition[] = [];
+  const seen = new Set<string>();
   let cursor: string | undefined;
   do {
     const page = await client.listTools({ cursor }, REPLY_WAIT);
@@ -81,6 +82,10 @@ async function listAllTools(client: Client): Promise<ToolDefinition[]> {
       tools.push({ name: tool.name, description: tool.description ?? "", inputSchema: tool.inputSchema });
     }
     cursor = page.nextCursor;
+    if (cursor && seen.has(cursor)) {
+      throw new HivemindError("invalid_reply", "the server repeated a tool list cursor");
+    }
+    if (cursor) seen.add(cursor);
   } while (cursor);
   return tools;
 }

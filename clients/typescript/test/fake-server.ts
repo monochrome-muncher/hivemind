@@ -6,6 +6,8 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 
 export const GOOD_KEY = "hm_good";
 export const LOCKED_KEY = "hm_locked";
+/** Accepted, but the tool list keeps answering with the same next cursor. */
+export const LOOPING_KEY = "hm_looping";
 export const LOCKED_DETAIL = "this key is locked; ask an admin for a new one";
 export const INSTRUCTIONS = "Fake server instructions.";
 
@@ -30,9 +32,10 @@ export const TOOLS = [
 
 const PAGE_SIZE = 2;
 
-function toolPage(cursor: string | undefined) {
+function toolPage(cursor: string | undefined, looping: boolean) {
   const start = Number(cursor ?? 0);
   const end = start + PAGE_SIZE;
+  if (looping) return { tools: TOOLS.slice(0, PAGE_SIZE), nextCursor: String(PAGE_SIZE) };
   return { tools: TOOLS.slice(start, end), nextCursor: end < TOOLS.length ? String(end) : undefined };
 }
 
@@ -50,12 +53,12 @@ function bearer(req: IncomingMessage): string | undefined {
   return req.headers.authorization?.replace(/^Bearer /, "");
 }
 
-function build(calls: Call[]): Server {
+function build(calls: Call[], looping: boolean): Server {
   const server = new Server(
     { name: "fake-hivemind", version: "0.0.0" },
     { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
   );
-  server.setRequestHandler(ListToolsRequestSchema, async ({ params }) => toolPage(params?.cursor));
+  server.setRequestHandler(ListToolsRequestSchema, async ({ params }) => toolPage(params?.cursor, looping));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     const args = (params.arguments ?? {}) as Record<string, unknown>;
     calls.push({ name: params.name, args });
@@ -88,7 +91,7 @@ export async function startFakeHive(): Promise<FakeHive> {
   const calls: Call[] = [];
   const http: HttpServer = createServer((req, res) => {
     const key = bearer(req);
-    if (key !== GOOD_KEY) {
+    if (key !== GOOD_KEY && key !== LOOPING_KEY) {
       const error = key === LOCKED_KEY ? "key_locked" : "unauthorized";
       const detail = key === LOCKED_KEY ? LOCKED_DETAIL : "a key is required";
       res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error, detail }));
@@ -99,7 +102,7 @@ export async function startFakeHive(): Promise<FakeHive> {
     req.on("end", async () => {
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-      const server = build(calls);
+      const server = build(calls, key === LOOPING_KEY);
       res.on("close", () => void server.close());
       await server.connect(transport);
       await transport.handleRequest(req, res, body);
