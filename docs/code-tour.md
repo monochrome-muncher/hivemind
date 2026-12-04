@@ -63,6 +63,8 @@ they are all in `domain/access.py`:
 - `may_supersede` says who may replace an entry with a new version, so a
   new version never reaches fewer readers than the old one.
 - `write_scopes_for` says which scopes each trust level may write.
+- `readable_scopes` and `writable_scopes` are what `hive_whoami` tells an agent it may
+  read and write; `tests/unit/test_whoami_parity.py` checks them against the rules above.
 
 An entry the caller may not read gets the same answer as one that does
 not exist (`not_found`), so a missing permission never leaks that an
