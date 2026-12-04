@@ -18,7 +18,7 @@
 // `self` (ADR 0145) needs moveToSelf, and canWithdraw decides who sees it.
 
 import {
-  $, h, toast, openModal, closeModal, fmtTime, fmtAgo, kindBadge, stateBadge, copyText, link, verdictBadge, chipButton, typedConfirm,
+  $, h, toast, openModal, closeModal, fmtTime, fmtAgo, kindBadge, stateBadge, copyText, link, verdictBadge, chipButton, typedConfirm, plural,
 } from "./ui.js";
 
 const config = {
@@ -274,155 +274,129 @@ function pinSection(e) {
   return sec;
 }
 
-function redactDialog(e) {
-  const reason = h("textarea", {
-    id: "f-redact-reason", rows: "3", maxlength: "500", required: true,
-    placeholder: "What did this memory hold? Do not repeat the secret here.",
-  });
-  const typed = typedConfirm({
-    id: "f-redact-confirm",
-    expected: e.id,
-    label: "Type the memory id to confirm",
-    message: "Type the memory id exactly to confirm.",
-    note: h("div", { class: "row tight" }, h("code", { text: e.id })),
-  });
+function reasonDialog(e, {
+  title, intro, reasonId, reasonLabel = "Reason", placeholder, required = true, missingReason,
+  confirmLabel, confirmClass, typed, act, doneText,
+}) {
+  const reason = h("textarea", { id: reasonId, rows: "3", maxlength: "500", required, placeholder });
   openModal({
-    title: "Redact this memory?",
+    title,
     body: [
-      h("p", { class: "plain", text: "This wipes the summary, body, tags, sources, payload, extracted entities and links of this memory, and its embedding and keyword index. It cannot be undone and the text cannot be brought back." }),
-      h("p", { class: "muted small", text: "The author, scope, fleet, dates, feedback and the audit log stay. Feedback notes written by agents and withdrawal reasons in the audit log are not edited: they may quote the text, and the confirmation says how many to review. Backups still hold the text until they age out." }),
-      h("div", { class: "field" }, h("label", { for: "f-redact-reason", text: "Reason (kept in the audit log, so do not repeat the secret)" }), reason),
-      typed.field,
+      ...intro,
+      h("div", { class: "field" }, h("label", { for: reasonId, text: reasonLabel }), reason),
+      ...(typed ? [typed.field] : []),
     ],
     actions: [
       { label: "Cancel" },
       {
-        label: "Redact for good",
-        class: "btn-danger-solid",
+        label: confirmLabel,
+        class: confirmClass,
         submit: true,
         onClick: async () => {
           const text = reason.value.trim();
-          if (!text) throw new Error("Say why it is being redacted: the reason is kept in the audit log.");
-          typed.check();
-          const done = await config.redactEntry(e.id, text, e.id);
+          if (required && !text) throw new Error(missingReason);
+          if (typed) typed.check();
+          const done = await act(text);
           if (!done) return;
           closeModal();
-          const n = done.feedback_notes || 0;
-          const w = done.withdraw_reasons || 0;
-          const todo = [];
-          if (n) todo.push(`${n} feedback ${n === 1 ? "note" : "notes"} (${done.flag_notes || 0} flag notes)`);
-          if (w) todo.push(`${w} withdrawal ${w === 1 ? "reason" : "reasons"} in the audit log`);
-          toast(todo.length ? `Memory redacted. Review ${todo.join(" and ")}: they may quote the text.` : "Memory redacted");
+          toast(doneText(done));
           await show(e.id);
           onChange();
         },
       },
     ],
+  });
+}
+
+function redactDialog(e) {
+  reasonDialog(e, {
+    title: "Redact this memory?",
+    intro: [
+      h("p", { class: "plain", text: "This wipes the summary, body, tags, sources, payload, extracted entities and links of this memory, and its embedding and keyword index. It cannot be undone and the text cannot be brought back." }),
+      h("p", { class: "muted small", text: "The author, scope, fleet, dates, feedback and the audit log stay. Feedback notes written by agents and withdrawal reasons in the audit log are not edited: they may quote the text, and the confirmation says how many to review. Backups still hold the text until they age out." }),
+    ],
+    reasonId: "f-redact-reason",
+    reasonLabel: "Reason (kept in the audit log, so do not repeat the secret)",
+    placeholder: "What did this memory hold? Do not repeat the secret here.",
+    missingReason: "Say why it is being redacted: the reason is kept in the audit log.",
+    confirmLabel: "Redact for good",
+    confirmClass: "btn-danger-solid",
+    typed: typedConfirm({
+      id: "f-redact-confirm",
+      expected: e.id,
+      label: "Type the memory id to confirm",
+      message: "Type the memory id exactly to confirm.",
+      note: h("div", { class: "row tight" }, h("code", { text: e.id })),
+    }),
+    act: (text) => config.redactEntry(e.id, text, e.id),
+    doneText: (done) => {
+      const n = done.feedback_notes || 0;
+      const w = done.withdraw_reasons || 0;
+      const todo = [];
+      if (n) todo.push(`${n} feedback ${n === 1 ? "note" : "notes"} (${done.flag_notes || 0} flag notes)`);
+      if (w) todo.push(`${w} withdrawal ${w === 1 ? "reason" : "reasons"} in the audit log`);
+      return todo.length ? `Memory redacted. Review ${todo.join(" and ")}: they may quote the text.` : "Memory redacted";
+    },
   });
 }
 
 function moveToSelfDialog(e) {
-  const reason = h("textarea", {
-    id: "f-move-reason", rows: "3", maxlength: "500", required: true,
-    placeholder: "Why should only its author see this?",
-  });
-  openModal({
+  reasonDialog(e, {
     title: "Move this memory to self?",
-    body: [
+    intro: [
       h("p", { class: "plain", text: e.summary }),
       h("p", { class: "muted small", text: `Among agents, only ${e.author} (and any successor it is retired in favour of) will see it. Its earlier versions by the same author, or by an agent it took over from, move too, and their pins are removed. Ratings stay on it. A memory that replaced another agent's fleet memory cannot be moved. To share it again, the author supersedes it with a fleet memory. The reason is kept in the audit log.` }),
-      h("div", { class: "field" }, h("label", { for: "f-move-reason", text: "Reason" }), reason),
     ],
-    actions: [
-      { label: "Cancel" },
-      {
-        label: "Move to self",
-        class: "btn-primary",
-        submit: true,
-        onClick: async () => {
-          const text = reason.value.trim();
-          if (!text) throw new Error("Say why it is being moved: the reason is kept in the audit log.");
-          const done = await config.moveToSelf(e.id, text);
-          if (!done) return;
-          closeModal();
-          const extra = [];
-          const v = done.earlier_versions.length;
-          const p = done.unpinned.length;
-          if (v) extra.push(`${v} earlier ${v === 1 ? "version" : "versions"} moved too`);
-          if (p) extra.push(`${p} ${p === 1 ? "pin" : "pins"} removed`);
-          toast(extra.length ? `Moved to self: ${extra.join(", ")}` : "Moved to self");
-          await show(e.id);
-          onChange();
-        },
-      },
-    ],
+    reasonId: "f-move-reason",
+    placeholder: "Why should only its author see this?",
+    missingReason: "Say why it is being moved: the reason is kept in the audit log.",
+    confirmLabel: "Move to self",
+    confirmClass: "btn-primary",
+    act: (text) => config.moveToSelf(e.id, text),
+    doneText: (done) => {
+      const extra = [];
+      const v = done.earlier_versions.length;
+      const p = done.unpinned.length;
+      if (v) extra.push(`${plural(v, "earlier version")} moved too`);
+      if (p) extra.push(`${plural(p, "pin")} removed`);
+      return extra.length ? `Moved to self: ${extra.join(", ")}` : "Moved to self";
+    },
   });
 }
 
 function restoreDialog(e) {
-  const reason = h("textarea", {
-    id: "f-restore-reason", rows: "3", maxlength: "500", required: true,
-    placeholder: "Why is this being restored?",
-  });
-  openModal({
+  reasonDialog(e, {
     title: "Restore this memory?",
-    body: [
+    intro: [
       h("p", { class: "plain", text: e.summary }),
       h("p", { class: "muted small", text: "It becomes active again and every agent can find it. Pins it had are not restored. The reason is kept in the audit log." }),
-      h("div", { class: "field" }, h("label", { for: "f-restore-reason", text: "Reason" }), reason),
     ],
-    actions: [
-      { label: "Cancel" },
-      {
-        label: "Restore",
-        class: "btn-primary",
-        submit: true,
-        onClick: async () => {
-          const text = reason.value.trim();
-          if (!text) throw new Error("Say why it is being restored: the reason is kept in the audit log.");
-          const done = await config.restoreEntry(e.id, text);
-          if (!done) return;
-          closeModal();
-          toast("Memory restored");
-          await show(e.id);
-          onChange();
-        },
-      },
-    ],
+    reasonId: "f-restore-reason",
+    placeholder: "Why is this being restored?",
+    missingReason: "Say why it is being restored: the reason is kept in the audit log.",
+    confirmLabel: "Restore",
+    confirmClass: "btn-primary",
+    act: (text) => config.restoreEntry(e.id, text),
+    doneText: () => "Memory restored",
   });
 }
 
 function withdrawDialog(e) {
   const required = config.reasonRequired;
-  const reason = h("textarea", {
-    id: "f-reason", rows: "3", maxlength: "500", required,
-    placeholder: required ? "Why is this being withdrawn?" : "Why is this being withdrawn? (optional)",
-  });
-  openModal({
+  reasonDialog(e, {
     title: "Withdraw this memory?",
-    body: [
+    intro: [
       h("p", { class: "plain", text: e.summary }),
       h("p", { class: "muted small", text: "It disappears from every agent's search. The reason is kept with the entry, and only an admin can restore it." }),
-      h("div", { class: "field" }, h("label", { for: "f-reason", text: "Reason" }), reason),
     ],
-    actions: [
-      { label: "Cancel" },
-      {
-        label: "Withdraw",
-        class: "btn-danger-solid",
-        submit: true,
-        onClick: async () => {
-          const text = reason.value.trim();
-          if (required && !text) throw new Error("Say why it is being withdrawn: the reason is kept with the memory.");
-          const done = await config.withdrawEntry(e.id, text);
-          if (!done) return;
-          closeModal();
-          toast("Memory withdrawn");
-          await show(e.id);
-          onChange();
-        },
-      },
-    ],
+    reasonId: "f-reason",
+    placeholder: required ? "Why is this being withdrawn?" : "Why is this being withdrawn? (optional)",
+    required,
+    missingReason: "Say why it is being withdrawn: the reason is kept with the memory.",
+    confirmLabel: "Withdraw",
+    confirmClass: "btn-danger-solid",
+    act: (text) => config.withdrawEntry(e.id, text),
+    doneText: () => "Memory withdrawn",
   });
 }
 

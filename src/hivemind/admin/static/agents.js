@@ -2,7 +2,7 @@
 // Everything API-sourced is rendered with textContent (see core.js).
 
 import {
-  api, guarded, h, LEVELS, hooks, state, toast, openModal, closeModal, showKeyOnce, fleetName, fmtAgo, fmtTime, fmtNum, levelBadge, statusBadge, loadAgentsAndFleets, pageHead, refreshButton, table, card, link, fetchActivity, fetchMetrics, miniBar, parseHash, viewHref, unavailable, agentHref, ownerHref, optional, fill, fleetHref,
+  api, guarded, h, LEVELS, hooks, state, toast, openModal, closeModal, showKeyOnce, fleetName, fmtAgo, fmtTime, fmtNum, plural, levelBadge, statusBadge, loadAgentsAndFleets, pageHead, refreshButton, table, card, link, fetchActivity, fetchMetrics, miniBar, parseHash, viewHref, unavailable, agentHref, ownerHref, optional, fill, fleetHref,
 } from "./core.js";
 import { cleanupDialog, cleanupsCard } from "./cleanup.js";
 import { retireDialog, successionsCard } from "./retire.js";
@@ -360,7 +360,7 @@ export function pendingQueue(refresh) {
     }
     const rows = [];
     for (const [owner, agents] of groups) {
-      rows.push(h("tr", { class: "group-row" }, h("td", { colspan: 3, text: `${owner} · ${agents.length} agent${agents.length === 1 ? "" : "s"}` })));
+      rows.push(h("tr", { class: "group-row" }, h("td", { colspan: 3, text: `${owner} · ${plural(agents.length, "agent")}` })));
       for (const agent of agents) {
         rows.push(h("tr", {},
           h("td", {}, h("strong", { text: agent.name })),

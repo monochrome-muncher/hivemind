@@ -2,7 +2,7 @@
 // Everything API-sourced is rendered with textContent (see core.js).
 
 import {
-  api, guarded, h, hooks, state, toast, openModal, closeModal, fleetName, fmtAgo, fmtTime, fmtDate, fmtNum, loadAgentsAndFleets, pageHead, refreshButton, table, card, link, fetchActivity, fetchMetrics, unavailable, agentHref, optional, fill, fleetHref,
+  api, guarded, h, hooks, state, toast, openModal, closeModal, fleetName, fmtAgo, fmtTime, fmtDate, fmtNum, plural, loadAgentsAndFleets, pageHead, refreshButton, table, card, link, fetchActivity, fetchMetrics, unavailable, agentHref, optional, fill, fleetHref,
 } from "./core.js";
 import { openEntry } from "./drawer.js";
 import { PIN_HEADERS, pinRow } from "./lists.js";
@@ -69,7 +69,7 @@ export function fleetPhaseCard(fleet, onDone) {
     const until = new Date(Date.now() + count * DAY_MS).toISOString();
     await guarded(() => api("PUT", url, { body: { phase: select.value, until } }));
     closeModal();
-    toast(`${phaseLabel(select.value)} phase set for ${count} ${count === 1 ? "day" : "days"}`);
+    toast(`${phaseLabel(select.value)} phase set for ${plural(count, "day")}`);
     onDone();
   };
   const onSet = () => {

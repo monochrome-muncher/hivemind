@@ -7,7 +7,7 @@
 
 import {
   api, h, state, guarded, parseHash, loadAgentsAndFleets, fetchActivity, fleetName, pageHead, refreshButton, card, stat, table,
-  statusBadge, levelBadge, fmtNum, fmtAgo, fmtTime, fmtDate, link, memoriesHref, feedbackHref, agentHref, ownerHref, hooks, windowSelector,
+  statusBadge, levelBadge, fmtNum, plural, fmtAgo, fmtTime, fmtDate, link, memoriesHref, feedbackHref, agentHref, ownerHref, hooks, windowSelector,
   fill, optional, auditHref, viewHref, fleetHref, unavailable,
 } from "./core.js";
 import { openEntry } from "./drawer.js";
@@ -34,7 +34,7 @@ function header(fleet, members) {
   const pairs = [
     ["Id", h("code", { text: fleet.id })],
     ["Created", h("span", { title: fmtTime(fleet.created_at), text: fmtDate(fleet.created_at) })],
-    ["Members", `${fmtNum(members.length)} ${members.length === 1 ? "agent" : "agents"}, ${fmtNum(members.filter((a) => a.status === "active").length)} active`],
+    ["Members", `${plural(members.length, "agent")}, ${fmtNum(members.filter((a) => a.status === "active").length)} active`],
     merged ? ["Merged into", h("span", {}, link(fleetName(fleet.merged_into), fleetHref(fleet.merged_into)), ` ${fmtAgo(fleet.merged_at)}`)] : null,
   ].filter(Boolean);
   const buttons = merged ? [] : [
