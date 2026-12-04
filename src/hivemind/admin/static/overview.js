@@ -13,7 +13,7 @@ import { entryRow } from "./lists.js";
 import { ADMIN_LIMITS, FLAGGED_PAGE, adminParts, beginVisit, sinceHead } from "./since.js";
 
 const WRITES = [{ key: "writes", label: "Writes", cls: "s-writes" }];
-const VERDICTS = [
+export const VERDICTS = [
   { key: "helpful", label: "Helpful", cls: "s-helpful" },
   { key: "stale", label: "Stale", cls: "s-stale" },
   { key: "wrong", label: "Wrong", cls: "s-wrong" },

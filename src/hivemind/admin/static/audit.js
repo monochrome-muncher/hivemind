@@ -7,7 +7,7 @@ import {
 import { openEntry } from "./drawer.js";
 import { column } from "./csv.js";
 
-const AUDIT_ACTIONS = [
+export const AUDIT_ACTIONS = [
   "agent.register", "agent.activate", "agent.trust_level_set", "agent.home_fleet_set", "agent.owner_set", "agent.rename", "agent.role_set", "agent.role_clear", "agent.revoke",
   "fleet.create", "fleet.rename", "fleet.phase_set", "fleet.phase_clear", "fleet.merge", "fleet.unmerge", "fleet.move_agents", "fleet.move_undo", "org_key.rotate", "entry.withdraw", "entry.restore", "entry.redact", "entry.move_to_self", "entry.pin", "entry.unpin",
   "admin_key.issue", "admin_key.revoke", "agent_key.issue", "agent_key.replace", "agent_key.lock",
@@ -16,11 +16,11 @@ const AUDIT_ACTIONS = [
 ];
 const AUDIT_PAGE = 50;
 // Rows whose target is a memory: the id opens it in the drawer.
-const ENTRY_ROW_ACTIONS = ["entry.withdraw", "entry.restore", "entry.redact", "entry.move_to_self"];
+export const ENTRY_ROW_ACTIONS = ["entry.withdraw", "entry.restore", "entry.redact", "entry.move_to_self"];
 // Rows whose target is the fleet whose phase was set or cleared (ADR 0143).
-const FLEET_PHASE_ACTIONS = ["fleet.phase_set", "fleet.phase_clear"];
+export const FLEET_PHASE_ACTIONS = ["fleet.phase_set", "fleet.phase_clear"];
 // Rows whose target is the source fleet and whose detail names a target fleet.
-const FLEET_ROW_ACTIONS = ["fleet.merge", "fleet.unmerge", "fleet.move_agents", "fleet.move_undo"];
+export const FLEET_ROW_ACTIONS = ["fleet.merge", "fleet.unmerge", "fleet.move_agents", "fleet.move_undo"];
 
 export const AUDIT_HEADERS = ["When", "Kind", "Actor", "Action", "Target", "Detail"];
 
