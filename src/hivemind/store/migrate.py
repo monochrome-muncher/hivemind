@@ -26,15 +26,23 @@ import json
 import logging
 import re
 import sys
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import asyncpg
 
 from hivemind.config import load_settings
 from hivemind.domain.audit import ActorKind, AuditAction
 from hivemind.store import migration_context
-from hivemind.store.credential_sql import COUNT_DEAD_CREDENTIALS, insert_audit
+from hivemind.store.credential_sql import COUNT_DEAD_CREDENTIALS, default_actor, insert_audit
+
+if TYPE_CHECKING:
+    from yoyo.backends.base import DatabaseBackend
+    from yoyo.migrations import Migration, MigrationList
 
 logger = logging.getLogger(__name__)
 
@@ -119,30 +127,44 @@ def _yoyo_dsn(dsn: str) -> str:
     return dsn
 
 
-def _apply_chain(dsn: str, dim: int) -> None:
-    """Apply every outstanding migration (sync; the caller holds the advisory lock)."""
-    from yoyo import get_backend, read_migrations
+@contextmanager
+def _yoyo_backend(dsn: str) -> Iterator[DatabaseBackend]:
+    """A yoyo backend on ``dsn``; its connection is closed on exit (``DatabaseBackend`` has no
+    ``close()``)."""
+    from yoyo import get_backend
 
-    migration_context.embedding_dim = dim
     backend = get_backend(_yoyo_dsn(dsn))
     try:
-        migrations = read_migrations(str(_MIGRATIONS_DIR))
-        backend.apply_migrations(backend.to_apply(migrations))
+        yield backend
     finally:
-        _close_backend(backend)
+        connection = getattr(backend, "connection", None)
+        if connection is not None:
+            connection.close()
+
+
+def _read_chain() -> MigrationList:
+    from yoyo import read_migrations
+
+    return read_migrations(str(_MIGRATIONS_DIR))
+
+
+def _latest_applied(backend: DatabaseBackend, count: int) -> list[Migration]:
+    """The ``count`` latest applied migrations, newest first."""
+    return list(backend.to_rollback(_read_chain()))[:count]
+
+
+def _apply_chain(dsn: str, dim: int) -> None:
+    """Apply every outstanding migration (sync; the caller holds the advisory lock)."""
+    migration_context.embedding_dim = dim
+    with _yoyo_backend(dsn) as backend:
+        backend.apply_migrations(backend.to_apply(_read_chain()))
 
 
 def _rollback_plan(dsn: str, count: int) -> list[str]:
     """Ids the ``count`` latest migrations would roll back, newest first (read-only). Refuses
     ``0001``: with no ``.rollback.sql`` yoyo would unmark it without running DDL."""
-    from yoyo import get_backend, read_migrations
-
-    backend = get_backend(_yoyo_dsn(dsn))
-    try:
-        migrations = read_migrations(str(_MIGRATIONS_DIR))
-        ids = [m.id for m in list(backend.to_rollback(migrations))[:count]]
-    finally:
-        _close_backend(backend)
+    with _yoyo_backend(dsn) as backend:
+        ids = [m.id for m in _latest_applied(backend, count)]
     if any(i.startswith("0001.") for i in ids):
         raise RuntimeError(
             "refusing to roll back 0001.initial-schema: it would drop every "
@@ -155,21 +177,15 @@ def _rollback_plan(dsn: str, count: int) -> list[str]:
 
 def _rollback_chain(dsn: str, dim: int, count: int) -> list[str]:
     """Roll back the ``count`` latest migrations; returns their ids, newest first."""
-    from yoyo import get_backend, read_migrations
-
     migration_context.embedding_dim = dim
     ids = _rollback_plan(dsn, count)
-    backend = get_backend(_yoyo_dsn(dsn))
-    try:
-        migrations = read_migrations(str(_MIGRATIONS_DIR))
-        applied = list(backend.to_rollback(migrations))[: len(ids)]
+    with _yoyo_backend(dsn) as backend:
+        applied = _latest_applied(backend, len(ids))
         if [m.id for m in applied] != ids:
             raise RuntimeError("the applied chain changed between the plan and the rollback")
         if ids:
             backend.rollback_migrations(applied)
         return ids
-    finally:
-        _close_backend(backend)
 
 
 async def rollback_impact(conn: asyncpg.Connection, ids: list[str]) -> RollbackImpact:
@@ -247,8 +263,6 @@ async def _record_rollback(
     conn: asyncpg.Connection, rolled: list[str], discarded: int | None
 ) -> None:
     """Audit a finished rollback if ``0027`` is still applied, else log it."""
-    from hivemind.store.keys import default_actor
-
     if not rolled:
         return
     applied = await conn.fetchval(
@@ -271,11 +285,58 @@ async def _record_rollback(
         )
 
 
-def _close_backend(backend: object) -> None:
-    """Close the connection a yoyo backend opened; ``DatabaseBackend`` has no ``close()``."""
-    connection = getattr(backend, "connection", None)
-    if connection is not None:
-        connection.close()
+@asynccontextmanager
+async def _connection(dsn: str) -> AsyncIterator[asyncpg.Connection]:
+    """A connection closed on exit."""
+    conn = await asyncpg.connect(dsn)
+    try:
+        yield conn
+    finally:
+        await conn.close()
+
+
+@asynccontextmanager
+async def _lock_connection(dsn: str) -> AsyncIterator[asyncpg.Connection]:
+    """A connection that holds the migration lock: on exit it is closed if still open, and
+    terminated when it cannot close cleanly (a broken session), so the lock is always dropped."""
+    conn = await asyncpg.connect(dsn)
+    try:
+        yield conn
+    finally:
+        if not conn.is_closed():
+            try:
+                await conn.close()
+            except Exception:
+                conn.terminate()
+
+
+class _Work(Enum):
+    """What holds the migration lock; the value is the word the lock-lost messages use."""
+
+    APPLY = "run"
+    ROLLBACK = "rollback"
+
+
+_LOCK_LOST_ADVICE = {
+    _Work.APPLY: "Re-run `hivemind-migrate` to confirm the head",
+    _Work.ROLLBACK: "Check the latest `migration_id` in `_yoyo_migration`",
+}
+
+
+def _lock_lost_message(work: _Work, rolled: list[str] | None = None) -> str:
+    """The error for a lock connection lost during ``work``; after a rollback it names ``rolled``
+    and must not advise re-applying, which would undo it."""
+    lost = f"the migration lock connection was lost during the {work.value}"
+    if work is _Work.APPLY:
+        return (
+            f"{lost}, so the advisory lock was released early and another replica may have run "
+            f"the chain concurrently. {_LOCK_LOST_ADVICE[work]}."
+        )
+    return (
+        f"{lost} (rolled back: {', '.join(rolled or []) or 'none'}), so the advisory lock was "
+        f"released early and another replica may have applied the chain while it ran. "
+        f"{_LOCK_LOST_ADVICE[work]} before relying on the rollback."
+    )
 
 
 async def _acquire_migration_lock(conn: asyncpg.Connection) -> None:
@@ -284,80 +345,6 @@ async def _acquire_migration_lock(conn: asyncpg.Connection) -> None:
     The wait is unbounded; the orchestrator's ``startupProbe`` is the timeout."""
     while not await conn.fetchval("SELECT pg_try_advisory_lock($1)", MIGRATION_LOCK_KEY):
         await asyncio.sleep(_LOCK_POLL_SECONDS)
-
-
-async def _with_migration_lock(
-    dsn: str,
-    dim: int,
-    work: str,
-    count: int = 0,
-    *,
-    discard_audit_rows: bool = False,
-    revive_revoked_keys: bool = False,
-    unlock_locked_keys: bool = False,
-) -> list[str]:
-    """Run a chain operation under the advisory lock, after the guards."""
-    conn = await asyncpg.connect(dsn)
-    try:
-        await _acquire_migration_lock(conn)
-        try:
-            # Dim guard (ADR 0015): after the lock, before any DDL.
-            actual = await _existing_embedding_dim(conn)
-            if actual is not None:
-                msg = dim_mismatch_message(actual, dim)
-                if msg is not None:
-                    raise RuntimeError(msg)
-            if work == "apply":
-                msg = pgvector_requirement_message(await _pgvector_version(conn), dim)
-                if msg is not None:
-                    raise RuntimeError(msg)
-                await asyncio.to_thread(_apply_chain, dsn, dim)
-                if not await _lock_still_held(conn):
-                    raise RuntimeError(_LOCK_LOST_MESSAGE)
-                await _require_valid_hnsw_index(dsn)
-                return []
-            planned = await asyncio.to_thread(_rollback_plan, dsn, count)
-            impact = await rollback_impact(conn, planned)
-            refusal = rollback_refusal_message(
-                impact,
-                discard_audit_rows=discard_audit_rows,
-                revive_revoked_keys=revive_revoked_keys,
-                unlock_locked_keys=unlock_locked_keys,
-            )
-            if refusal is not None:
-                raise RollbackRefused(refusal)
-            rolled = await asyncio.to_thread(_rollback_chain, dsn, dim, count)
-            if not await _lock_still_held(conn):
-                raise RuntimeError(
-                    _ROLLBACK_LOCK_LOST_MESSAGE.format(rolled=", ".join(rolled) or "none")
-                )
-            await _record_rollback(
-                conn, rolled, impact.audit_rows_total if discard_audit_rows else None
-            )
-            return rolled
-        finally:
-            await _release_lock(conn, work)
-    finally:
-        if not conn.is_closed():
-            try:
-                await conn.close()
-            except Exception:
-                conn.terminate()  # a broken session cannot close cleanly; drop it
-
-
-_LOCK_LOST_MESSAGE = (
-    "the migration lock connection was lost during the run, so the advisory lock "
-    "was released early and another replica may have run the chain concurrently. "
-    "Re-run `hivemind-migrate` to confirm the head."
-)
-
-
-_ROLLBACK_LOCK_LOST_MESSAGE = (
-    "the migration lock connection was lost during the rollback (rolled back: "
-    "{rolled}), so the advisory lock was released early and another replica may "
-    "have applied the chain while it ran. Check the latest `migration_id` in "
-    "`_yoyo_migration` before relying on the rollback."
-)
 
 
 async def _lock_still_held(conn: asyncpg.Connection) -> bool:
@@ -373,29 +360,86 @@ async def _lock_still_held(conn: asyncpg.Connection) -> bool:
     return bool(held)
 
 
-async def _release_lock(conn: asyncpg.Connection, work: str) -> None:
-    """Best-effort unlock. A dead connection means the lock was lost: warn, never mask the result.
-    After a rollback the warning must not advise re-applying, which would undo it."""
+async def _release_lock(conn: asyncpg.Connection, work: _Work) -> None:
+    """Best-effort unlock. A dead connection means the lock was lost: warn, never mask the result."""
     try:
         await conn.execute("SELECT pg_advisory_unlock($1)", MIGRATION_LOCK_KEY)
     except Exception:  # any dead-session shape (see _lock_still_held)
-        if work == "apply":
-            advice = "Re-run `hivemind-migrate` to confirm the head."
-        else:
-            advice = "Check the latest `migration_id` in `_yoyo_migration`."
         logger.warning(
             "the migration lock connection was lost during the %s; the advisory "
             "lock was released early, so another replica may have run the chain "
-            "concurrently. %s",
-            "run" if work == "apply" else "rollback",
-            advice,
+            "concurrently. %s.",
+            work.value,
+            _LOCK_LOST_ADVICE[work],
         )
+
+
+@asynccontextmanager
+async def _migration_lock(conn: asyncpg.Connection, work: _Work) -> AsyncIterator[None]:
+    """Hold the advisory lock on ``conn`` for the body, releasing it on any exit."""
+    await _acquire_migration_lock(conn)
+    try:
+        yield
+    finally:
+        await _release_lock(conn, work)
+
+
+async def _require_matching_dim(conn: asyncpg.Connection, dim: int) -> None:
+    """The dim guard (ADR 0015): after the lock, before any DDL."""
+    actual = await _existing_embedding_dim(conn)
+    if actual is not None:
+        msg = dim_mismatch_message(actual, dim)
+        if msg is not None:
+            raise RuntimeError(msg)
+
+
+async def _apply_under_lock(conn: asyncpg.Connection, dsn: str, dim: int) -> None:
+    """Apply the chain once pgvector is new enough, then check the lock held and the HNSW index
+    is valid."""
+    msg = pgvector_requirement_message(await _pgvector_version(conn), dim)
+    if msg is not None:
+        raise RuntimeError(msg)
+    await asyncio.to_thread(_apply_chain, dsn, dim)
+    if not await _lock_still_held(conn):
+        raise RuntimeError(_lock_lost_message(_Work.APPLY))
+    await _require_valid_hnsw_index(dsn)
+
+
+async def _rollback_under_lock(
+    conn: asyncpg.Connection,
+    dsn: str,
+    dim: int,
+    count: int,
+    *,
+    discard_audit_rows: bool,
+    revive_revoked_keys: bool,
+    unlock_locked_keys: bool,
+) -> list[str]:
+    """Roll back ``count`` migrations unless the impact needs a flag not given, record it, and
+    return the rolled-back ids."""
+    planned = await asyncio.to_thread(_rollback_plan, dsn, count)
+    impact = await rollback_impact(conn, planned)
+    refusal = rollback_refusal_message(
+        impact,
+        discard_audit_rows=discard_audit_rows,
+        revive_revoked_keys=revive_revoked_keys,
+        unlock_locked_keys=unlock_locked_keys,
+    )
+    if refusal is not None:
+        raise RollbackRefused(refusal)
+    rolled = await asyncio.to_thread(_rollback_chain, dsn, dim, count)
+    if not await _lock_still_held(conn):
+        raise RuntimeError(_lock_lost_message(_Work.ROLLBACK, rolled))
+    await _record_rollback(conn, rolled, impact.audit_rows_total if discard_audit_rows else None)
+    return rolled
 
 
 async def migrate(dsn: str, dim: int = 1024) -> None:
     """Apply every outstanding migration; idempotent, safe to run concurrently.
     ``RuntimeError`` on a pre-flight failure such as a dim mismatch (ADR 0015)."""
-    await _with_migration_lock(dsn, dim, "apply")
+    async with _lock_connection(dsn) as conn, _migration_lock(conn, _Work.APPLY):
+        await _require_matching_dim(conn, dim)
+        await _apply_under_lock(conn, dsn, dim)
     await _warn_dead_credentials(dsn)
 
 
@@ -405,11 +449,8 @@ async def _warn_dead_credentials(dsn: str) -> None:
     informational: never raises."""
 
     try:
-        conn = await asyncpg.connect(dsn)
-        try:
+        async with _connection(dsn) as conn:
             dead = int(await conn.fetchval(COUNT_DEAD_CREDENTIALS))
-        finally:
-            await conn.close()
     except Exception:
         return
     if dead:
@@ -436,15 +477,17 @@ async def rollback(
     deleting audit rows, reviving revoked keys or unlocking locked keys (ADR 0119)."""
     if count < 1:
         raise ValueError(f"count must be at least 1, got {count}")
-    return await _with_migration_lock(
-        dsn,
-        dim,
-        "rollback",
-        count,
-        discard_audit_rows=discard_audit_rows,
-        revive_revoked_keys=revive_revoked_keys,
-        unlock_locked_keys=unlock_locked_keys,
-    )
+    async with _lock_connection(dsn) as conn, _migration_lock(conn, _Work.ROLLBACK):
+        await _require_matching_dim(conn, dim)
+        return await _rollback_under_lock(
+            conn,
+            dsn,
+            dim,
+            count,
+            discard_audit_rows=discard_audit_rows,
+            revive_revoked_keys=revive_revoked_keys,
+            unlock_locked_keys=unlock_locked_keys,
+        )
 
 
 def dim_mismatch_message(actual_dim: int, configured_dim: int) -> str | None:
@@ -514,15 +557,12 @@ async def _pgvector_version(conn: asyncpg.Connection) -> str | None:
 
 async def _require_valid_hnsw_index(dsn: str) -> None:
     """Fail loudly if the HNSW index is INVALID, on its own connection."""
-    conn = await asyncpg.connect(dsn)
-    try:
+    async with _connection(dsn) as conn:
         valid = await conn.fetchval(
             "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
             "WHERE c.relname = $1",
             _HNSW_INDEX,
         )
-    finally:
-        await conn.close()
     if valid is None:
         return
     msg = invalid_index_message(bool(valid))
@@ -545,17 +585,13 @@ async def _existing_embedding_dim(conn: asyncpg.Connection) -> int | None:
 
 async def current_embedding_dim(dsn: str) -> int | None:
     """The pool's provisioned embedding dim, or ``None`` if never migrated."""
-    conn = await asyncpg.connect(dsn)
-    try:
+    async with _connection(dsn) as conn:
         return await _existing_embedding_dim(conn)
-    finally:
-        await conn.close()
 
 
 async def current_schema_version(dsn: str) -> str | None:
     """The latest applied migration id (ADR 0020), or ``None`` if never migrated."""
-    conn = await asyncpg.connect(dsn)
-    try:
+    async with _connection(dsn) as conn:
         try:
             row = await conn.fetchrow(
                 "SELECT migration_id FROM _yoyo_migration "
@@ -564,8 +600,6 @@ async def current_schema_version(dsn: str) -> str | None:
         except asyncpg.exceptions.UndefinedTableError:
             return None  # never-migrated pool
         return row["migration_id"] if row is not None else None
-    finally:
-        await conn.close()
 
 
 def main() -> None:
