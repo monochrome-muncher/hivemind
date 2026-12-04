@@ -10,7 +10,7 @@ import {
 import { openEntry } from "./drawer.js";
 
 const NEW = "__new__";
-const ENTRY_STATES = ["active", "superseded", "withdrawn"];
+export const ENTRY_STATES = ["active", "superseded", "withdrawn"];
 
 const totalOf = (entries) => Object.values(entries || {}).reduce((a, b) => a + b, 0);
 

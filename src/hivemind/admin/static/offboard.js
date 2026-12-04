@@ -4,7 +4,7 @@
 
 import { api, guarded, h, state, toast, openModal, closeModal, plural, table, typedConfirm, previewer } from "./core.js";
 
-const ACTION_TEXT = {
+export const ACTION_TEXT = {
   retire: (a, successor) => `Retire to ${successor}`,
   revoke: () => "Revoke",
   reject: () => "Reject the registration",

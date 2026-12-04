@@ -38,7 +38,7 @@ export function renameFleetDialog(fleet, onDone) {
   input.select();
 }
 
-const PHASES = [{ value: "explore", label: "Explore" }, { value: "consolidate", label: "Consolidate" }];
+export const PHASES = [{ value: "explore", label: "Explore" }, { value: "consolidate", label: "Consolidate" }];
 const DEFAULT_PHASE_DAYS = 14;
 const MAX_PHASE_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
