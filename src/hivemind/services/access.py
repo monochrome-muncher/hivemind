@@ -16,9 +16,7 @@ from typing import Any
 from hivemind.domain.access import (
     REVOCABLE,
     SCOPE_FLEET,
-    SCOPE_ORG,
     SCOPE_RANK,
-    SCOPE_SELF,
     Agent,
     AgentNameTaken,
     AgentNotActive,
@@ -26,12 +24,14 @@ from hivemind.domain.access import (
     Fleet,
     FleetMerged,
     InvalidAgentStatus,
+    KeyKind,
     Standing,
     TrustLevel,
     UnknownAgent,
     UnknownFleet,
     UnknownSearchAgent,
-    write_scopes_for,
+    readable_scopes,
+    writable_scopes,
 )
 from hivemind.domain.agent_role import AgentRole
 from hivemind.domain.audit import AuditAction, AuditFilters, AuditRecord
@@ -506,16 +506,16 @@ class AccessService:
         """What the calling key is and may do (``hive_whoami``, ADR 0030), derived from the rules
         the data plane enforces so it cannot drift."""
         if credential.is_admin:
-            key_kind = "admin"
+            key_kind = KeyKind.ADMIN
         elif credential.is_org:
-            key_kind = "org"
+            key_kind = KeyKind.ORG
         elif not credential.access_controlled:
-            key_kind = "legacy"
+            key_kind = KeyKind.LEGACY
         else:
-            key_kind = "agent"
+            key_kind = KeyKind.AGENT
 
         agent = None
-        if key_kind == "agent" and credential.agent_name is not None:
+        if key_kind is KeyKind.AGENT and credential.agent_name is not None:
             agent = await self._store.get_agent(credential.agent_name)
         fleet = (
             await self._store.get_fleet(credential.home_fleet_id)
@@ -533,9 +533,13 @@ class AccessService:
             trust_level=credential.trust_level,
             home_fleet_id=credential.home_fleet_id,
             home_fleet_name=fleet.name if fleet is not None else None,
-            can_read=_readable(key_kind, credential),
-            can_write_scopes=_writable_scopes(key_kind, credential),
-            inherits_from=credential.inherits_from if key_kind == "agent" else (),
+            can_read=readable_scopes(key_kind, credential.trust_level),
+            can_write_scopes=writable_scopes(
+                key_kind,
+                credential.trust_level,
+                has_home_fleet=credential.home_fleet_id is not None,
+            ),
+            inherits_from=credential.inherits_from if key_kind is KeyKind.AGENT else (),
             key_last_used_at=key_last_used,
             fleet_phase=fleet.phase_in_force(self._clock()) if fleet is not None else None,
             role=agent.role if agent is not None else None,
@@ -578,31 +582,6 @@ class WriteResolution:
 
     scope: str
     fleet_id: str | None
-
-
-def _readable(key_kind: str, credential: Credential) -> tuple[str, ...]:
-    """``can_read`` for ``whoami``; mirrors ``entry_is_visible``."""
-    if key_kind in ("admin", "legacy"):
-        return ("everything",)
-    if key_kind == "org" or credential.trust_level is TrustLevel.UNTRUSTED:
-        return ()
-    fleets = "all_fleets" if credential.trust_level is TrustLevel.PRIVILEGED else "home_fleet"
-    return ("own", fleets, "org")
-
-
-def _writable_scopes(key_kind: str, credential: Credential) -> tuple[str, ...]:
-    """``can_write_scopes`` for ``whoami``: up to ``max_write_scope``, minus ``fleet`` where
-    ``resolve_write_scope`` would reject it."""
-    if key_kind == "org" or not credential.can_write():
-        return ()
-    if credential.is_admin or not credential.access_controlled:
-        # Off-ladder access (admin / legacy / dev-mode): every scope.
-        scopes: tuple[str, ...] = (SCOPE_SELF, SCOPE_FLEET, SCOPE_ORG)
-    else:
-        scopes = write_scopes_for(credential.trust_level)
-    if (key_kind == "agent" and credential.home_fleet_id is None) or key_kind == "admin":
-        scopes = tuple(scope for scope in scopes if scope != SCOPE_FLEET)
-    return scopes
 
 
 def resolve_write_scope(

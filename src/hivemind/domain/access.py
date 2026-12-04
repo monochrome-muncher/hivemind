@@ -158,6 +158,41 @@ def write_scopes_for(trust_level: TrustLevel) -> tuple[str, ...]:
     return (SCOPE_SELF, SCOPE_FLEET)
 
 
+class KeyKind(StrEnum):
+    """What a credential is, as ``hive_whoami`` reports it (ADR 0030)."""
+
+    ADMIN = "admin"
+    LEGACY = "legacy"
+    ORG = "org"
+    AGENT = "agent"
+
+
+def readable_scopes(key_kind: KeyKind, trust_level: TrustLevel) -> tuple[str, ...]:
+    """The ``can_read`` labels of ``hive_whoami``: what ``entry_is_visible`` lets this key read."""
+    if key_kind in (KeyKind.ADMIN, KeyKind.LEGACY):
+        return ("everything",)
+    if key_kind is KeyKind.ORG or trust_level is TrustLevel.UNTRUSTED:
+        return ()
+    fleets = "all_fleets" if trust_level is TrustLevel.PRIVILEGED else "home_fleet"
+    return ("own", fleets, "org")
+
+
+def writable_scopes(
+    key_kind: KeyKind, trust_level: TrustLevel, *, has_home_fleet: bool
+) -> tuple[str, ...]:
+    """The ``can_write_scopes`` of ``hive_whoami``, lowest first: the scopes
+    ``resolve_write_scope`` accepts. ``fleet`` needs a home fleet, which the admin key lacks
+    (ADR 0060) and a legacy key does not need."""
+    if key_kind is KeyKind.ORG:
+        return ()
+    if key_kind is KeyKind.ADMIN:
+        return (SCOPE_SELF, SCOPE_ORG)
+    if key_kind is KeyKind.LEGACY:
+        return (SCOPE_SELF, SCOPE_FLEET, SCOPE_ORG)
+    scopes = write_scopes_for(trust_level)
+    return scopes if has_home_fleet else tuple(s for s in scopes if s != SCOPE_FLEET)
+
+
 @dataclass(frozen=True, slots=True)
 class Fleet:
     """A named group of agents sharing ``fleet``-scoped entries (ADR 0011); entries reference
@@ -215,7 +250,7 @@ class Standing:
     is narrowest first.
     """
 
-    key_kind: str
+    key_kind: KeyKind
     name: str
     status: AgentStatus | None
     trust_level: TrustLevel
