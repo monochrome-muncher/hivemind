@@ -592,7 +592,7 @@ The script counts seven transcript formats:
   next prompt, and a `hive_write` (Pi `mcp__hivemind__hive_write`, Oh My
   Pi `xd://mcp__hivemind_hivemind_hive_write` or, from 19.2, a `bash` call of
   `mcp__hivemind_hivemind_hive_write`) keeps it quiet. The
-  compaction sentence is tested only in `tests/unit/test_stop_hook.py`.
+  compaction sentence is tested only in `tests/unit/agent_plugin/test_pi.py`.
 - **OpenCode.** OpenCode has no hook that can hold a stop, so the plugin
   (`opencode/hivemind.js`) counts each session's calls in
   `tool.execute.after` (MCP tools are named `hivemind_hive_write`) and, on
