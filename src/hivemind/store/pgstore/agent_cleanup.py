@@ -30,7 +30,7 @@ from hivemind.domain.agent_cleanup import (
 )
 from hivemind.domain.agent_cleanup import undo_refusal as cleanup_undo_refusal
 from hivemind.domain.fleet_merge import DroppedPin
-from hivemind.domain.validation import is_valid_uuid
+from hivemind.domain.validation import canonical_uuids, is_valid_uuid
 from hivemind.store.inheritance import inherited_from
 from hivemind.store.pgstore.connection import (
     LONG_OP_TIMEOUT,
@@ -40,7 +40,7 @@ from hivemind.store.pgstore.connection import (
 )
 from hivemind.store.pgstore.pin_common import LOCK_FLEET_PINS, restore_fleet_pins
 from hivemind.store.pgstore.rows import dropped_json, row_to_cleanup, row_to_entry
-from hivemind.store.pgstore.sql_common import _ENTRY_COLUMNS, readable_clause
+from hivemind.store.pgstore.sql_common import ENTRY_COLUMNS, LOCK_ENTRIES, readable_clause
 
 # The memories a cleanup withdraws: active, authored by one of $1 (a text[]:
 # the agent, or every author it owns, ADR 0118), written in the window
@@ -52,7 +52,7 @@ _CLEANUP_WITHDRAW_WHERE = (
 
 CLEANUP_WITHDRAW_LIST = (
     "SELECT "
-    + _ENTRY_COLUMNS
+    + ENTRY_COLUMNS
     + " FROM entries WHERE "
     + _CLEANUP_WITHDRAW_WHERE
     + " ORDER BY created_at DESC, id DESC LIMIT $4"
@@ -86,8 +86,8 @@ CLEANUP_SET_ASIDE = (
     "UPDATE feedbacks f SET set_aside_by = $4 WHERE " + _CLEANUP_RATINGS_WHERE + " RETURNING 1"
 )
 
-# The agent's own memories written in the window, in any state ($1 agent, $2
-# since, $3 until).
+# The memories the named agents wrote in the window, in any state ($1 their names as
+# text[], $2 since, $3 until).
 _CLEANUP_OWN = "SELECT id, state, superseded_by FROM entries WHERE author = ANY($1::text[]) AND created_at >= $2 AND created_at < $3"
 
 
@@ -124,7 +124,7 @@ def _cleanup_restorable_list(readable: str | None = None) -> str:
         "WITH RECURSIVE "
         + _restorable_ctes(readable)
         + "SELECT "
-        + _ENTRY_COLUMNS
+        + ENTRY_COLUMNS
         + " FROM entries WHERE id IN (SELECT id FROM restorable)"
         " ORDER BY created_at DESC, id DESC LIMIT $4"
     )
@@ -240,8 +240,6 @@ CLEANUP_FLEETS_OF = (
 
 CLEANUP_AUTHORS_OF = "SELECT DISTINCT author FROM entries WHERE id = ANY($1::uuid[])"
 
-CLEANUP_LOCK_ENTRIES = "SELECT id FROM entries WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE"
-
 CLEANUP_REACTIVATE = """
 UPDATE entries SET state = 'active', withdrawn_reason = NULL, withdrawn_at = NULL
  WHERE id = ANY($1::uuid[]) AND state = 'withdrawn' AND withdrawn_reason = $2
@@ -280,10 +278,10 @@ def _cleanup_contention(verb: str) -> AbstractContextManager[None]:
 
 
 def _canonical_restore_ids(restore_ids: Sequence[str] | None) -> list[str]:
-    wanted = list(dict.fromkeys(restore_ids or ()))
+    wanted = list(restore_ids or ())
     if any(not is_valid_uuid(w) for w in wanted):
         raise AgentCleanupRefused("restore_ids names memories that cannot be restored")
-    return [str(uuid.UUID(w)) for w in wanted]
+    return canonical_uuids(wanted)
 
 
 async def _lock_withdrawal_scope(
@@ -453,7 +451,7 @@ async def _lock_undo_targets(conn: asyncpg.Connection, record: AgentCleanupRecor
     )
     for fid in fleets:
         await conn.execute(LOCK_FLEET_PINS, fid)
-    await conn.execute(CLEANUP_LOCK_ENTRIES, touched, timeout=LONG_OP_TIMEOUT)
+    await conn.execute(LOCK_ENTRIES, touched, timeout=LONG_OP_TIMEOUT)
 
 
 async def _restore_unpinned(

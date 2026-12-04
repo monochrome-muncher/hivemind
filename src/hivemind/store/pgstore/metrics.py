@@ -38,9 +38,12 @@ from hivemind.domain.validation import is_valid_uuid
 from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.rows import ages
 from hivemind.store.pgstore.sql_common import (
-    _RATING_COUNTS,
+    DISABLE_JIT,
+    F_RATING_COUNTS,
+    FLAG_VERDICTS,
     VECTOR_SEARCH_SETTINGS,
     unverified_condition,
+    verdict_counts,
     visibility_clause,
 )
 
@@ -65,20 +68,16 @@ SELECT author, fleet_id, count(*) AS entries,
 ACTIVITY_REPORTERS = f"""
 SELECT f."user" AS reporter, count(*) AS verdicts,
        count(*) FILTER (WHERE f.updated_at >= $1) AS recent,
-       count(*) FILTER (WHERE f.verdict = 'helpful') AS helpful,
-       count(*) FILTER (WHERE f.verdict = 'stale') AS stale,
-       count(*) FILTER (WHERE f.verdict = 'wrong') AS wrong,
+       {verdict_counts("f.verdict")},
        max(f.updated_at) AS last_at
-  FROM feedbacks f WHERE {_RATING_COUNTS}
+  FROM feedbacks f WHERE {F_RATING_COUNTS}
  GROUP BY f."user"
 """
 
 ACTIVITY_RECEIVED = f"""
-SELECT e.author, count(*) FILTER (WHERE f.verdict = 'helpful') AS helpful,
-       count(*) FILTER (WHERE f.verdict = 'stale') AS stale,
-       count(*) FILTER (WHERE f.verdict = 'wrong') AS wrong
+SELECT e.author, {verdict_counts("f.verdict")}
   FROM feedbacks f JOIN entries e ON e.id = f.entry_id
- WHERE {_RATING_COUNTS}
+ WHERE {F_RATING_COUNTS}
  GROUP BY e.author
 """
 
@@ -92,7 +91,7 @@ SELECT day, sum(writes)::int AS writes, sum(helpful)::int AS helpful,
     UNION ALL
     SELECT (f.updated_at AT TIME ZONE 'UTC')::date, 0,
            (f.verdict = 'helpful')::int, (f.verdict = 'stale')::int, (f.verdict = 'wrong')::int
-      FROM feedbacks f WHERE f.updated_at >= $1 AND {_RATING_COUNTS}
+      FROM feedbacks f WHERE f.updated_at >= $1 AND {F_RATING_COUNTS}
   ) t
  GROUP BY day ORDER BY day
 """
@@ -111,12 +110,10 @@ WITH writes AS (
      GROUP BY 1, 2
 ), ratings AS (
     SELECT f."user" AS agent, (f.updated_at AT TIME ZONE 'UTC')::date AS day,
-           count(*) FILTER (WHERE f.verdict = 'helpful')::int AS helpful,
-           count(*) FILTER (WHERE f.verdict = 'stale')::int AS stale,
-           count(*) FILTER (WHERE f.verdict = 'wrong')::int AS wrong
+           {verdict_counts("f.verdict", "::int")}
       FROM feedbacks f JOIN entries e ON e.id = f.entry_id
      WHERE f."user" = ANY($1::text[]) AND f.updated_at >= $2::timestamptz AND f.updated_at < $3::timestamptz
-       AND {_RATING_COUNTS}{{visible}}
+       AND {F_RATING_COUNTS}{{visible}}
      GROUP BY 1, 2
 )
 SELECT agent, day, coalesce(w.writes, 0) AS writes, coalesce(r.helpful, 0) AS helpful,
@@ -136,7 +133,7 @@ HEALTH_BY_FLEET = f"""
 WITH flagged AS (
     SELECT e.id, e.fleet_id, e.author, min(f.updated_at) AS first_flag
       FROM feedbacks f JOIN entries e ON e.id = f.entry_id
-     WHERE f.verdict IN ('stale', 'wrong') AND e.state = 'active' AND {_RATING_COUNTS}
+     WHERE f.verdict IN {FLAG_VERDICTS} AND e.state = 'active' AND {F_RATING_COUNTS}
      GROUP BY e.id
 ), last_write AS (
     SELECT fa.author,
@@ -145,7 +142,7 @@ WITH flagged AS (
 ), fresh AS (
     SELECT DISTINCT f.entry_id FROM feedbacks f
      WHERE f.updated_at BETWEEN $1::timestamptz - interval '2160 hours' AND $1::timestamptz
-       AND {_RATING_COUNTS}
+       AND {F_RATING_COUNTS}
 ), linking AS (
     SELECT from_id FROM entry_links GROUP BY from_id HAVING count(*) >= 2
 ), parts AS (
@@ -219,7 +216,7 @@ SELECT fleet_id, sum(writes) AS writes, sum(verdicts) AS verdicts,
     SELECT e.fleet_id, 0, count(*), 0, 0
       FROM feedbacks f JOIN entries e ON e.id = f.entry_id
      WHERE f.updated_at BETWEEN $1::timestamptz - interval '168 hours' AND $1::timestamptz
-       AND {_RATING_COUNTS}
+       AND {F_RATING_COUNTS}
      GROUP BY e.fleet_id
     UNION ALL
     SELECT s.fleet_id, 0, 0, count(*), 0
@@ -249,7 +246,7 @@ WITH writes AS (
 ), verdicts AS (
     SELECT f."user" AS reporter, count(*) AS n FROM feedbacks f
      WHERE f.updated_at BETWEEN $1::timestamptz - interval '2160 hours' AND $1::timestamptz
-       AND {_RATING_COUNTS}
+       AND {F_RATING_COUNTS}
      GROUP BY f."user"
 ), owners AS (
     SELECT CASE WHEN o.key IS NOT NULL THEN 'o:' || o.key ELSE 'r:' || f."user" END AS owner,
@@ -258,7 +255,7 @@ WITH writes AS (
       LEFT JOIN LATERAL (SELECT {_owner_key("a.owner_alias")} AS key
                            FROM agents a WHERE a.name = f."user") o ON true
      WHERE f.updated_at BETWEEN $1::timestamptz - interval '2160 hours' AND $1::timestamptz
-       AND {_RATING_COUNTS}
+       AND {F_RATING_COUNTS}
      GROUP BY 1
 ), siblings AS (
     SELECT count(*) AS n
@@ -267,12 +264,12 @@ WITH writes AS (
       JOIN agents ra ON ra.name = f."user"
       JOIN agents ea ON ea.name = e.author
      WHERE f.updated_at BETWEEN $1::timestamptz - interval '2160 hours' AND $1::timestamptz
-       AND {_RATING_COUNTS}
+       AND {F_RATING_COUNTS}
        AND ra.name <> ea.name
        AND {_owner_key("ra.owner_alias")} = {_owner_key("ea.owner_alias")}
 ), helpful AS (
     SELECT count(*) AS n, count(*) FILTER (WHERE f.note ~ '\\S') AS noted
-      FROM feedbacks f WHERE f.verdict = 'helpful' AND {_RATING_COUNTS}
+      FROM feedbacks f WHERE f.verdict = 'helpful' AND {F_RATING_COUNTS}
 ), grounding AS (
     SELECT count(*) AS n,
            count(*) FILTER (WHERE EXISTS (
@@ -289,7 +286,7 @@ WITH writes AS (
 ), verdicts30 AS (
     SELECT f.agent, count(*) AS n FROM feedbacks f
      WHERE f.updated_at BETWEEN $1::timestamptz - interval '720 hours' AND $1::timestamptz
-       AND f.agent ~ '\\S' AND {_RATING_COUNTS}
+       AND f.agent ~ '\\S' AND {F_RATING_COUNTS}
      GROUP BY f.agent
 ), chains AS (
     SELECT count(*) AS supersessions,
@@ -332,7 +329,7 @@ UNION ALL
 SELECT 'contested', extract(epoch FROM ($1::timestamptz - e.created_at))::float8
   FROM entries e
  WHERE e.state = 'active'
-   AND e.id IN (SELECT f.entry_id FROM feedbacks f WHERE {_RATING_COUNTS}
+   AND e.id IN (SELECT f.entry_id FROM feedbacks f WHERE {F_RATING_COUNTS}
                  GROUP BY f.entry_id
                 HAVING bool_or(f.verdict = 'helpful') AND bool_or(f.verdict <> 'helpful'))
 """
@@ -445,7 +442,7 @@ WITH writes AS (
     SELECT coalesce(r.role = 'scout', false) AS scout, count(*) AS total
       FROM feedbacks f LEFT JOIN agents r ON r.name = f."user"
      WHERE f.updated_at BETWEEN $1::timestamptz - interval '720 hours' AND $1::timestamptz
-       AND {_RATING_COUNTS}
+       AND {F_RATING_COUNTS}
      GROUP BY 1
 )
 SELECT g.scout, coalesce(w.total, 0) AS writes, coalesce(w.tagged, 0) AS tagged,
@@ -463,9 +460,9 @@ SELECT extract(epoch FROM (n.created_at - min(f.updated_at)))::float8 AS seconds
   FROM entries n
   JOIN entries s ON s.superseded_by = n.id AND s.state = 'superseded'
   JOIN feedbacks f ON f.entry_id = s.id
-                  AND f.verdict IN ('stale', 'wrong')
+                  AND f.verdict IN {FLAG_VERDICTS}
                   AND f.updated_at < n.created_at
-                  AND {_RATING_COUNTS}
+                  AND {F_RATING_COUNTS}
  WHERE n.created_at BETWEEN $1::timestamptz - interval '2160 hours' AND $1::timestamptz
  GROUP BY s.id, n.created_at
 """
@@ -529,13 +526,12 @@ class MetricsStore(PgConnections):
         ]
 
     async def fleet_health(self, now: datetime) -> FleetHealth:
-        # One REPEATABLE READ snapshot so the figures agree; JIT is off (compiling costs more
-        # than these queries save).
+        # One REPEATABLE READ snapshot so the figures agree.
         async with (
             self._connection() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
-            await conn.execute("SET LOCAL jit = off")
+            await conn.execute(DISABLE_JIT)
             by_fleet = await conn.fetch(HEALTH_BY_FLEET, now)
             breathing = await conn.fetch(HEALTH_BREATHING, now)
             unverified = await conn.fetch(HEALTH_UNVERIFIED)
@@ -590,7 +586,7 @@ class MetricsStore(PgConnections):
             self._connection() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
-            await conn.execute("SET LOCAL jit = off")
+            await conn.execute(DISABLE_JIT)
             authors = await conn.fetch(ACTIVITY_AUTHORS, since)
             reporters = await conn.fetch(ACTIVITY_REPORTERS, since)
             received = await conn.fetch(ACTIVITY_RECEIVED)
@@ -668,7 +664,7 @@ class MetricsStore(PgConnections):
 
     async def fleet_convergence(self, now: datetime) -> Convergence:
         async with self._transaction() as conn:
-            await conn.execute("SET LOCAL jit = off")
+            await conn.execute(DISABLE_JIT)
             await conn.execute(VECTOR_SEARCH_SETTINGS)
             echo = await conn.fetchrow(CONVERGENCE_ECHO, now, ECHO_SAMPLE, ECHO_THRESHOLD)
             rows = await conn.fetch(
@@ -696,7 +692,7 @@ class MetricsStore(PgConnections):
         if fleet_id is not None and not is_valid_uuid(fleet_id):
             return []
         async with self._transaction() as conn:
-            await conn.execute("SET LOCAL jit = off")
+            await conn.execute(DISABLE_JIT)
             await conn.execute(VECTOR_SEARCH_SETTINGS)
             rows = await conn.fetch(
                 NEAR_COPIES, now, ECHO_SAMPLE, ECHO_THRESHOLD, fleet_id, limit, offset

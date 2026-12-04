@@ -20,7 +20,7 @@ from hivemind.store.pgstore.agent_cleanup import CLEANUP_AGENT_LOCK
 from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.fleet_guards import refuse_merged
 from hivemind.store.pgstore.rows import row_to_entry
-from hivemind.store.pgstore.sql_common import _ENTRY_COLUMNS
+from hivemind.store.pgstore.sql_common import LOCK_ENTRIES, SELECT_ENTRY
 
 LOOKUP = "SELECT author, fleet_id FROM entries WHERE id = $1"
 
@@ -46,16 +46,12 @@ SELECT id FROM entries
  WHERE superseded_by = ANY($1::uuid[]) AND author <> ALL($2::text[]) AND scope = 'fleet'
 """
 
-LOCK_ROWS = "SELECT id FROM entries WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE"
-
 MOVE = (
     "UPDATE entries SET scope = 'self' WHERE id = ANY($1::uuid[]) AND scope = 'fleet' "
     "AND author = ANY($2::text[]) RETURNING id"
 )
 
 UNPIN = "DELETE FROM pins WHERE entry_id = ANY($1::uuid[]) RETURNING fleet_id, entry_id"
-
-SELECT_MOVED = "SELECT " + _ENTRY_COLUMNS + " FROM entries WHERE id = $1"
 
 
 class SelfMoveStore(PgConnections):
@@ -82,7 +78,7 @@ class SelfMoveStore(PgConnections):
                 raise FleetBusy(fleet_id or "", "the memory changed fleet during the move, retry")
             owners = await conn.fetchval(OWNERS, author)
             own = [r["id"] for r in await conn.fetch(OWN_VERSIONS, entry_id, owners)]
-            await conn.execute(LOCK_ROWS, own)
+            await conn.execute(LOCK_ENTRIES, own)
             others = [str(r["id"]) for r in await conn.fetch(OTHERS_REPLACED, own, owners)]
             refusal = replaced_others_refusal(entry_id, others)
             if refusal is not None:
@@ -92,7 +88,7 @@ class SelfMoveStore(PgConnections):
                 RemovedPin(str(r["fleet_id"]), str(r["entry_id"]))
                 for r in await conn.fetch(UNPIN, own)
             )
-            row = await conn.fetchrow(SELECT_MOVED, entry_id)
+            row = await conn.fetchrow(SELECT_ENTRY, entry_id)
         if row is None:  # unreachable under the row lock
             raise RuntimeError(f"move of entry {entry_id} lost its row")
         entry = row_to_entry(row)

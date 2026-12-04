@@ -43,6 +43,17 @@ INSERT_AUDIT = (
 )
 
 
+def audit_params(
+    actor_kind: ActorKind,
+    actor: str,
+    action: AuditAction,
+    target: str | None,
+    detail: Mapping[str, object] | None,
+) -> tuple[str, str, str, str | None, str]:
+    """The parameters of ``INSERT_AUDIT``."""
+    return actor_kind.value, actor, action.value, target, json.dumps(detail or {})
+
+
 async def insert_audit(
     conn: asyncpg.Connection,
     actor_kind: ActorKind,
@@ -52,9 +63,7 @@ async def insert_audit(
     detail: Mapping[str, object] | None = None,
 ) -> None:
     """Append an audit row on ``conn``, inside the caller's transaction (ADR 0027)."""
-    await conn.execute(
-        INSERT_AUDIT, actor_kind.value, actor, action.value, target, json.dumps(detail or {})
-    )
+    await conn.execute(INSERT_AUDIT, *audit_params(actor_kind, actor, action, target, detail))
 
 
 def new_raw_key() -> str:

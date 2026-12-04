@@ -29,7 +29,14 @@ from hivemind.domain.validation import canonical_uuid, canonical_uuids, is_valid
 from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.fleet_guards import refuse_stale_author
 from hivemind.store.pgstore.rows import row_to_feedback
-from hivemind.store.pgstore.sql_common import _RATING_COUNTS, add_clause, visibility_clause
+from hivemind.store.pgstore.sql_common import (
+    F_RATING_COUNTS,
+    FLAG_VERDICTS,
+    add_clause,
+    has_note,
+    verdict_counts,
+    visibility_clause,
+)
 
 # ``updated_at`` defaults to the database clock, like ``created_at`` (ADR 0079).
 UPSERT_FEEDBACK = """
@@ -55,22 +62,17 @@ _FEEDBACK_ORDER = (
     """(verdict = 'helpful' AND COALESCE(note, '') = ''), updated_at DESC, "user", agent"""
 )
 
-# The verdict counts shared by every counting statement.
-_VERDICT_COUNTS = """COUNT(*) FILTER (WHERE verdict = 'helpful') AS helpful,
-    COUNT(*) FILTER (WHERE verdict = 'stale') AS stale,
-    COUNT(*) FILTER (WHERE verdict = 'wrong') AS wrong"""
-
 COUNT_FEEDBACK = f"""
 SELECT
-    {_VERDICT_COUNTS}
+    {verdict_counts()}
 FROM feedbacks f
-WHERE entry_id = $1 AND {_RATING_COUNTS}
+WHERE entry_id = $1 AND {F_RATING_COUNTS}
 """
 
 LIST_FEEDBACK = f"""
 SELECT entry_id, "user", agent, verdict, note, updated_at
 FROM feedbacks f
-WHERE entry_id = $1 AND {_RATING_COUNTS}
+WHERE entry_id = $1 AND {F_RATING_COUNTS}
 ORDER BY {_FEEDBACK_ORDER}
 LIMIT $2
 """
@@ -83,7 +85,7 @@ SELECT entry_id, "user", agent, verdict, note, updated_at FROM (
                PARTITION BY entry_id
                ORDER BY {_FEEDBACK_ORDER}) AS rn
       FROM feedbacks f
-     WHERE entry_id = ANY($1::uuid[]) AND {_RATING_COUNTS}
+     WHERE entry_id = ANY($1::uuid[]) AND {F_RATING_COUNTS}
 ) AS ranked
 WHERE rn <= $2
 ORDER BY entry_id, {_FEEDBACK_ORDER}
@@ -107,13 +109,13 @@ SELECT f.entry_id, f."user", f.agent, f.verdict, f.note, f.updated_at,
 FLAG_BACKLOG = f"""
 WITH flagged AS (
     SELECT f.entry_id,
-           min(f.updated_at) FILTER (WHERE f.verdict IN ('stale', 'wrong')) AS first_flag,
-           max(f.updated_at) FILTER (WHERE f.verdict IN ('stale', 'wrong')) AS last_flag,
-           {_VERDICT_COUNTS}
+           min(f.updated_at) FILTER (WHERE f.verdict IN {FLAG_VERDICTS}) AS first_flag,
+           max(f.updated_at) FILTER (WHERE f.verdict IN {FLAG_VERDICTS}) AS last_flag,
+           {verdict_counts()}
       FROM feedbacks f
-     WHERE {_RATING_COUNTS}{{narrow}}
+     WHERE {F_RATING_COUNTS}{{narrow}}
      GROUP BY f.entry_id
-    HAVING count(*) FILTER (WHERE f.verdict IN ('stale', 'wrong')) > 0
+    HAVING count(*) FILTER (WHERE f.verdict IN {FLAG_VERDICTS}) > 0
 ), backlog AS (
     SELECT e.id, e.kind, e.summary, e.author, e.scope, e.fleet_id,
            fl.first_flag, fl.last_flag, fl.helpful, fl.stale, fl.wrong,
@@ -136,9 +138,9 @@ SELECT * FROM backlog
 BATCH_FEEDBACK = f"""
 SELECT
     entry_id,
-    {_VERDICT_COUNTS}
+    {verdict_counts()}
 FROM feedbacks f
-WHERE entry_id = ANY($1) AND {_RATING_COUNTS}
+WHERE entry_id = ANY($1) AND {F_RATING_COUNTS}
 GROUP BY entry_id
 """
 
@@ -153,9 +155,9 @@ SELECT
         AND s.author <> h."user" AND s.created_at > h.updated_at)) AS superseded,
     (e.state = 'withdrawn' AND coalesce(e.withdrawn_at > h.updated_at, TRUE)) AS withdrawn,
     (SELECT COUNT(*) FROM feedbacks f WHERE f.entry_id = e.id AND f.verdict = 'stale'
-        AND f.updated_at > h.updated_at AND f."user" <> h."user" AND {_RATING_COUNTS}) AS stale,
+        AND f.updated_at > h.updated_at AND f."user" <> h."user" AND {F_RATING_COUNTS}) AS stale,
     (SELECT COUNT(*) FROM feedbacks f WHERE f.entry_id = e.id AND f.verdict = 'wrong'
-        AND f.updated_at > h.updated_at AND f."user" <> h."user" AND {_RATING_COUNTS}) AS wrong
+        AND f.updated_at > h.updated_at AND f."user" <> h."user" AND {F_RATING_COUNTS}) AS wrong
 FROM feedbacks h JOIN entries e ON e.id = h.entry_id
 WHERE h.entry_id = ANY($1) AND h."user" = $2 AND h.agent = $3
     AND h.verdict = 'helpful' AND h.set_aside_by IS NULL
@@ -169,22 +171,22 @@ SELECT g.*, corr.verdict AS corr_verdict, corr.note AS corr_note,
 FROM (
     SELECT
         entry_id,
-        {_VERDICT_COUNTS},
+        {verdict_counts()},
         MAX(updated_at) FILTER (
-            WHERE verdict = 'helpful' AND coalesce(note, '') ~ '\\S'
+            WHERE verdict = 'helpful' AND {has_note()}
         ) AS newest_noted_helpful_at,
-        MAX(updated_at) FILTER (WHERE verdict IN ('stale', 'wrong')) AS newest_flag_at
+        MAX(updated_at) FILTER (WHERE verdict IN {FLAG_VERDICTS}) AS newest_flag_at
     FROM feedbacks f
-    WHERE entry_id = ANY($1) AND {_RATING_COUNTS}
+    WHERE entry_id = ANY($1) AND {F_RATING_COUNTS}
     GROUP BY entry_id
 ) g
 LEFT JOIN LATERAL (
     SELECT f.verdict, f.note, f."user", f.updated_at
       FROM feedbacks f
      WHERE f.entry_id = g.entry_id
-       AND f.verdict IN ('stale', 'wrong')
-       AND coalesce(f.note, '') ~ '\\S'
-       AND {_RATING_COUNTS}
+       AND f.verdict IN {FLAG_VERDICTS}
+       AND {has_note("f.note")}
+       AND {F_RATING_COUNTS}
      ORDER BY f.updated_at DESC, f."user", f.agent
      LIMIT 1
 ) corr ON true
@@ -208,9 +210,9 @@ SELECT f."user" AS reporter,
 FROM feedbacks f
 JOIN entries e ON e.id = f.entry_id
 LEFT JOIN entries s ON s.id = e.superseded_by AND e.state = 'superseded'
-WHERE f.verdict IN ('stale', 'wrong')
+WHERE f.verdict IN {FLAG_VERDICTS}
   AND (s.id IS NULL OR s.created_at > f.updated_at)
-  AND {_RATING_COUNTS}
+  AND {F_RATING_COUNTS}
 GROUP BY f."user"
 """
 
@@ -366,7 +368,7 @@ class FeedbackStore(PgConnections):
         visibility: Visibility | None = None,
     ) -> list[FeedbackLogItem]:
         """Feedback rows across entries, newest first (a scan and top-N sort: admin panel only)."""
-        clauses = [_RATING_COUNTS]
+        clauses = [F_RATING_COUNTS]
         params: list[Any] = []
         add = partial(add_clause, clauses, params)
 

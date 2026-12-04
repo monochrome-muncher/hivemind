@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from hivemind.domain.audit import AGENT_TARGET_ACTIONS, AuditEvent, AuditFilters, AuditRecord
+from hivemind.store.credential_sql import INSERT_AUDIT, audit_params
 from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.rows import row_to_audit
 
 # Audit log (ADR 0027): insert-only; the table has no UPDATE/DELETE path.
 _AUDIT_COLUMNS = "id, occurred_at, actor_kind, actor, action, target, detail"
 
-INSERT_AUDIT = f"""
-INSERT INTO audit_log (actor_kind, actor, action, target, detail)
-VALUES ($1, $2, $3, $4, $5::jsonb)
-RETURNING {_AUDIT_COLUMNS}
-"""
+INSERT_AUDIT_RETURNING = f"{INSERT_AUDIT} RETURNING {_AUDIT_COLUMNS}"
 
 
 def audit_query(filters: AuditFilters, limit: int) -> tuple[str, list[Any]]:
@@ -80,12 +76,10 @@ class AuditStore(PgConnections):
         """Append one audit row; a failure propagates, never swallowed (ADR 0027)."""
         async with self._connection() as conn:
             row = await conn.fetchrow(
-                INSERT_AUDIT,
-                event.actor_kind.value,
-                event.actor,
-                event.action.value,
-                event.target,
-                json.dumps(dict(event.detail)),
+                INSERT_AUDIT_RETURNING,
+                *audit_params(
+                    event.actor_kind, event.actor, event.action, event.target, event.detail
+                ),
             )
         if row is None:
             raise RuntimeError("audit row vanished between insert and read")

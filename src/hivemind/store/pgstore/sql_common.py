@@ -13,12 +13,16 @@ from hivemind.domain.validation import is_valid_uuid
 # Every ``Entry`` column except ``embedding``: no reader needs the stored
 # vector, and fetching it was over half a 100-row list page's time.
 # Entries read back carry ``embedding=None``.
-_ENTRY_COLUMNS = """
+ENTRY_COLUMNS = """
     id, kind, summary, body, payload, sources, tags, occurred_at,
     created_at, author, agent, importance, importance_source, scope, fleet_id,
     embedding_model, state, superseded_by, withdrawn_reason, withdrawn_at, redacted_at,
     entities, entity_names, entities_model
 """
+
+SELECT_ENTRY = "SELECT " + ENTRY_COLUMNS + " FROM entries WHERE id = $1"
+
+LOCK_ENTRIES = "SELECT id FROM entries WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE"
 
 
 def readable_clause(visibility: Visibility | None, taken: int) -> tuple[str | None, list[Any]]:
@@ -28,6 +32,10 @@ def readable_clause(visibility: Visibility | None, taken: int) -> tuple[str | No
     clause = visibility_clause(visibility, params, "e.")
     return clause, params[taken:]
 
+
+DISABLE_JIT = "SET LOCAL jit = off"
+"""Run first in the read-only transactions that scan the wide ``entries`` heap once:
+compiling costs more than those scans save."""
 
 VECTOR_SEARCH_SETTINGS = """
 SET LOCAL hnsw.iterative_scan = strict_order;
@@ -62,7 +70,23 @@ def rating_counts(alias: str) -> str:
     )
 
 
-_RATING_COUNTS = rating_counts("f")
+F_RATING_COUNTS = rating_counts("f")
+
+FLAG_VERDICTS = "('stale', 'wrong')"
+
+
+def verdict_counts(verdict: str = "verdict", cast: str = "") -> str:
+    """The helpful, stale and wrong tallies of the ``feedbacks`` rows a statement groups, as
+    ``count(*) FILTER`` columns over the ``verdict`` expression, each optionally cast."""
+    return ", ".join(
+        f"count(*) FILTER (WHERE {verdict} = '{name}'){cast} AS {name}"
+        for name in ("helpful", "stale", "wrong")
+    )
+
+
+def has_note(column: str = "note") -> str:
+    """Whether the feedback note in ``column`` holds a non-whitespace character."""
+    return rf"coalesce({column}, '') ~ '\S'"
 
 
 def flagged_condition(entry: str) -> str:
@@ -70,7 +94,7 @@ def flagged_condition(entry: str) -> str:
     hashed semi-join so a count over many entries probes ``feedbacks`` once, not per row."""
     return (
         f"{entry}.id IN (SELECT f.entry_id FROM feedbacks f"
-        " WHERE f.verdict IN ('stale', 'wrong') AND " + _RATING_COUNTS + ")"
+        f" WHERE f.verdict IN {FLAG_VERDICTS} AND " + F_RATING_COUNTS + ")"
     )
 
 
@@ -81,10 +105,10 @@ def unverified_condition(entry: str) -> str:
     return (
         f"('{UNVERIFIED_TAG}' = ANY({entry}.tags) AND NOT EXISTS ("
         f"SELECT 1 FROM feedbacks h WHERE h.entry_id = {entry}.id AND h.verdict = 'helpful'"
-        r" AND coalesce(h.note, '') ~ '\S' AND " + rating_counts("h") + " AND NOT EXISTS ("
+        f" AND {has_note('h.note')} AND " + rating_counts("h") + " AND NOT EXISTS ("
         f"SELECT 1 FROM feedbacks f WHERE f.entry_id = {entry}.id"
-        " AND f.verdict IN ('stale', 'wrong') AND f.updated_at >= h.updated_at AND "
-        + _RATING_COUNTS
+        f" AND f.verdict IN {FLAG_VERDICTS} AND f.updated_at >= h.updated_at AND "
+        + F_RATING_COUNTS
         + ")))"
     )
 
@@ -171,9 +195,9 @@ def _relied_on_changed_clause(reporter: tuple[str, str] | None, params: list[Any
         ' WHERE s.id = entries.superseded_by AND s.author <> h."user"'
         " AND s.created_at > h.updated_at)"
         " OR EXISTS (SELECT 1 FROM feedbacks f WHERE f.entry_id = entries.id"
-        " AND f.verdict IN ('stale', 'wrong') AND f.updated_at > h.updated_at"
+        f" AND f.verdict IN {FLAG_VERDICTS} AND f.updated_at > h.updated_at"
         ' AND f."user" <> h."user"'
-        " AND " + _RATING_COUNTS + ")))"
+        " AND " + F_RATING_COUNTS + ")))"
     )
 
 

@@ -45,9 +45,9 @@ from hivemind.store.pgstore.connection import (
 )
 from hivemind.store.pgstore.fleets import GET_FLEET, INSERT_FLEET, SELECT_FLEET_BY_NAME
 from hivemind.store.pgstore.pin_common import (
-    _PIN_COLUMNS,
-    _PIN_ORDER,
     LOCK_FLEET_PINS,
+    PIN_COLUMNS,
+    PIN_ORDER,
     PINNED_ENTRY_IDS,
     RESTORE_PIN,
     restore_fleet_pins,
@@ -63,8 +63,8 @@ SELECT f.id, f.name, f.created_at, f.merged_into, f.merged_at, f.phase, f.phase_
 """
 
 PINS_OF_FLEETS = f"""
-SELECT {_PIN_COLUMNS} FROM pins WHERE fleet_id = ANY($1::text[])
- ORDER BY {_PIN_ORDER}
+SELECT {PIN_COLUMNS} FROM pins WHERE fleet_id = ANY($1::text[])
+ ORDER BY {PIN_ORDER}
 """
 
 MOVE_ENTRIES = "UPDATE entries SET fleet_id = $2 WHERE fleet_id = $1 RETURNING id"
@@ -140,7 +140,7 @@ ENTRIES_IN_FLEET = (
 )
 
 MOVE_RETURNING_PINS = f"""
-SELECT {_PIN_COLUMNS} FROM pins
+SELECT {PIN_COLUMNS} FROM pins
  WHERE fleet_id = $1 AND entry_id = ANY($2::uuid[])
 """
 
@@ -195,9 +195,9 @@ MOVE_THESE_AGENTS = (
 )
 
 MOVE_PIN_CANDIDATES = f"""
-SELECT {_PIN_COLUMNS} FROM pins
+SELECT {PIN_COLUMNS} FROM pins
  WHERE (fleet_id = $1 AND entry_id = ANY($3::uuid[])) OR fleet_id = $2
- ORDER BY {_PIN_ORDER}
+ ORDER BY {PIN_ORDER}
 """
 
 REKEY_THESE_PINS = (

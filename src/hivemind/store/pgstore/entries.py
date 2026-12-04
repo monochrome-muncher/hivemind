@@ -29,10 +29,14 @@ from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.fleet_guards import refuse_merged, refuse_stale_author
 from hivemind.store.pgstore.rows import encode_entities, encode_sources, row_to_entry
 from hivemind.store.pgstore.sql_common import (
-    _ENTRY_COLUMNS,
-    _RATING_COUNTS,
+    DISABLE_JIT,
+    ENTRY_COLUMNS,
+    F_RATING_COUNTS,
+    FLAG_VERDICTS,
+    SELECT_ENTRY,
     filter_conditions,
     flagged_condition,
+    has_note,
     readable_clause,
     visibility_clause,
 )
@@ -50,17 +54,15 @@ INSERT INTO entries (
 """
 # ``created_at`` takes the schema's ``now()`` default.
 
-INSERT_ENTRY_RETURNING = INSERT_ENTRY.rstrip() + " RETURNING " + _ENTRY_COLUMNS
+INSERT_ENTRY_RETURNING = INSERT_ENTRY.rstrip() + " RETURNING " + ENTRY_COLUMNS
 
-SELECT_ENTRY = "SELECT " + _ENTRY_COLUMNS + " FROM entries WHERE id = $1"
-
-SELECT_ENTRIES = "SELECT " + _ENTRY_COLUMNS + " FROM entries WHERE id = ANY($1)"
+SELECT_ENTRIES = "SELECT " + ENTRY_COLUMNS + " FROM entries WHERE id = ANY($1)"
 
 # Reverse supersession link (PERF-1/STORE-2): served by the partial
 # ``entries_superseded_by_idx`` (migration 0008); the predicate below must
 # stay implied by the index's ``WHERE superseded_by IS NOT NULL``.
 SELECT_PREDECESSORS = (
-    "SELECT " + _ENTRY_COLUMNS + " FROM entries "
+    "SELECT " + ENTRY_COLUMNS + " FROM entries "
     "WHERE superseded_by = ANY($1) AND superseded_by IS NOT NULL"
 )
 
@@ -118,7 +120,7 @@ LOOKUP_STATE = "SELECT state FROM entries WHERE id = $1"
 
 WITHDRAW = (
     "UPDATE entries SET state = 'withdrawn', withdrawn_reason = $2, withdrawn_at = now() "
-    "WHERE id = $1 AND state = 'active' RETURNING " + _ENTRY_COLUMNS
+    "WHERE id = $1 AND state = 'active' RETURNING " + ENTRY_COLUMNS
 )
 
 # Restoring one withdrawn memory (ADR 0124). The row is locked first, so a
@@ -174,7 +176,7 @@ SELECT root FROM walk WHERE cur = $1::uuid LIMIT 1
 
 RESTORE = (
     "UPDATE entries SET state = 'active', withdrawn_reason = NULL, withdrawn_at = NULL "
-    "WHERE id = $1 AND state = 'withdrawn' AND redacted_at IS NULL RETURNING " + _ENTRY_COLUMNS
+    "WHERE id = $1 AND state = 'withdrawn' AND redacted_at IS NULL RETURNING " + ENTRY_COLUMNS
 )
 
 # ADR 0125: wipe every free-text field of a withdrawn memory in one UPDATE (the
@@ -191,7 +193,7 @@ REDACT = (
     "embedding = NULL, embedding_model = NULL, "
     "withdrawn_reason = CASE WHEN state = 'withdrawn' THEN $2 END, redacted_at = now() "
     "WHERE id = $1 AND state IN ('withdrawn', 'superseded') AND redacted_at IS NULL "
-    "RETURNING " + _ENTRY_COLUMNS
+    "RETURNING " + ENTRY_COLUMNS
 )
 
 REDACT_CLEAR_TSV = "UPDATE entries SET search_tsv = NULL WHERE id = $1"
@@ -210,7 +212,7 @@ REDACT_COUNT_WITHDRAW_REASONS = (
 REDACT_DROP_LINKS = "DELETE FROM entry_links WHERE from_id = $1"
 
 REDACT_COUNT_NOTES = (
-    "SELECT count(*) AS notes, count(*) FILTER (WHERE verdict IN ('stale', 'wrong')) AS flags "
+    f"SELECT count(*) AS notes, count(*) FILTER (WHERE verdict IN {FLAG_VERDICTS}) AS flags "
     "FROM feedbacks WHERE entry_id = $1 AND note IS NOT NULL AND btrim(note) <> ''"
 )
 
@@ -229,12 +231,12 @@ SELECT l.from_id, l.to_id, l.created_at AS linked_at, t.state,
     ON t.id = l.to_id
   LEFT JOIN entries s ON s.id = t.superseded_by
   LEFT JOIN LATERAL (
-       SELECT MAX(f.updated_at) FILTER (WHERE f.verdict IN ('stale', 'wrong')) AS newest_flag_at,
+       SELECT MAX(f.updated_at) FILTER (WHERE f.verdict IN {FLAG_VERDICTS}) AS newest_flag_at,
               MAX(f.updated_at) FILTER (
-                  WHERE f.verdict = 'helpful' AND coalesce(f.note, '') ~ '\\S'
+                  WHERE f.verdict = 'helpful' AND {has_note("f.note")}
               ) AS newest_noted_helpful_at
          FROM feedbacks f
-        WHERE f.entry_id = t.id AND {_RATING_COUNTS}) fb ON true
+        WHERE f.entry_id = t.id AND {F_RATING_COUNTS}) fb ON true
  WHERE l.from_id = ANY($1::uuid[])
  ORDER BY l.from_id, l.created_at, l.to_id
 """
@@ -435,7 +437,7 @@ class EntryStore(PgConnections):
         where = " AND ".join(clauses) if clauses else "TRUE"
         sql = (
             "SELECT "
-            + _ENTRY_COLUMNS
+            + ENTRY_COLUMNS
             + " FROM entries WHERE "
             + where
             + " ORDER BY created_at DESC, id DESC"
@@ -481,9 +483,8 @@ class EntryStore(PgConnections):
             ' GROUP BY t.tag ORDER BY active DESC, t.tag COLLATE "C"'
         )
         sql += f" LIMIT {_p(limit)}"
-        # JIT is off: compiling costs more than this scan saves.
         async with self._connection() as conn, conn.transaction(readonly=True):
-            await conn.execute("SET LOCAL jit = off")
+            await conn.execute(DISABLE_JIT)
             rows = await conn.fetch(sql, *params)
         return [
             TagCount(r["tag"], r["active"], r["newest"], r["flagged"], r["open_questions"])
