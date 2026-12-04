@@ -5,8 +5,10 @@ stays importable at container start."""
 
 from __future__ import annotations
 
+import getpass
 import hashlib
 import json
+import os
 import secrets
 from collections.abc import Mapping
 
@@ -55,6 +57,15 @@ async def insert_audit(
     await conn.execute(
         INSERT_AUDIT, actor_kind.value, actor, action.value, target, json.dumps(detail or {})
     )
+
+
+def default_actor() -> str:
+    """The CLI actor of an audit row: the OS user, unverified; the numeric uid when there is no
+    passwd entry, since the break-glass tools must still work in such containers."""
+    try:
+        return getpass.getuser()
+    except OSError, KeyError:
+        return f"uid:{os.getuid()}"
 
 
 def new_raw_key() -> str:

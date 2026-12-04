@@ -20,8 +20,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import getpass
-import os
 import sys
 import uuid
 from collections.abc import AsyncIterator, Callable, Mapping
@@ -46,6 +44,7 @@ from hivemind.store.credential_sql import (
     DELETE_AGENT_KEYS,
     ISSUE_AGENT_KEY,
     LOCK_AGENT_STATUS,
+    default_actor,
     insert_admin_key,
     insert_audit,
     key_hash,
@@ -137,15 +136,6 @@ async def _connection(dsn: str) -> AsyncIterator[asyncpg.Connection]:
 async def _transaction(dsn: str) -> AsyncIterator[asyncpg.Connection]:
     async with _connection(dsn) as conn, conn.transaction():
         yield conn
-
-
-def default_actor() -> str:
-    """The ``--actor`` default: the OS user, unverified; the numeric uid when there is no passwd
-    entry, since this break-glass tool must still work in such containers."""
-    try:
-        return getpass.getuser()
-    except OSError, KeyError:
-        return f"uid:{os.getuid()}"
 
 
 async def _audit(
