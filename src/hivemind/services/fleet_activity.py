@@ -8,7 +8,6 @@ answers are cached per key and window for ``ttl`` seconds, because the ratings s
 from __future__ import annotations
 
 import time
-from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -17,8 +16,9 @@ from hivemind.domain.access import TrustLevel, Visibility
 from hivemind.domain.activity import AgentDayActivity
 from hivemind.ports import MetricsPort
 from hivemind.services.activity import window_start
+from hivemind.services.ttl_cache import DEFAULT_MAX_SIZE, TtlCache
 
-CACHE_SIZE = 256
+CACHE_SIZE = DEFAULT_MAX_SIZE
 
 _CacheKey = tuple[Visibility, int, date]
 
@@ -35,17 +35,14 @@ class FleetActivityService:
         wall_clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._store = store
-        self._ttl = ttl
-        self._clock = clock
         self._wall_clock = wall_clock
-        self._cache: OrderedDict[_CacheKey, tuple[float, dict[str, Any]]] = OrderedDict()
-        # Bumped by invalidate(): a read that started before it must not cache its stale result.
-        self._generation = 0
+        self._cache: TtlCache[_CacheKey, dict[str, Any]] = TtlCache(
+            ttl, clock=clock, max_size=CACHE_SIZE
+        )
 
     def invalidate(self) -> None:
         """Drop the cached reports (after a merge, a cleanup, an owner change or a rename)."""
-        self._generation += 1
-        self._cache.clear()
+        self._cache.invalidate()
 
     async def report(self, visibility: Visibility, days: int) -> dict[str, Any]:
         """One zero-filled row per day of the window for each member of the key's home fleet that
@@ -60,19 +57,14 @@ class FleetActivityService:
         ):
             return _report(fleet_id, days, since, 0, [], [])
         key: _CacheKey = (visibility, days, now.date())
-        hit = self._cache.get(key)
-        if hit is not None and self._clock() - hit[0] < self._ttl:
-            return hit[1]
-        generation = self._generation
-        until = since + timedelta(days=days)
-        activity = await self._store.fleet_activity(fleet_id, since, until, visibility)
-        window = [since.date() + timedelta(days=i) for i in range(days)]
-        report = _report(fleet_id, days, since, activity.quiet, list(activity.days), window)
-        if generation == self._generation:
-            self._cache[key] = (self._clock(), report)
-            while len(self._cache) > CACHE_SIZE:
-                self._cache.popitem(last=False)
-        return report
+
+        async def load() -> dict[str, Any]:
+            until = since + timedelta(days=days)
+            activity = await self._store.fleet_activity(fleet_id, since, until, visibility)
+            window = [since.date() + timedelta(days=i) for i in range(days)]
+            return _report(fleet_id, days, since, activity.quiet, list(activity.days), window)
+
+        return await self._cache.get_or_load(key, load)
 
 
 def _report(
