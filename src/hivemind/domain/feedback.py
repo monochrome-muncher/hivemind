@@ -8,6 +8,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from hivemind.domain.entry import EntryState, Kind
+from hivemind.domain.tags import UNVERIFIED_TAG
 
 
 class Verdict(StrEnum):
@@ -32,10 +33,6 @@ def last_confirmed(
     if newest_flag_at is not None and newest_noted_helpful_at <= newest_flag_at:
         return None
     return newest_noted_helpful_at
-
-
-# Agents tag a claim they did not check themselves with this.
-UNVERIFIED_TAG = "unverified"
 
 
 def still_unverified(tags: Iterable[str], last_confirmed_at: datetime | None) -> bool:

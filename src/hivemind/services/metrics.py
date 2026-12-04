@@ -37,6 +37,7 @@ from hivemind.domain.health import (
     HealthCounts,
     NearCopy,
 )
+from hivemind.domain.tags import ANOMALY_TAG, DEAD_END_TAG, OPEN_QUESTION_TAG
 from hivemind.ports import Store
 
 logger = logging.getLogger(__name__)
@@ -81,9 +82,9 @@ def _ages(ages: Sequence[float]) -> usage.Ages:
 
 def _gap_tags(counts: dict[str, int]) -> dict[str, int]:
     return {
-        "anomaly": counts["gap_anomaly"],
-        "open-question": counts["gap_open_question"],
-        "dead-end": counts["gap_dead_end"],
+        ANOMALY_TAG: counts["gap_anomaly"],
+        OPEN_QUESTION_TAG: counts["gap_open_question"],
+        DEAD_END_TAG: counts["gap_dead_end"],
     }
 
 

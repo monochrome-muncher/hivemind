@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
+from hivemind.domain.tags import ALTERNATIVE_TAG, DEAD_END_TAG
+
 # A source ref that only names another entry (bare id, ``entry:<id>`` or ``.../entries/<id>``),
 # since ``sources`` has no entry type (ADR 0057). One pattern for the ``no_primary_source``
 # warning and the grounding metric, valid in Python and Postgres (matched case-insensitively).
@@ -67,7 +69,7 @@ class HealthCounts:
 OTHER_AGENTS = "other"
 
 # Entries tagged like this are the ones scouting should produce (ADR 0144).
-EXPLORATORY_TAGS = frozenset({"alternative", "dead-end"})
+EXPLORATORY_TAGS = frozenset({ALTERNATIVE_TAG, DEAD_END_TAG})
 
 
 @dataclass(frozen=True, slots=True)

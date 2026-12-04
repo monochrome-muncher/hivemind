@@ -12,7 +12,12 @@ from typing import NamedTuple
 from hivemind.domain.access import SCOPE_FLEET, Fleet
 from hivemind.domain.entry import Entry
 from hivemind.domain.pin import Pin
-from hivemind.domain.validation import MAX_PINS_PER_AGENT, MAX_PINS_PER_FLEET, InvalidInput
+from hivemind.domain.validation import (
+    ADMIN_ACTOR,
+    MAX_PINS_PER_AGENT,
+    MAX_PINS_PER_FLEET,
+    InvalidInput,
+)
 
 # Pins a merged fleet keeps at most: the fleet cap (ADR 0058).
 MERGE_PIN_LIMIT = MAX_PINS_PER_FLEET
@@ -25,9 +30,6 @@ DUPLICATE_LOOKUP_CAP = 2_000
 # `hnsw.max_scan_tuples` (1,156 ms for two 20-entry fleets at 200k entries). Past it the exact scan
 # costs more.
 EXACT_DUPLICATE_LOOKUP_MAX = 5_000
-
-# ``pinned_by`` of a pin the admin key placed: exempt from the per-agent cap.
-ADMIN_PINNER = "admin"
 
 
 class FleetMergeRefused(Exception):
@@ -270,7 +272,7 @@ def plan_pin_restore(
     over: list[DroppedPin] = []
     for d in ordered:
         agent_full = (
-            d.pinned_by != ADMIN_PINNER and per_agent.get(d.pinned_by, 0) >= MAX_PINS_PER_AGENT
+            d.pinned_by != ADMIN_ACTOR and per_agent.get(d.pinned_by, 0) >= MAX_PINS_PER_AGENT
         )
         if len(put) >= room or agent_full:
             over.append(d)

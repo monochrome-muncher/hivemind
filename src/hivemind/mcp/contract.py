@@ -6,6 +6,8 @@ One home for the text the agents read: the MCP server registers it
 a sentence moves it here first.
 """
 
+from hivemind.domain.validation import MAX_FEEDBACK_IDS, MAX_GET_IDS
+
 # The server's MCP ``instructions``: the core of the agent contract (SPEC
 # §5.2). Some harnesses keep them in the system prompt, which compaction
 # never removes; the hivemind skill (plugins/hivemind) has the full rules.
@@ -88,7 +90,7 @@ DESC_GET = (
     "reports with their notes, which often say what is true now. "
     "'see_also' lists entries this one links to and 'linked_from' the active "
     "entries that link to it. "
-    "To open several hits at once, pass 'entry_ids' (up to 10) instead of "
+    f"To open several hits at once, pass 'entry_ids' (up to {MAX_GET_IDS}) instead of "
     "'entry_id': the reply has 'entries' in the order asked and 'not_found' "
     "for ids you may not read."
 )
@@ -132,7 +134,7 @@ DESC_FEEDBACK = (
     "the entry and it held: say in the note what you checked (verified: ...). "
     "For stale or wrong, say in the note what is true now. Verdicts move "
     "ranking. For one verdict and note on several entries (every entry that "
-    "helped with one task), pass 'entry_ids' (up to 16) instead of 'entry_id': "
+    f"helped with one task), pass 'entry_ids' (up to {MAX_FEEDBACK_IDS}) instead of 'entry_id': "
     "all must be readable, or nothing is recorded."
 )
 

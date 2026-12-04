@@ -19,7 +19,6 @@ from hivemind.domain.agent_cleanup import AgentCleanupRecord
 from hivemind.domain.audit import AuditRecord
 from hivemind.domain.entry import Entry, EntryFilters, EntryState
 from hivemind.domain.feedback import (
-    UNVERIFIED_TAG,
     Feedback,
     ReliedOnChange,
     Verdict,
@@ -28,6 +27,7 @@ from hivemind.domain.feedback import (
 from hivemind.domain.fleet_merge import DroppedPin, FleetMergeRecord, plan_pin_restore
 from hivemind.domain.pin import Pin
 from hivemind.domain.succession import Succession
+from hivemind.domain.tags import UNVERIFIED_TAG
 from hivemind.domain.validation import utcnow
 from hivemind.memstore.helpers import copy_entry, count_for, last_confirmed_at
 

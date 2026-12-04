@@ -7,7 +7,7 @@ from typing import Any
 
 from hivemind.domain.access import TrustLevel, Visibility
 from hivemind.domain.entry import EntryFilters
-from hivemind.domain.feedback import UNVERIFIED_TAG
+from hivemind.domain.tags import UNVERIFIED_TAG
 from hivemind.domain.validation import is_valid_uuid
 
 # Every ``Entry`` column except ``embedding``: no reader needs the stored

@@ -19,6 +19,7 @@ class InvalidInput(ValueError):
 
 
 # -- pagination (SPEC §5.3) ---------------------------------------------------
+DEFAULT_PAGE_LIMIT = 50
 MAX_LIMIT = 100
 MAX_OFFSET = 10_000
 
@@ -57,7 +58,8 @@ MAX_FLEET_NAME_CHARS = 128
 AGENT_NAME_RE = re.compile(rf"[A-Za-z0-9][A-Za-z0-9._-]{{0,{MAX_AGENT_NAME_CHARS - 1}}}")
 # ADR 0033: identities built-in keys and runners write under; an agent registered as one would
 # read that identity's ``self`` entries.
-RESERVED_AGENT_NAMES = frozenset({"admin", "org", "dev", "shared"})
+ADMIN_ACTOR = "admin"  # what the admin key files its pins and feedback under (ADR 0060)
+RESERVED_AGENT_NAMES = frozenset({ADMIN_ACTOR, "org", "dev", "shared"})
 
 # A whole REST body in bytes: above the worst legitimate write (all caps hit, escaped).
 MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024
