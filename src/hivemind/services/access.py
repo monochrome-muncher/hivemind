@@ -48,7 +48,7 @@ from hivemind.domain.validation import (
 from hivemind.ports import Authenticator, Credential, Store
 from hivemind.services.audit import actor_kind_of, record_admin_action, with_former_names
 from hivemind.services.errors import NameTaken, PermissionDenied
-from hivemind.services.guards import require_admin
+from hivemind.services.guards import require_admin, require_own_agent
 
 _NAME_TAKEN = "agent name is already taken (names are never reused; pick another name)"
 
@@ -245,16 +245,10 @@ class AccessService:
         ``active``. An admin's key replacement (ADR 0108) clears the lock. Agent keys only; the
         audit row is written with the lock. ``False``, nothing changed, if the key was replaced
         or locked meanwhile."""
-        if (
-            credential.is_admin
-            or credential.is_org
-            or credential.agent_name is None
-            or credential.key_id is None
-        ):
+        name = require_own_agent(credential, "locking a key", allow_dormant=True)
+        if credential.key_id is None:
             raise PermissionDenied("locking a key requires an agent key")
-        return await self.require_authenticator().lock_agent_key(
-            credential.agent_name, key_id=credential.key_id
-        )
+        return await self.require_authenticator().lock_agent_key(name, key_id=credential.key_id)
 
     async def create_fleet(self, name: str, credential: Credential) -> Fleet:
         """Create a named fleet."""

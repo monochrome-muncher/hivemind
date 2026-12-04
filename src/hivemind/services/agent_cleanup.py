@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from hivemind.domain.access import Agent, InvalidAgentStatus, TrustLevel, Visibility
+from hivemind.domain.access import Agent, InvalidAgentStatus, Visibility
 from hivemind.domain.agent_cleanup import (
     CLEANUP_LIST_LIMIT,
     AgentCleanupRecord,
@@ -28,7 +28,7 @@ from hivemind.domain.validation import utcnow
 from hivemind.ports import Credential, Store
 from hivemind.services.audit import audit_unpins, record_admin_action
 from hivemind.services.errors import PermissionDenied
-from hivemind.services.guards import require_admin, require_agent
+from hivemind.services.guards import require_admin, require_agent, require_own_agent
 
 logger = logging.getLogger(__name__)
 
@@ -81,18 +81,6 @@ class AgentCleanupService:
             except Exception:  # a cache drop must not fail a cleanup that committed
                 logger.warning("agent cleanup change hook failed", exc_info=True)
 
-    @staticmethod
-    def _require_agent(credential: Credential) -> str:
-        """The signed-in agent's name; the admin and org keys have none (ADR 0095). A dormant
-        (level 0) agent can do nothing (SPEC §12.2), the cleanup included."""
-        if credential.is_admin or credential.is_org or credential.agent_name is None:
-            raise PermissionDenied("cleaning up your own work requires an agent key")
-        if credential.trust_level is TrustLevel.UNTRUSTED:
-            raise PermissionDenied(
-                "a dormant (untrusted, level 0) agent can do nothing; ask your admin"
-            )
-        return credential.agent_name
-
     async def preview(
         self,
         agent_name: str,
@@ -111,7 +99,7 @@ class AgentCleanupService:
     ) -> CleanupPreview:
         """``preview`` for the signed-in agent's own work (ADR 0118): every author it owns
         (ADR 0113) and its own ratings."""
-        name = self._require_agent(credential)
+        name = require_own_agent(credential, "cleaning up your own work")
         return await self._preview(
             name, credential.owned_authors, since, until, credential.visibility()
         )
@@ -175,7 +163,7 @@ class AgentCleanupService:
     ) -> CleanupOutcome:
         """``cleanup`` for the signed-in agent's own work (ADR 0118): marked ``self_service``,
         audited as the agent's own act with ``via: "portal"``; no revoke."""
-        name = self._require_agent(credential)
+        name = require_own_agent(credential, "cleaning up your own work")
         return await self._apply(
             name,
             credential,
@@ -321,7 +309,7 @@ class AgentCleanupService:
         """Undo one of the agent's own cleanups from the portal (ADR 0118), audited with
         ``via: "portal"``. Another agent's is ``UnknownAgentCleanup`` (the portal says nothing of
         it); an admin-run one is ``PermissionDenied``. The store's newest-standing rule applies."""
-        name = self._require_agent(credential)
+        name = require_own_agent(credential, "cleaning up your own work")
         record = await self._store.get_agent_cleanup(cleanup_id)
         if record is None or record.agent != name:
             raise UnknownAgentCleanup(f"unknown agent cleanup: {cleanup_id}")
@@ -380,7 +368,7 @@ class AgentCleanupService:
     async def list_own(self, credential: Credential) -> list[CleanupView]:
         """The agent's own cleanups, newest first, admin-run ones too (they explain why memories
         went and block an older undo), each with whether the portal can undo it now (ADR 0118)."""
-        name = self._require_agent(credential)
+        name = require_own_agent(credential, "cleaning up your own work")
         records = await self._store.list_agent_cleanups(CLEANUP_LIST_LIMIT, agent=name)
         views = []
         for record in records:

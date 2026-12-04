@@ -6,7 +6,6 @@ A fleet name or an entry id reaches the answer only if the key can read it.
 
 from __future__ import annotations
 
-from hivemind.domain.access import TrustLevel
 from hivemind.domain.audit import AuditFilters
 from hivemind.domain.history import (
     HistoryContext,
@@ -18,7 +17,7 @@ from hivemind.domain.history import (
 )
 from hivemind.ports import Credential, Store
 from hivemind.services.chain import get_visible_entries
-from hivemind.services.errors import PermissionDenied
+from hivemind.services.guards import require_own_agent
 
 
 class AgentHistoryService:
@@ -30,13 +29,7 @@ class AgentHistoryService:
     ) -> list[HistoryItem]:
         """The agent's history, newest first; ``before`` is the last row id of the previous page.
         A dormant (level 0) agent is refused (SPEC §12.2)."""
-        name = credential.agent_name
-        if credential.is_admin or credential.is_org or name is None:
-            raise PermissionDenied("reading an agent's own history requires an agent key")
-        if credential.trust_level is TrustLevel.UNTRUSTED:
-            raise PermissionDenied(
-                "a dormant (untrusted, level 0) agent can do nothing; ask your admin"
-            )
+        name = require_own_agent(credential, "reading an agent's own history")
         predecessors = tuple(credential.inherits_from)
         former = await self._store.former_agent_names((name, *predecessors))
         own_former = former[name]
