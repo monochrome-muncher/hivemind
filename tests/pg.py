@@ -5,7 +5,7 @@ about 90 ms of lock, advisory-lock and index checks to learn that nothing
 was outstanding. ``ensure_migrated`` runs the full ``migrate`` the first
 time a process asks for a ``(dsn, dim)``; after that it only reads yoyo's
 table, and migrates again if the schema is no longer at head or at the
-dim. ``tests/integration/test_migration.py`` drops the schema and leaves
+dim. ``tests/integration/migrations`` drops the schema and leaves
 the pool at other revisions, so the memo alone would not be safe.
 
 The memo is per process, so under pytest-xdist each worker (with its own
