@@ -8,7 +8,7 @@ from hivemind.domain.pin import Pin, PinRefusal, PinWrite, pin_refusal
 from hivemind.domain.validation import is_valid_uuid
 from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.fleet_guards import refuse_merged, refuse_stale_author
-from hivemind.store.pgstore.pin_common import _PIN_COLUMNS, _PIN_ORDER, LOCK_FLEET_PINS
+from hivemind.store.pgstore.pin_common import LOCK_FLEET_PINS, PIN_COLUMNS, PIN_ORDER
 from hivemind.store.pgstore.rows import row_to_pin
 
 INSERT_PIN = """
@@ -20,8 +20,8 @@ RETURNING fleet_id, entry_id, pinned_by, pinned_at, (xmax = 0) AS created
 DELETE_PIN = "DELETE FROM pins WHERE fleet_id = $1 AND entry_id = $2"
 
 LIST_PINS = f"""
-SELECT {_PIN_COLUMNS} FROM pins WHERE fleet_id = $1
- ORDER BY {_PIN_ORDER}
+SELECT {PIN_COLUMNS} FROM pins WHERE fleet_id = $1
+ ORDER BY {PIN_ORDER}
 """
 
 

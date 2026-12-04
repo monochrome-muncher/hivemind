@@ -11,9 +11,9 @@ from hivemind.domain.fleet_merge import DroppedPin, plan_pin_restore
 # ADR 0058: the per-fleet advisory lock makes the pin cap check and the insert atomic.
 LOCK_FLEET_PINS = "SELECT pg_advisory_xact_lock(hashtextextended('hivemind.pins:' || $1, 0))"
 
-_PIN_COLUMNS = "fleet_id, entry_id, pinned_by, pinned_at"
+PIN_COLUMNS = "fleet_id, entry_id, pinned_by, pinned_at"
 
-_PIN_ORDER = "pinned_at DESC, entry_id"
+PIN_ORDER = "pinned_at DESC, entry_id"
 
 PINNED_ENTRY_IDS = "SELECT entry_id, pinned_by FROM pins WHERE fleet_id = $1"
 
