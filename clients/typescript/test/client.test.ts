@@ -3,7 +3,7 @@ import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 import { AuthenticationError, Hivemind, HivemindError, INSTRUCTIONS as SHIPPED_INSTRUCTIONS, REMINDER } from "../dist/index.js";
 import { aiSdkTools, systemPrompt } from "../dist/ai-sdk.js";
-import { GOOD_KEY, INSTRUCTIONS, LOCKED_DETAIL, LOCKED_KEY, startFakeHive, type FakeHive } from "./fake-server.js";
+import { GOOD_KEY, INSTRUCTIONS, LOCKED_DETAIL, LOCKED_KEY, TOOLS, startFakeHive, type FakeHive } from "./fake-server.js";
 
 const ENV = ["HIVEMIND_MCP_URL", "HIVEMIND_API_KEY"] as const;
 
@@ -38,6 +38,14 @@ describe("connect", () => {
     assert.equal(fake.calls[0]?.name, "hive_whoami");
   });
 
+  it("lists every page of tools", async () => {
+    await using hive = await connect();
+    assert.deepEqual(
+      hive.tools.map((t) => t.name),
+      TOOLS.map((t) => t.name),
+    );
+  });
+
   it("reads the environment", async () => {
     process.env.HIVEMIND_MCP_URL = fake.url;
     process.env.HIVEMIND_API_KEY = GOOD_KEY;
@@ -50,6 +58,17 @@ describe("connect", () => {
     process.env.HIVEMIND_API_KEY = "hm_wrong";
     await using hive = await connect();
     assert.equal(hive.whoami.key_kind, "agent");
+  });
+
+  it("falls back to the environment for an empty option", async () => {
+    process.env.HIVEMIND_MCP_URL = fake.url;
+    process.env.HIVEMIND_API_KEY = GOOD_KEY;
+    await using hive = await Hivemind.connect({ url: "", apiKey: "" });
+    assert.equal(hive.whoami.name, "fake-agent");
+  });
+
+  it("names the variable when an empty option has no fallback", async () => {
+    await assert.rejects(Hivemind.connect({ url: "", apiKey: GOOD_KEY }), /HIVEMIND_MCP_URL/);
   });
 
   it("names the missing variable", async () => {
@@ -151,6 +170,7 @@ describe("text and formats", () => {
     await using hive = await connect();
     const [a] = hive.anthropicTools();
     assert.deepEqual(Object.keys(a ?? {}).sort(), ["description", "input_schema", "name"]);
+    assert.deepEqual(a?.input_schema, hive.tools[0]?.inputSchema);
     const [o] = hive.openaiTools();
     assert.equal(o?.type, "function");
     assert.equal(o?.function.name, hive.tools[0]?.name);
@@ -158,6 +178,25 @@ describe("text and formats", () => {
     const [r] = hive.openaiResponsesTools();
     assert.deepEqual(Object.keys(r ?? {}).sort(), ["description", "name", "parameters", "type"]);
     assert.equal(r?.name, hive.tools[0]?.name);
+  });
+});
+
+describe("tool definitions", () => {
+  it("leave the input schema as the server sent it", async () => {
+    await using hive = await connect();
+    const sent = TOOLS.map((t) => t.inputSchema);
+    assert.deepEqual(hive.anthropicTools().map((t) => t.input_schema), sent);
+    assert.deepEqual(hive.openaiTools().map((t) => t.function.parameters), sent);
+    assert.deepEqual(hive.openaiResponsesTools().map((t) => t.parameters), sent);
+  });
+
+  it("are copies the caller can change", async () => {
+    await using hive = await connect();
+    const before = structuredClone(hive.tools);
+    (hive.anthropicTools()[1]?.input_schema.properties as Record<string, unknown>).extra = 1;
+    (hive.openaiTools()[1]?.function.parameters.properties as Record<string, unknown>).extra = 1;
+    (hive.openaiResponsesTools()[1]?.parameters.properties as Record<string, unknown>).extra = 1;
+    assert.deepEqual(hive.tools, before);
   });
 });
 

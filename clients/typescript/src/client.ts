@@ -44,8 +44,12 @@ export interface ConnectOptions {
   apiKey?: string;
 }
 
+const CONNECT_TIMEOUT_MS = 30_000;
+const REPLY_TIMEOUT_MS = 300_000;
+const REPLY_WAIT = { timeout: REPLY_TIMEOUT_MS };
+
 function setting(value: string | undefined, variable: string): string {
-  const resolved = value ?? process.env[variable];
+  const resolved = value || process.env[variable];
   if (!resolved) {
     throw new Error(`Hivemind needs ${variable} (or the matching connect option)`);
   }
@@ -66,6 +70,19 @@ function parsed(text: string): unknown {
   } catch {
     return undefined;
   }
+}
+
+async function listAllTools(client: Client): Promise<ToolDefinition[]> {
+  const tools: ToolDefinition[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await client.listTools({ cursor }, REPLY_WAIT);
+    for (const tool of page.tools) {
+      tools.push({ name: tool.name, description: tool.description ?? "", inputSchema: tool.inputSchema });
+    }
+    cursor = page.nextCursor;
+  } while (cursor);
+  return tools;
 }
 
 /** Keeps why the server answered 401: the MCP SDK reports only the status. */
@@ -114,13 +131,8 @@ export class Hivemind implements AsyncDisposable {
       fetch: rejection.fetch,
     });
     try {
-      await client.connect(transport);
-      const listed = await client.listTools();
-      const tools = listed.tools.map((t) => ({
-        name: t.name,
-        description: t.description ?? "",
-        inputSchema: t.inputSchema as Record<string, unknown>,
-      }));
+      await client.connect(transport, { timeout: CONNECT_TIMEOUT_MS });
+      const tools = await listAllTools(client);
       const hive = new Hivemind(client, rejection, tools, {} as WhoAmI);
       await hive.refreshWhoami();
       return hive;
@@ -143,7 +155,7 @@ export class Hivemind implements AsyncDisposable {
   private async callText(name: string, args: Record<string, unknown>): Promise<string> {
     let result: Awaited<ReturnType<Client["callTool"]>>;
     try {
-      result = await this.client.callTool({ name, arguments: args });
+      result = await this.client.callTool({ name, arguments: args }, undefined, REPLY_WAIT);
     } catch (error) {
       await this.rejection.throwIfSeen();
       throw error;
