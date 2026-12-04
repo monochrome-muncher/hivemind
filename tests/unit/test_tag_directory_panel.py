@@ -2,24 +2,19 @@
 
 from __future__ import annotations
 
-import json
 import re
 import shutil
-import subprocess
 
 import pytest
 
 from hivemind.admin.app import STATIC_DIR as ADMIN_STATIC
 from hivemind.portal.app import SHARED_MODULES
 from hivemind.portal.app import STATIC_DIR as PORTAL_STATIC
+from tests.node import run_module_json
 
 
 def _tagdir(script: str) -> object:
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (ADMIN_STATIC / "tagdir.js").as_uri()],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    return json.loads(out.stdout)
+    return run_module_json(script, (ADMIN_STATIC / "tagdir.js").as_uri())
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

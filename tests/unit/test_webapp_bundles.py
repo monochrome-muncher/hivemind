@@ -4,8 +4,8 @@ Both runners are built on the same proxy app and ship a static bundle under
 the same rules: a refused call never reaches the API, every response carries
 the security headers and is revalidated, the page has no inline script, no
 script writes HTML, and every API call a script makes is on the allowlist.
-Each runner's own routes, files and links are pinned in ``test_admin_panel.py``
-and ``test_portal.py``.
+Each runner's own routes, files and links are pinned in ``test_admin_proxy.py``,
+``test_admin_static_js.py`` and ``test_portal.py``.
 """
 
 from __future__ import annotations

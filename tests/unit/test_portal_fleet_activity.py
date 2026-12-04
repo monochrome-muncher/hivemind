@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import shutil
-import subprocess
 from datetime import timedelta
 from pathlib import Path
 
@@ -20,6 +18,7 @@ from hivemind.ports import Credential
 from hivemind.services.fleet_activity import CACHE_SIZE, FleetActivityService
 from tests.builders import make_hivemind_app
 from tests.fakes import FIXED_NOW, make_client, make_clock, make_embedder
+from tests.node import run_module_json
 
 CAROL = {"X-API-Key": "key-carol"}
 LONE = {"X-API-Key": "key-lone"}  # no home fleet
@@ -178,11 +177,7 @@ def _chart_script(tmp_path: Path, script: str) -> object:
         ADMIN_STATIC / "charts.js",
     ):
         shutil.copy(source, tmp_path / source.name)
-    out = subprocess.run(
-        ["node", "--input-type=module", "-e", script, (tmp_path / "fleetchart.js").as_uri()],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    return json.loads(out.stdout)
+    return run_module_json(script, (tmp_path / "fleetchart.js").as_uri())
 
 
 AGENTS_JS = """
