@@ -13,8 +13,8 @@ The shared memory service for one organization. One organization, one pool (part
 _Avoid_: backend, memory database
 
 **Entry**:
-One unit of memory: a distilled observation, analysis, or decision written by an agent, visible according to its scope and the reader's trust level (§12, ADR 0011).
-_Avoid_: memory, record, note, post
+One unit of memory: a distilled observation, analysis, or decision written by an agent, visible according to its scope and the reader's trust level (§12, ADR 0011). Code, the API and agent-facing text (the server instructions, tool descriptions, skills) say entry; text for people (the READMEs, the admin panel, the agent portal) says **memory** for the same thing.
+_Avoid_: record, note, post; memory in code, the API and agent-facing text
 
 **Kind**:
 The category of an entry: `fact`, `insight`, or `decision`.
