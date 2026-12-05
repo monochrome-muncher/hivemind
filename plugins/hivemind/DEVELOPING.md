@@ -65,7 +65,7 @@ reminder that survives compaction and new sessions.
 | Antigravity | `../antigravity/mcp_config.json`, with the URL and key filled in when the user turns the plugin on (stored in `~/.gemini/config/config.json`) | the plugin | the plugin's always-on rule, plus its `SessionStart` hook |
 | GitHub Copilot CLI | the user's `~/.copilot/mcp-config.json` (the whole `url` cannot come from the environment; the key can) | the plugin | the plugin's `SessionStart` hook, plus the `~/.copilot/copilot-instructions.md` instruction block |
 | Cursor | the user's `~/.cursor/mcp.json` with `${env:…}` references (plugin MCP variables are set by team admins, so the plugin ships none) | the plugin (a local plugin in `~/.cursor/plugins/local/hivemind`, or from a marketplace) | the user rule `~/.cursor/rules/hivemind.mdc` that setup writes (the plugin's own rule never loaded in the live check), plus the plugin's `sessionStart` hook and the user `stop` hook in `~/.cursor/hooks.json`, which runs a copy of the stop script in `~/.cursor/hooks/` |
-| Junie | the user's `~/.junie/mcp/mcp.json` with the literal URL and key (Junie expands no `${VAR}`) | the plugin (installed from the Claude Code marketplace) | the plugin's `guidelines/hivemind.md` (always in the guidelines), plus the `Stop` hook |
+| Junie | the plugin's `.mcp.json` (the Claude Code one) on Junie 26.11.4 and later, which expand its `${VAR}`s; before that, the user's `~/.junie/mcp/mcp.json` with the literal URL and key (a user `hivemind` entry wins on either) | the plugin (installed from the Claude Code marketplace) | the plugin's `guidelines/hivemind.md` (always in the guidelines), plus the `Stop` hook |
 
 Everything the setup skill tells an agent to do for one harness lives in
 that harness's file under `skills/hivemind-setup/references/`, and how
@@ -287,7 +287,7 @@ writes is one its update file passes to the drift check.
     keeps it to one reminder.
   - *Rule.* `rules/AGENTS.md` is put into every system prompt as a user
     rule while the plugin is on.
-- **Junie** (JetBrains' coding agent; checked with Junie CLI 26.9.7 and 26.11.1 on
+- **Junie** (JetBrains' coding agent; checked with Junie CLI 26.9.7, 26.11.1 and 26.11.4 on
   Linux against a mock OpenAI-compatible model and a local
   `hivemind-mcp-http`).
   - *Install.* Junie reads Claude-style marketplaces, so the root
@@ -301,16 +301,19 @@ writes is one its update file passes to the drift check.
     path; GitHub URLs are documented but were not tried. A Git extension
     updates only when the user picks Update in the Installed tab; a
     local-directory one refreshes on start. No Junie manifest is needed.
-  - *MCP server.* The user config is `~/.junie/mcp/mcp.json` (a project
-    `.junie/mcp/mcp.json` must never hold the key). **Junie expands no
-    `${VAR}` in `url` or `headers`**: a `${HIVEMIND_MCP_URL}` url went to
-    localhost:80 and a `Bearer ${HIVEMIND_API_KEY}` header got 401. So the
-    file holds the literal URL and key, mode 600 in a 700 folder, and the
+  - *MCP server.* **Junie 26.11.4 (4231.3) expands `${VAR}` in `url` and
+    `headers`** from the environment it starts with, so the extension's
+    own `.mcp.json` connects when both variables are exported. Earlier
+    releases expand none: a `${HIVEMIND_MCP_URL}` url went to localhost:80
+    and a `Bearer ${HIVEMIND_API_KEY}` header got 401. There the user config
+    `~/.junie/mcp/mcp.json` (a project `.junie/mcp/mcp.json` must never hold
+    the key) holds the literal URL and key, mode 600 in a 700 folder, and the
     setup skill writes it with the key-hygiene rules (it shows the change
     first and prefers that the user writes the key). The server must be
     named `hivemind`. When a user `hivemind` entry exists the extension's
     own `.mcp.json` is shown as "mcp (ignored due to conflict)"; without
-    one it tries localhost:80 and fails harmlessly (no key sent). The
+    one, a release before 26.11.4 tries localhost:80 and fails harmlessly
+    (no key sent). The
     model sees `mcp_hivemind_hive_whoami`; Junie's UI shows
     `hivemind/hive_whoami`.
   - *Capability filter.* Before each step Junie makes a separate model

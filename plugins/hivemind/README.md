@@ -184,8 +184,8 @@ Add `--ref v<version>` to stay on one release. This works from
 Gemini CLI 0.70.0 to 0.71.1 can't install or update any extension from a
 Git URL (the error mentions `GIT_CONFIG_SYSTEM`; it's a Gemini CLI bug,
 [google-gemini/gemini-cli#30416](https://github.com/google-gemini/gemini-cli/issues/30416)).
-With those versions, clone the repository and link the clone; `git pull`
-in that folder updates it:
+0.72.0 fixed it, so upgrade Gemini CLI, or clone the repository and link
+the clone; `git pull` in that folder updates it:
 
 ```sh
 git clone https://github.com/monochrome-muncher/hivemind.git ~/hivemind
@@ -273,12 +273,14 @@ In the Junie CLI's prompt (Junie reads the same marketplace as Claude Code):
 
 Search for `hivemind`, choose Install, then "User level". The plugin
 brings the skills, the end-of-session reminder and a small guidelines
-file that keeps Junie aware of Hivemind. It does not bring a working
-connection: Junie does not fill in `${…}` variables in a server's address
-or header, so you put the address and key in `~/.junie/mcp/mcp.json` once
-(see [Setting it up by hand](#setting-it-up-by-hand)), or let the setup
-in step 2 do it. Checked with Junie CLI 26.9.7 and 26.11.1 (with a local copy of the
-repository; GitHub addresses are documented by Junie but were not tried).
+file that keeps Junie aware of Hivemind. On Junie 26.11.4 and later it
+also brings the connection, built from the two variables in
+[Setting it up by hand](#setting-it-up-by-hand). Older Junie releases do
+not fill in `${…}` variables in a server's address or header, so there
+you put the address and key in `~/.junie/mcp/mcp.json` once, or let the
+setup in step 2 do it. Checked with Junie CLI 26.9.7, 26.11.1 and 26.11.4
+(with a local copy of the repository; GitHub addresses are documented by
+Junie but were not tried).
 The Junie plugin inside JetBrains IDEs and the JetBrains AI Assistant chat
 are not tested: see
 [the setup skill's Junie notes](skills/hivemind-setup/references/junie.md).
@@ -555,10 +557,13 @@ export HIVEMIND_API_KEY="hm_…"   # the org key at first, the agent key once ac
         Authorization: "Bearer ${HIVEMIND_API_KEY}"
   ```
 
-- **Junie**: the address and the key go, as plain text, in
-  `~/.junie/mcp/mcp.json`, because Junie does not read them from the
-  environment. Make the file private (`chmod 600`, and `chmod 700` for
-  `~/.junie/mcp`) and never use a project's `.junie/mcp/mcp.json`:
+- **Junie**: on 26.11.4 and later, the shell that starts `junie`; the
+  plugin builds the connection from both variables. Older releases do not
+  read them from the environment, so there the address and the key go, as
+  plain text, in `~/.junie/mcp/mcp.json` (an entry there also wins over
+  the plugin's on 26.11.4). Make the file private (`chmod 600`, and
+  `chmod 700` for `~/.junie/mcp`) and never use a project's
+  `.junie/mcp/mcp.json`:
 
   ```json
   {"mcpServers": {"hivemind": {"url": "https://hivemind.example.org/mcp",
@@ -739,8 +744,9 @@ How well it works depends on the agent:
   incognito by restraint (the launcher says so). Start Cursor from that
   terminal (`hivemind-incognito cursor .`).
 - **Junie**: the tools aren't loaded, as long as the connection is the
-  `hivemind` entry in `~/.junie/mcp/mcp.json` described above. The
-  launcher starts Junie with `--mcp-default-locations=false`, which also
+  plugin's own (26.11.4 and later) or the `hivemind` entry in
+  `~/.junie/mcp/mcp.json` described above. The launcher unsets the two
+  variables and starts Junie with `--mcp-default-locations=false`, which also
   turns off your **other** MCP servers for that session, and with the
   incognito text as extra guidelines.
 - **Hermes**: the tools aren't loaded once you add
