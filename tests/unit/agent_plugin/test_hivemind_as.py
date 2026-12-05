@@ -146,14 +146,24 @@ def test_hivemind_as_auto_picks_the_longest_mapped_folder(tmp_path: Path) -> Non
 def test_hivemind_as_refuses_unsafe_profiles(tmp_path: Path) -> None:
     env, config = _profiles(tmp_path, "codex")
     _key_file(config / "codex.client.env", "hm_client")
-    (config / "codex.client.env").chmod(0o640)
-    out = _switch(env, tmp_path, "client", "codex", check=False)
-    assert out.returncode == 2 and "chmod 600" in out.stderr and out.stdout == ""
+    for mode in (0o640, 0o604, 0o620, 0o602):
+        (config / "codex.client.env").chmod(mode)
+        out = _switch(env, tmp_path, "client", "codex", check=False)
+        assert out.returncode == 2 and "chmod 600" in out.stderr and out.stdout == "", oct(mode)
     for name in ("../client", ".hidden", "a b"):
         out = _switch(env, tmp_path, name, "codex", check=False)
         assert out.returncode == 2 and "profile name" in out.stderr
     out = _switch(env, tmp_path, "missing", "codex", check=False)
     assert out.returncode == 2 and "no profile file" in out.stderr
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="giving a file to another user needs root")
+def test_hivemind_as_refuses_a_profile_another_user_owns(tmp_path: Path) -> None:
+    env, config = _profiles(tmp_path, "codex")
+    _key_file(config / "codex.client.env", "hm_client")
+    os.chown(config / "codex.client.env", 65534, 65534)
+    out = _switch(env, tmp_path, "client", "codex", check=False)
+    assert out.returncode == 2 and "another user" in out.stderr and out.stdout == ""
 
 
 def test_hivemind_as_lists_profile_names_only(tmp_path: Path) -> None:
