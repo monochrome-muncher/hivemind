@@ -2,7 +2,7 @@
 
 Runs the real ``OpenAICompatExtractor`` against a *live*
 OpenAI-compatible chat endpoint (the ``HIVEMIND_EXTRACTOR_*`` env vars;
-dev/test: ``http://localhost:8080/v1``, model ``qwen3.8-27b``, API key
+dev/test: ``http://localhost:8002/v1``, model ``qwen3.8-27b``, API key
 ``dummy``). Skips cleanly when extraction is off (the endpoint is
 unset — ADR 0016's optional stance) or the endpoint is unreachable, so
 ``uv run pytest`` stays green on a machine without a chat service.

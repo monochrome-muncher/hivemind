@@ -24,7 +24,7 @@ $(call dev_default,HIVEMIND_STRICT_ENV,true)
 # Entity extraction (ADR 0016, SPEC §13): empty endpoint = OFF (empty
 # `entities`, no LLM cost). Best-effort: a failure never blocks a write.
 # Enable per target, e.g.
-#   make api HIVEMIND_EXTRACTOR_ENDPOINT=http://localhost:8080/v1 \
+#   make api HIVEMIND_EXTRACTOR_ENDPOINT=http://localhost:8002/v1 \
 #            HIVEMIND_EXTRACTOR_MODEL=qwen3.8-27b HIVEMIND_EXTRACTOR_API_KEY=dummy
 $(call dev_default,HIVEMIND_EXTRACTOR_ENDPOINT,)
 $(call dev_default,HIVEMIND_EXTRACTOR_MODEL,)

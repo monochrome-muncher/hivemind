@@ -123,7 +123,7 @@ authority. Long explanations sit in the notes under the table.
   The extractor is **optional and best effort**. Unset, extraction is off:
   entries land with empty `entities` and there is no LLM cost. A failed
   extraction **never** blocks a write; the entry lands without facets. For
-  dev and test use `http://localhost:8080/v1` (`qwen3.8-27b`, key `dummy`).
+  dev and test use `http://localhost:8002/v1` (`qwen3.8-27b`, key `dummy`).
 - **Structured output** (`HIVEMIND_EXTRACTOR_STRUCTURED_OUTPUT`). It needs
   an endpoint with JSON-schema guided decoding (vLLM, llama.cpp server,
   Ollama, OpenAI). A server that rejects it (HTTP 400 or 422) gets plain
