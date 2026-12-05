@@ -1,4 +1,4 @@
-// Hivemind admin panel: fleet dialogs, phase, pins, and the Fleets list (ADR 0029).
+// Hivemind admin panel: fleet dialogs, phase, pins, and the Fleets list.
 // Everything API-sourced is rendered with textContent (see core.js).
 
 import {

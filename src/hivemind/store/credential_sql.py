@@ -28,7 +28,7 @@ COUNT_DEAD_CREDENTIALS = f"SELECT count(*) FROM credentials c WHERE {DEAD_CREDEN
 ORG_KEY_LOCK = "SELECT pg_advisory_xact_lock(hashtext('hivemind:org-key'))"
 LOCK_AGENT_STATUS = "SELECT status FROM agents WHERE name = $1 FOR NO KEY UPDATE"
 
-# Key management (ADR 0012).
+# Key management.
 ISSUE_ADMIN_KEY = "INSERT INTO credentials (key_hash, kind, user_id) VALUES ($1, 'admin', $2)"
 ISSUE_ORG_KEY = "INSERT INTO credentials (key_hash, kind, user_id) VALUES ($1, 'org', $2)"
 ISSUE_AGENT_KEY = (

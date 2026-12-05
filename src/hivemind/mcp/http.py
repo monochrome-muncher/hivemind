@@ -252,7 +252,6 @@ async def _send_json(
     payload: dict[str, str],
     extra_headers: tuple[tuple[bytes, bytes], ...] = (),
 ) -> None:
-    """A minimal ASGI JSON response."""
     await _send_response(send, status, json.dumps(payload).encode(), extra_headers=extra_headers)
 
 
@@ -293,7 +292,6 @@ def build_http_app(
     """Build the streamable-HTTP ASGI app: shared services, credential per request."""
     from hivemind.extractor import build_extractor
 
-    # Opt-in (ADR 0104).
     metrics = McpMetrics() if settings.mcp_metrics_enabled else None
     services = build_services_for(
         settings,

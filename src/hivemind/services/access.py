@@ -251,7 +251,6 @@ class AccessService:
         return await self.require_authenticator().lock_agent_key(name, key_id=credential.key_id)
 
     async def create_fleet(self, name: str, credential: Credential) -> Fleet:
-        """Create a named fleet."""
         require_admin(credential)
         validate_fleet_name(name)
         fleet = await self._store.create_fleet(name)

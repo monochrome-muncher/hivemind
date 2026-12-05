@@ -1,4 +1,4 @@
-// Hivemind admin panel: the Overview landing view (ADR 0029).
+// Hivemind admin panel: the Overview landing view.
 // The Needs you row first, then the pending queue, KPI tiles, the activity chart, and short leaderboards.
 
 import {

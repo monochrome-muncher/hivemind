@@ -39,9 +39,9 @@ class HivemindApp:
     store: Store
     embedder: Embedder
     authenticator: Authenticator
-    # Dev-mode credentials sit at trust level 0 (ADR 0082).
+    # When true, a dev-mode credential sits at trust level 0 (ADR 0082).
     require_stored_keys: bool = False
-    # Days without key use before an agent shows as idle (ADR 0110).
+    # Days without key use before an agent shows as idle.
     idle_agent_days: int = 30
 
 
@@ -60,7 +60,6 @@ class ApiError(Exception):
 
 
 def api_error(status_code: int, code: str, message: str) -> ApiError:
-    """Build an ApiError."""
     return ApiError(status_code, code, message)
 
 
@@ -89,7 +88,6 @@ async def require_credential(request: Request) -> Credential:
         raise api_error(401, CODE_KEY_LOCKED, KEY_LOCKED_MESSAGE) from exc
     if credential is None:
         raise api_error(401, "unknown_api_key", "the API key is unknown or revoked")
-    # ADR 0082.
     credential = credential.effective(app.require_stored_keys)
     request.state.credential = credential
     return credential

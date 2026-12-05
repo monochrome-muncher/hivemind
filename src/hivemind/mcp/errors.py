@@ -86,7 +86,6 @@ SERVICE_ERRORS = tuple(SERVICE_ERROR_CODES)
 
 
 def service_error_reply(exc: Exception) -> dict[str, object]:
-    """The error envelope for a typed service error."""
     for cls in type(exc).__mro__:
         code = SERVICE_ERROR_CODES.get(cls)
         if code is not None:

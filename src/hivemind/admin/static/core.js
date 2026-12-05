@@ -1,4 +1,4 @@
-// Hivemind admin panel (ADR 0029): the admin session and shared state.
+// Hivemind admin panel: the admin session and shared state.
 //
 // The generic widgets live in ui.js and the API client in client.js; this
 // module re-exports both, so the views import everything from here. What is

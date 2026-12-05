@@ -287,7 +287,6 @@ async def _record_rollback(
 
 @asynccontextmanager
 async def _connection(dsn: str) -> AsyncIterator[asyncpg.Connection]:
-    """A connection closed on exit."""
     conn = await asyncpg.connect(dsn)
     try:
         yield conn

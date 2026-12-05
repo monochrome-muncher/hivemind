@@ -58,11 +58,11 @@ _ALLOWED = allowlist(
         ("POST", r"portal/entries/[^/]+/move-to-self"),
         ("PUT", r"portal/entries/[^/]+/pin"),
         ("DELETE", r"portal/entries/[^/]+/pin"),
-        # Agent self-service cleanup (ADR 0118).
+        # Agent self-service cleanup.
         ("POST", r"portal/cleanup"),
         ("GET", r"portal/cleanups"),
         ("POST", r"portal/cleanups/[^/]+/undo"),
-        # History page (ADR 0123).
+        # History page.
         ("GET", r"portal/history"),
         # The home page's fleet activity chart (ADR 0165).
         ("GET", r"portal/fleet-activity"),

@@ -1,4 +1,4 @@
-// Hivemind agent portal (ADR 0095): the agent-key session and shared state.
+// Hivemind agent portal: the agent-key session and shared state.
 //
 // The generic widgets live in ui.js and the API client in client.js (the
 // admin panel's shared modules, ADR 0091); this module re-exports both, so
@@ -53,11 +53,11 @@ export function refusal(standing) {
   return "That key does not belong to a registered agent.";
 }
 
-// Its own memories are the ones it wrote and the ones agents it succeeded wrote (ADR 0113).
+// Its own memories are the ones it wrote and the ones agents it succeeded wrote.
 export const isMine = (entry) => Boolean(state.me && entry
   && (entry.author === state.me.name || (state.me.inherits_from || []).includes(entry.author)));
 
-// Pinning needs a contributor or privileged agent with a home fleet (ADR 0116); the server decides.
+// Pinning needs a contributor or privileged agent with a home fleet; the server decides.
 export const canPin = () => Boolean(state.me && state.me.home_fleet_id && state.me.trust_level >= 2);
 
 export const PIN_REMINDER = "Pins are for lasting facts every member of the fleet should read. An agent can pin 3 and a fleet 10.";

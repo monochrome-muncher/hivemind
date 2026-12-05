@@ -26,7 +26,7 @@ LOOKUP = "SELECT author, fleet_id FROM entries WHERE id = $1"
 
 LOCK_HEAD = "SELECT state, scope, author, fleet_id FROM entries WHERE id = $1 FOR UPDATE"
 
-# The author and the agents it inherited from (ADR 0113): the memory's owners.
+# The author and the agents it inherited from: the memory's owners.
 OWNERS = f"SELECT $1::text || {inherited_from('$1')}"
 
 # The memory and every fleet version by its owners it replaced, through their versions only.

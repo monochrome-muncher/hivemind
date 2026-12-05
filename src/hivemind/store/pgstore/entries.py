@@ -84,8 +84,8 @@ SELECT l.from_id FROM entry_links l JOIN entries e ON e.id = l.from_id
  ORDER BY l.created_at DESC, l.from_id LIMIT $2
 """
 
-# The same reads for several entries at once (ADR 0059): one statement
-# each, the incoming side still at most $2 links per entry.
+# The same reads for several entries at once, one statement each; the incoming
+# side is still at most $2 links per entry.
 SELECT_LINKS_OUT_MANY = """
 SELECT from_id, to_id FROM entry_links WHERE from_id = ANY($1::uuid[])
  ORDER BY from_id, created_at, to_id
@@ -218,9 +218,9 @@ REDACT_COUNT_NOTES = (
 
 # What happened to the targets of several entries' "see also" links,
 # one statement. ``{vis}`` is the visibility clause on the target (columns
-# resolve to ``entries`` inside the subquery; any state). The feedback dates
-# are the two "last confirmed" is made of (BATCH_FEEDBACK_SIGNALS). A link
-# is at most five per entry, served by the primary key (from_id, to_id).
+# resolve to ``entries`` inside the subquery; any state). The newest flag and
+# the newest noted "helpful" decide "last confirmed", as in BATCH_FEEDBACK_SIGNALS.
+# At most five links per entry, served by the primary key (from_id, to_id).
 SELECT_UPSTREAM_LINKS = f"""
 SELECT l.from_id, l.to_id, l.created_at AS linked_at, t.state,
        s.created_at AS superseded_at, s.author AS superseded_author,

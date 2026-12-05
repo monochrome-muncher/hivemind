@@ -139,12 +139,11 @@ class AgentNotActive(InvalidAgentStatus):
         super().__init__(name, status, "search as")
 
 
-# Entry-scope values (SPEC §12.1).
 SCOPE_SELF = "self"
 SCOPE_FLEET = "fleet"
-SCOPE_ORG = "org"  # legacy v1 value: grandfathered read-only (ADR 0011).
+SCOPE_ORG = "org"  # legacy v1 value: grandfathered read-only.
 
-# Scope ordering, lowest to highest (ADR 0011): the one source for "which scope exceeds which".
+# Scope ordering, lowest to highest: the one source for "which scope exceeds which".
 SCOPE_RANK: dict[str, int] = {SCOPE_SELF: 1, SCOPE_FLEET: 2, SCOPE_ORG: 3}
 
 
@@ -201,7 +200,7 @@ class Fleet:
     id: str
     name: str
     created_at: datetime
-    # Set when merged into another fleet (ADR 0107): the target's id and the time.
+    # Set when merged into another fleet: the target's id and the time.
     merged_into: str | None = None
     merged_at: datetime | None = None
     # ADR 0143: as stored, so it may have ended; read it through ``phase_in_force``.
@@ -258,9 +257,9 @@ class Standing:
     home_fleet_name: str | None
     can_read: tuple[str, ...]
     can_write_scopes: tuple[str, ...]
-    # ADR 0113: the agents that hand down to this one; their memories are its own.
+    # The agents that hand down to this one; their memories are its own.
     inherits_from: tuple[str, ...] = ()
-    # ADR 0114: to the hour; ``None`` for a non-agent key or one never used.
+    # To the hour; ``None`` for a non-agent key or one never used.
     key_last_used_at: datetime | None = None
     # ADR 0143: the home fleet's phase in force; the reply has no key for it without one.
     fleet_phase: FleetPhase | None = None
@@ -275,7 +274,7 @@ class Visibility:
     name: str
     home_fleet_id: str | None = None
     is_admin: bool = False
-    # ADR 0113: agents that hand down to ``name``; their entries count as its own.
+    # Agents that hand down to ``name``; their entries count as its own.
     inherited: tuple[str, ...] = ()
 
     @property

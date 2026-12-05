@@ -26,7 +26,7 @@ from hivemind.ports import EntryPort
 _MAX_SUPERSEDE_HOPS = 256
 # Versions one walk loads, both directions, visible or not: one list page.
 _MAX_HISTORY_VERSIONS = MAX_LIMIT
-# Incoming "see also" links shown on one read, newest first (ADR 0057).
+# Incoming "see also" links shown on one read, newest first.
 MAX_LINKED_FROM = 20
 
 

@@ -33,7 +33,6 @@ router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(require_admin_key)])
 async def create_fleet(
     payload: CreateFleetRequest, credential: CredentialDep, app: AppDep
 ) -> FleetOut:
-    """Create a named fleet (admin-gated, ADR 0012)."""
     fleet = await app.services.access_service.create_fleet(payload.name, credential)
     return FleetOut.from_fleet(fleet, app.services.access_service.now())
 
