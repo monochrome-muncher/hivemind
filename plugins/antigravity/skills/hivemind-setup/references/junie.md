@@ -93,6 +93,14 @@ run the same command again after updating the key file. Restart Junie
 after any change. Without a restart the old key stays loaded; without a key the server answers 401, the
 tools do not load, and the session carries on.
 
+**Several fleets** (hivemind-switch skill): on Junie 26.11.4 and later,
+`hivemind-as <profile> junie` exports `~/.config/hivemind/junie.<profile>.env`
+for the plugin's own server. Junie merges MCP servers by name and lets a
+`hivemind` entry in `~/.junie/mcp/mcp.json`, a project's
+`.junie/mcp/mcp.json` or an extra MCP folder replace the plugin's, so the
+launcher refuses while such an entry exists: on this route the user's
+file holds no `hivemind` entry.
+
 Junie shows the tools as `hivemind/hive_whoami` and so on; the model sees
 them as `mcp_hivemind_hive_whoami`. They are the `hive_*` tools.
 
