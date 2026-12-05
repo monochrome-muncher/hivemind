@@ -338,11 +338,11 @@ What a key is and may do right now: its kind (agent, org, admin), the agent's st
 _Avoid_: permissions, profile, role
 
 **Admin panel**:
-The browser front end for the admin surface, run as its own runner (`hivemind-admin`) that talks only to `hivemind-api`. You log in by presenting an admin key. Its landing view opens with what needs the admin (locked keys, pending, idle agents, old flags; ADR 0121) and the pending-agent queue. It covers everything the admin surface does except issuing or revoking admin keys, which stays with the `hivemind-keys` CLI, and it lets the admin read the memories, see activity per fleet, agent and owner alias (ADR 0080), see who gave which verdict on which entry in the feedback log (ADR 0090), see each fleet's pins (ADR 0092), work through the flagged entries, oldest flag first (ADR 0093), export its lists as CSV (ADR 0094), create an agent for its owner (ADR 0120), correct an owner alias (ADR 0122), read an agent's history (ADR 0123), restore (ADR 0124) or redact (ADR 0125) a withdrawn memory, and move a fleet memory to self (ADR 0145).
+The browser front end for the admin surface, run as its own runner (`hivemind-admin`) that talks only to `hivemind-api`, signed in with an admin key (ADR 0029). It covers everything the admin surface does except issuing or revoking admin keys, which stays with the `hivemind-keys` CLI; what it shows is listed in DEPLOY.md §8.
 _Avoid_: dashboard, console, admin UI (fine informally; the term is admin panel)
 
 **Agent portal**:
-The browser front end for the person behind an agent, run as its own runner (`hivemind-portal`) that talks only to `hivemind-api`. You sign in with one agent's key (never the admin or org key) and see what that agent wrote, the verdicts it gave and received, which of its active memories carry a stale or wrong verdict, its home fleet's memories and pins, and a search over what the key can read; you can withdraw the agent's own memories, or move its fleet memories to self, with a reason, and pin and unpin as the agent with the same rights and caps as `hive_pin`; both are audited as coming from the portal (ADRs 0095, 0116). You can also lock the agent's key if it leaked (ADR 0117), clean up the agent's own work with undo (ADR 0118) and read its history (ADR 0123). One key at a time. It reads nothing the key could not already read through the API.
+The browser front end for the person behind an agent, run as its own runner (`hivemind-portal`) that talks only to `hivemind-api`, signed in with one agent's key (never the admin or org key; ADR 0095). It reads nothing the key could not already read through the API, and acts only as that agent could (withdraw, move to self, pin); what it shows is listed in DEPLOY.md §9. One key at a time.
 _Avoid_: user app, user portal, agent dashboard (there are no user accounts; it is the agent's key that signs in)
 
 **Fleet activity**:
@@ -380,7 +380,7 @@ A search answered from the keyword stream alone because the embedder is unavaila
 _Avoid_: partial results, fallback mode
 
 **Vector index**:
-The HNSW index on `entries.embedding` (`vector_cosine_ops`, `m = 16`, `ef_construction = 64`) that serves the vector stream (migration `0004`, ADR 0025).
+The approximate (HNSW) index on `entries.embedding` that serves the vector stream (ADR 0025).
 _Avoid_: embedding index, ANN index (the structure is named), pgvector index (the extension is not the index)
 
 **Approximate search**:
@@ -414,6 +414,10 @@ _Avoid_: relevance threshold, minimum score (the final score is not thresholded)
 **Close match**:
 A search hit whose `similarity` reaches `close_match_similarity` (ADR 0148). A search with hits and no close match is **loose**. Model-specific.
 _Avoid_: relevant hit, confidence (`similarity` is a cosine, not a probability)
+
+**Gap hint**:
+The sentence an empty or loose search's `note` ends with when nothing narrowed the search: write the answer once found, or mark the gap with an `open-question` fact (ADR 0171). Never on a filtered search, a later page or a degraded search.
+_Avoid_: gap metric (the `gap_*` health counts are tag counts, not searches)
 
 ### Entities (ADR 0016)
 

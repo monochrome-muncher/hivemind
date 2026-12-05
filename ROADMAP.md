@@ -54,6 +54,8 @@ the panel and the portal (ADR 0123), restoring a withdrawn memory (ADR 0124)
 and redacting one that holds a secret (ADR 0125), and made fleet merges and
 moves fast (ADR 0126). 2.18.1 listed Hivemind in the MCP Registry, and
 2.18.2 gave the admin panel and the portal the Hivemind icon and look.
+What each later release added, from 2.19.0 on, is in
+[plugins/hivemind/CHANGELOG.md](plugins/hivemind/CHANGELOG.md).
 Tier 4's measurement items are closed or deferred with their reasons.
 The SPEC §10 extensions (Tier 5) stay held until their triggers fire.
 
@@ -66,8 +68,9 @@ The SPEC §10 extensions (Tier 5) stay held until their triggers fire.
 - **Re-measure triggers** on the first real corpus: the recency floor's
   value (§4.6), the HNSW recall cost (§3.6, ADR 0025), fleet-filtered
   read latency once the pool passes ~200k entries (§4.7), the tag
-  directory scan at about a million entries (ADR 0174), and any `rrf_k`
-  change. The off-by-default ranking settings (§3.15) are turned on only
+  directory scan at about a million entries (ADR 0174), the provisional
+  0.70 bar of the `answers_open_question` warning (ADR 0099), and any
+  `rrf_k` change. The off-by-default ranking settings (§3.15) are turned on only
   after their measurement passes with the deployment's embedder.
 - **Dropped ideas**: a `question` entry kind was considered and dropped. The
   legacy `pi-mcp-adapter` route in the Pi plugin was dropped once Pi's

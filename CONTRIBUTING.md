@@ -36,8 +36,8 @@ make test-unit  # hermetic unit tests, no Postgres needed
 ```
 
 CI also runs the Postgres-backed tests, Hermes's install scan over the
-agent plugin (`make hermes-scan`) and the client packages' own tests
-(see [clients/README.md](clients/README.md)), so a change to the plugin
+agent plugin (`make hermes-scan`), the client packages' own tests
+(see [clients/README.md](clients/README.md)) and a Docker build, so a change to the plugin
 or the packages is worth checking with those too.
 
 `make test` runs the full suite, including the Postgres-backed

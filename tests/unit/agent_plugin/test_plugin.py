@@ -457,8 +457,8 @@ def test_entries_are_written_in_english_and_never_set_the_reply_language() -> No
     ).is_file()
 
 
-# Measures 17,282 bytes today; the margin leaves room for a small fix, not
-# for a new section. ADR 0154 and the ADRs after it hold the history of
+# The total sits a little over 17,000 bytes; the margin leaves room for a
+# small fix, not for a new section. ADR 0154 and the ADRs after it hold the history of
 # what was trimmed and added.
 ALWAYS_ON_BUDGET = 18_000
 
