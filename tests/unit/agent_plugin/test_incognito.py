@@ -374,6 +374,8 @@ def test_launcher_runs_opencode_when_no_live_service_is_up(tmp_path: Path, case:
         ("kilo", ["run", "--attach", "http://127.0.0.1:1", "hi"]),
         ("kilo", ["run", "--attach=http://127.0.0.1:1", "hi"]),
         ("kilocode", ["attach", "http://127.0.0.1:1"]),
+        ("opencode", ["--pure", "attach", "http://127.0.0.1:1"]),
+        ("kilo", ["--log-level", "WARN", "attach", "http://127.0.0.1:1"]),
     ],
 )
 def test_launcher_refuses_opencode_and_kilo_attaching_to_another_server(
@@ -394,6 +396,44 @@ def test_launcher_runs_opencode_and_kilo_when_nothing_attaches(
 ) -> None:
     env = _fake_harness(tmp_path, harness)
     assert "INCOGNITO=1" in _launch(tmp_path, env, harness, "run", message)
+
+
+def _kilo_daemon(state_dir: Path, pid: int) -> None:
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "daemon.json").write_text(
+        json.dumps({"pid": pid, "url": "http://127.0.0.1:1", "password": "pw_secret"})
+    )
+
+
+@pytest.mark.parametrize("harness", ["kilo", "kilocode"])
+def test_launcher_refuses_kilo_while_a_daemon_is_running(tmp_path: Path, harness: str) -> None:
+    env = _fake_harness(tmp_path, harness)
+    _kilo_daemon(tmp_path / ".local" / "state" / "kilo", os.getpid())
+    out = _run_launcher(tmp_path, env, harness, "run", "hi")
+    assert out.returncode == 1
+    assert out.stdout == ""
+    assert f"a KiloCode daemon is running (pid {os.getpid()})" in out.stderr
+    assert "kilo daemon stop" in out.stderr
+    assert "pw_secret" not in out.stderr
+
+
+def test_launcher_refuses_kilo_for_a_daemon_under_xdg_state_home(tmp_path: Path) -> None:
+    env = _fake_harness(tmp_path, "kilo")
+    env["XDG_STATE_HOME"] = str(tmp_path / "state")
+    _kilo_daemon(tmp_path / "state" / "kilo", os.getpid())
+    assert _run_launcher(tmp_path, env, "kilo").returncode == 1
+
+
+@pytest.mark.parametrize("case", ["no file", "dead pid", "bad file"])
+def test_launcher_runs_kilo_when_no_live_daemon_is_up(tmp_path: Path, case: str) -> None:
+    env = _fake_harness(tmp_path, "kilo")
+    state_dir = tmp_path / ".local" / "state" / "kilo"
+    if case == "dead pid":
+        _kilo_daemon(state_dir, _dead_pid())
+    elif case == "bad file":
+        state_dir.mkdir(parents=True)
+        (state_dir / "daemon.json").write_text("not json")
+    assert "INCOGNITO=1" in _launch(tmp_path, env, "kilo")
 
 
 def test_launcher_warns_when_the_hermes_env_file_would_override_it(tmp_path: Path) -> None:

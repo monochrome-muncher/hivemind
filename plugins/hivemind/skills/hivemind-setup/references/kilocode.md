@@ -80,6 +80,11 @@ The launcher refuses (exit 1) `--attach` and the `attach` subcommand: the
 session would run inside that server, with the environment it started
 with, so it would not be incognito. Start the session without attaching,
 or start that server through `hivemind-incognito`.
+It also refuses while a KiloCode daemon runs (`kilo daemon start`): every
+session runs inside it, with the environment it started with. Run
+`kilo daemon stop` first. A daemon started by an incognito session is
+reused by later normal sessions, so run `kilo daemon stop` afterwards to
+get Hivemind back.
 
 The Kilo Code editor extension reads the editor's environment: start the
 editor with `hivemind-incognito code .` (or `codium`), which sets both

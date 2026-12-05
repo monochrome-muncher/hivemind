@@ -760,10 +760,16 @@ How well it works depends on the agent:
   `opencode service stop`, or add `--standalone` for a private server. A
   service started by an incognito session is reused by later normal
   sessions; run `opencode service stop` afterwards to get Hivemind back.
-- **OpenCode and KiloCode**: the launcher refuses `--server`, `--attach` and
-  the `attach` subcommand, because the session would run inside that
-  server with the environment it started with. Start the session without
-  attaching, or start that server through `hivemind-incognito`.
+- **OpenCode and KiloCode**: the launcher refuses `--server` (OpenCode v2),
+  `--attach` and the `attach` subcommand, because the session would run
+  inside that server with the environment it started with. Start the
+  session without attaching, or start that server through
+  `hivemind-incognito`.
+- **KiloCode daemon**: while a daemon runs (`kilo daemon start`), every
+  KiloCode session runs inside it, with the environment it started with,
+  so the launcher refuses. Run `kilo daemon stop` first. A daemon started
+  by an incognito session is reused by later normal sessions; run
+  `kilo daemon stop` afterwards to get Hivemind back.
 - **Antigravity** (`agy`): the tools stay listed, but every call to them
   is refused for that session. The server still sees a connection at
   startup, with your key, because Antigravity can't switch one plugin off
