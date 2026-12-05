@@ -24,14 +24,16 @@ server. A `hivemind` entry in `~/.pi/agent/mcp.json` takes precedence
 over the package's registration, so remove a hand-written one unless you
 need it. If `pi-mcp-adapter` is still installed from an older setup,
 remove it (`pi remove npm:pi-mcp-adapter`): the package no longer uses it.
-Without the package, add the server to `~/.pi/agent/mcp.json` yourself
-(the key stays in the environment):
+Without the package, add the server to `~/.pi/agent/mcp.json` yourself,
+with the literal address (Pi expands variables only in `env` and
+`headers`: Pi 1.8.0 refuses a `${HIVEMIND_MCP_URL}` url as "url must be an
+http or https URL"); the key stays in the environment:
 
 ```json
 {
   "mcpServers": {
     "hivemind": {
-      "url": "${HIVEMIND_MCP_URL}",
+      "url": "https://hivemind.example.org/mcp",
       "headers": { "Authorization": "Bearer ${HIVEMIND_API_KEY}" },
       "exposure": "direct"
     }
@@ -72,8 +74,13 @@ other harnesses.
 
 `hivemind-incognito pi` removes `HIVEMIND_API_KEY` and `HIVEMIND_MCP_URL`
 from the session's environment. The package then registers no server (it
-also skips registering whenever `HIVEMIND_INCOGNITO` is set), and a
-hand-written `mcp.json` entry that reads `${HIVEMIND_MCP_URL}` has no URL.
+also skips registering whenever `HIVEMIND_INCOGNITO` is set). A
+hand-written `mcp.json` entry whose header reads `${HIVEMIND_API_KEY}`
+is not connected either: Pi will not resolve the unset variable
+("Failed to resolve MCP server ... from environment variable") and sends
+nothing. An entry with a literal key still connects and lists the tools
+(the extension below blocks every call; checked with 1.8.0), so the
+server sees the session: keep the key out of `mcp.json`.
 The package's extension also blocks any Hivemind call that still gets
 through: `mcp__hivemind…` tools (including calls made from `codemode`
 scripts), the Oh My Pi `xd://` routes and the `bash` commands that run an

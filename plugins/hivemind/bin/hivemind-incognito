@@ -270,8 +270,10 @@ PY
     # Junie CLI (checked with 26.9.7): --mcp-default-locations=false skips
     # ~/.junie/mcp/mcp.json and the project's .junie/mcp/mcp.json, so the
     # hand-written hivemind entry (it holds the literal key) is not read. The
-    # extension's own .mcp.json still names ${HIVEMIND_MCP_URL}, which Junie
-    # does not expand, so that server cannot connect either. It also turns off
+    # extension's own .mcp.json names ${HIVEMIND_MCP_URL} and
+    # ${HIVEMIND_API_KEY}: Junie 26.11.4 expands them, so unsetting both below
+    # keeps that server off (older releases do not expand them, and it cannot
+    # connect there either). It also turns off
     # the user's other MCP servers for the session. --ide-guidelines prepends
     # junie/incognito.md, the incognito text, to the guidelines, because
     # Junie ignores a SessionStart hook's output.
@@ -322,9 +324,9 @@ PY
   pi)
     # Pi 0.99+ with the built-in MCP client: the server comes from the
     # hivemind extension, which registers nothing in an incognito session;
-    # a hand-written mcp.json entry that reads ${HIVEMIND_MCP_URL} has no
-    # URL once it is unset, and the extension blocks any Hivemind call that
-    # still gets through.
+    # Pi does not connect a hand-written mcp.json entry whose header reads
+    # an unset ${HIVEMIND_API_KEY}, and the extension blocks any Hivemind
+    # call that still gets through.
     unset HIVEMIND_API_KEY HIVEMIND_MCP_URL
     exec "$harness" "$@"
     ;;

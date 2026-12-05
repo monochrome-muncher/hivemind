@@ -26,13 +26,18 @@ a clone of the repository and an `owner/repo` shorthand work too.) The
 plugin is copied to `~/.junie/extensions/<marketplace>/hivemind/`. It
 brings the skills and the two hooks under "Stay aware", and a
 `guidelines/` file. Its `.mcp.json` is the Claude Code one, which reads
-`${HIVEMIND_MCP_URL}`: **Junie does not expand `${VAR}` in a server's
-`url` or `headers`**, so that server cannot connect (it tries
-`localhost:80`, harmlessly, and sends no key). The server comes from the
-user's own file instead.
+`${HIVEMIND_MCP_URL}` and `${HIVEMIND_API_KEY}`. **Junie 26.11.4 (4231.3)
+and later expand them** from the environment Junie starts with, so with
+both variables exported (a private key file, below) the plugin's own
+server connects and no file needs the key. Older Junie releases do not
+expand `${VAR}` in a server's `url` or `headers`: that server cannot
+connect there (it tries `localhost:80`, harmlessly, and sends no key), and
+the server comes from the user's own file instead, as below. The user's
+file also works on 26.11.4, and wins over the plugin's server.
 
-**The server entry.** Junie reads MCP servers from `~/.junie/mcp/mcp.json`
-(user level). This file has to hold the **literal** address and key:
+**The server entry (before 26.11.4, or by choice).** Junie reads MCP
+servers from `~/.junie/mcp/mcp.json` (user level). This file has to hold
+the **literal** address and key:
 
 ```json
 {"mcpServers": {"hivemind": {"url": "https://hivemind.example.org/mcp",
@@ -46,8 +51,11 @@ Never put the key in a project's `.junie/mcp/mcp.json`: a project file is
 for the repository, not for secrets.
 
 **Where the key goes:** `~/.junie/mcp/mcp.json`, `chmod 600` the file and
-`chmod 700 ~/.junie/mcp` (and `~/.junie`). Because Junie cannot read the
-key from the environment, this is the one file that holds it. Show the
+`chmod 700 ~/.junie/mcp` (and `~/.junie`). On Junie 26.11.4 and later,
+prefer the plugin's own server and a private key file loaded only for
+Junie (`~/.config/hivemind/junie.env`, mode 600, with a shell function as
+for the other harnesses), so no Junie file holds the key. Otherwise this
+is the one file that holds it. Show the
 user the change first, and prefer that they write the key into it
 themselves, without it passing through this chat. If they keep the key in
 a private key file (hivemind-setup, "Key file", `~/.config/hivemind/junie.env`,
@@ -126,8 +134,10 @@ Check that your guidelines show the `HIVEMIND:` line.
 `hivemind-incognito junie` sets `HIVEMIND_INCOGNITO=1`, starts Junie with
 `--mcp-default-locations=false` (it skips `~/.junie/mcp/mcp.json` and the
 project's MCP file, so the hand-written `hivemind` entry is never read and
-the plugin's own server cannot connect: Junie still tries it and fails on
-the unexpanded `${HIVEMIND_MCP_URL}`, sending no key; checked with 26.11.3) and with
+the plugin's own server cannot connect: the launcher unsets both
+variables, so Junie 26.11.4 reports them missing and skips it, and older
+releases fail on the unexpanded `${HIVEMIND_MCP_URL}`, sending no key;
+checked with 26.11.3 and 26.11.4) and with
 `--ide-guidelines=<plugin>/junie/incognito.md` (the incognito text, since
 Junie ignores a `SessionStart` hook's output), and removes
 `HIVEMIND_API_KEY` and `HIVEMIND_MCP_URL` from its environment. Tell the
