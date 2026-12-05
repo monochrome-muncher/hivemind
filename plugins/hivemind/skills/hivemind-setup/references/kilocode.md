@@ -76,6 +76,11 @@ so the overlay is skipped and it says so on stderr: an `{env:...}` entry
 then has nothing to send, but a server with a literal key in config may
 still load; unset the variable or switch that entry off yourself.
 
+The launcher refuses (exit 1) `--attach` and the `attach` subcommand: the
+session would run inside that server, with the environment it started
+with, so it would not be incognito. Start the session without attaching,
+or start that server through `hivemind-incognito`.
+
 The Kilo Code editor extension reads the editor's environment: start the
 editor with `hivemind-incognito code .` (or `codium`), which sets both
 variables empty. An editor window that is already open keeps its own

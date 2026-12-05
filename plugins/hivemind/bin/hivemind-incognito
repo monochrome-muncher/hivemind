@@ -120,6 +120,24 @@ opencode_service() {
   live_record_pid "${XDG_STATE_HOME-${home_dir:-.}/.local/state}/opencode/service.json"
 }
 
+# An OpenCode or KiloCode session that attaches to another server runs inside
+# it, with the environment and config that server started with.
+refuse_attach() {
+  case "${1:-}" in
+    attach) refuse_attach_note ;;
+  esac
+  for arg in "$@"; do
+    case "$arg" in
+      --server|--server=*|--attach|--attach=*) refuse_attach_note ;;
+    esac
+  done
+}
+
+refuse_attach_note() {
+  note "this would attach to another server, and the session would run inside it with the environment that server started with, so it would not be incognito. Start the session without attaching, or start that server itself through hivemind-incognito."
+  exit 1
+}
+
 # The harness keeps only the last --settings it is given, so one passed here
 # would replace the launcher's deny rule.
 refuse_own_settings() {
@@ -302,6 +320,7 @@ PY
     # the key or URL, and without them an `{env:...}` hand entry has nothing
     # to send even when the overlay cannot be applied.
     unset HIVEMIND_API_KEY HIVEMIND_MCP_URL
+    refuse_attach "$@"
     # OpenCode v2 attaches to a live background service (`opencode service
     # start`) instead of starting its own server, and the service keeps the
     # environment of the launch that started it. One started here stays up
@@ -355,6 +374,7 @@ PY
     # KiloCode 7.8 lowers a hand entry to the v1 shape (mcp.hivemind,
     # enabled), and the v2 form (mcp.servers, disabled) alone left it on.
     unset HIVEMIND_API_KEY HIVEMIND_MCP_URL
+    refuse_attach "$@"
     if [ -z "${KILO_CONFIG_CONTENT:-}" ]; then
       export KILO_CONFIG_CONTENT='{"mcp":{"hivemind":{"enabled":false},"servers":{"hivemind":{"disabled":true}}}}'
     else

@@ -112,3 +112,9 @@ because the session would not be incognito: run `opencode service stop`,
 or add `--standalone` to use a private server. A service started by an
 incognito session is reused by later normal sessions, so run
 `opencode service stop` afterwards to get Hivemind back.
+
+The launcher also refuses (exit 1) `--server`, `--attach` and the `attach`
+subcommand, even with `--standalone`: the session would run inside that
+server, with the environment it started with, so it would not be incognito.
+Start the session without attaching, or start that server through
+`hivemind-incognito`.

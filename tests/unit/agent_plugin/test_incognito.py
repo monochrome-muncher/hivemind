@@ -362,6 +362,40 @@ def test_launcher_runs_opencode_when_no_live_service_is_up(tmp_path: Path, case:
     assert "INCOGNITO=1" in _launch(tmp_path, env, "opencode")
 
 
+@pytest.mark.parametrize(
+    ("harness", "args"),
+    [
+        ("opencode", ["run", "--server", "http://127.0.0.1:1", "hi"]),
+        ("opencode", ["run", "--server=http://127.0.0.1:1", "hi"]),
+        ("opencode", ["run", "--attach", "http://127.0.0.1:1", "hi"]),
+        ("opencode", ["run", "--attach=http://127.0.0.1:1", "hi"]),
+        ("opencode", ["run", "--standalone", "--server", "http://127.0.0.1:1", "hi"]),
+        ("opencode", ["attach", "http://127.0.0.1:1"]),
+        ("kilo", ["run", "--attach", "http://127.0.0.1:1", "hi"]),
+        ("kilo", ["run", "--attach=http://127.0.0.1:1", "hi"]),
+        ("kilocode", ["attach", "http://127.0.0.1:1"]),
+    ],
+)
+def test_launcher_refuses_opencode_and_kilo_attaching_to_another_server(
+    tmp_path: Path, harness: str, args: list[str]
+) -> None:
+    env = _fake_harness(tmp_path, harness)
+    out = _run_launcher(tmp_path, env, harness, *args)
+    assert out.returncode == 1
+    assert out.stdout == ""
+    assert "would attach to another server" in out.stderr
+    assert "hivemind-incognito" in out.stderr
+
+
+@pytest.mark.parametrize("harness", ["opencode", "kilo"])
+@pytest.mark.parametrize("message", ["hi", "attach the logs", "use --server later"])
+def test_launcher_runs_opencode_and_kilo_when_nothing_attaches(
+    tmp_path: Path, harness: str, message: str
+) -> None:
+    env = _fake_harness(tmp_path, harness)
+    assert "INCOGNITO=1" in _launch(tmp_path, env, harness, "run", message)
+
+
 def test_launcher_warns_when_the_hermes_env_file_would_override_it(tmp_path: Path) -> None:
     """Hermes loads ~/.hermes/.env over the environment, so a
     HIVEMIND_ENABLED there beats the launcher's false; the docs must not
