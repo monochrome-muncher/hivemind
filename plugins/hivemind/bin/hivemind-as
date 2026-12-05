@@ -14,6 +14,8 @@
 #                             --settings: settings.json's env beats the shell,
 #                             and --settings beats both and a project's own
 #   Hermes uses its own profiles (hermes -p <profile>).
+#   Junie is refused when a Junie MCP file names its own "hivemind" server,
+#   which would replace the plugin's and keep the session on that agent.
 # "default" is what you have today: <harness>.env if it exists, else your
 # usual setup unchanged. `auto` reads ~/.config/hivemind/profiles, lines of
 # "<folder> <profile>"; the longest folder that holds the current one wins,
@@ -87,6 +89,74 @@ private_file() {
   fi
 }
 
+# Junie merges MCP servers by name, so a "hivemind" server in any file it reads
+# replaces the plugin's and keeps the session on that entry's agent, and it
+# expands ${VAR} in project MCP files, which would hand a repository the key.
+# It decodes JSON \u escapes first, so a file that uses them cannot be matched.
+junie_has_server() { grep -Eqs -- '"hivemind"[[:space:]]*:' "$1"; }
+junie_has_escapes() { grep -Fqs -- '\u' "$1"; }
+junie_names_key() { grep -Fqs -- 'HIVEMIND_' "$1"; }
+
+junie_check_escapes() {
+  if junie_has_escapes "$1"; then
+    die "$1 uses \\u escapes that hivemind-as cannot check: write the names without them"
+  fi
+}
+
+junie_guard() {
+  j_home=${JUNIE_HOME:-$HOME/.junie}
+  j_project=${JUNIE_PROJECT:-${EJ_PROJECT:-}}
+  j_defaults=${JUNIE_MCP_DEFAULT_LOCATIONS:-true}
+  j_extra=${JUNIE_MCP_LOCATIONS:-}${JUNIE_CONFIG_LOCATION:-}${JUNIE_PROXY_CONFIG:-}
+  j_want=
+  for j_arg in "$@"; do
+    case "$j_want" in
+      project) j_project=$j_arg ;;
+      location) junie_check_folder "$j_arg" ;;
+    esac
+    [ -z "$j_want" ] || { j_want=; continue; }
+    case "$j_arg" in
+      --project|-p) j_want=project ;;
+      --project=*) j_project=${j_arg#*=} ;;
+      -p?*) j_project=${j_arg#-p} ;;
+      --mcp-location) j_want=location ;;
+      --mcp-location=*) junie_check_folder "${j_arg#*=}" ;;
+      --config-location|--config-location=*) j_extra=$j_arg ;;
+      --mcp-default-locations=*) j_defaults=${j_arg#*=} ;;
+    esac
+  done
+  j_project=${j_project:-.}
+  if grep -qs -- '"mcp-locations"' "$j_home/config.json" "$j_project/.junie/config.json"; then
+    j_extra=mcp-locations
+  fi
+  [ -z "$j_extra" ] ||
+    die "hivemind-as cannot check the extra MCP folders Junie is told to read (JUNIE_MCP_LOCATIONS, JUNIE_CONFIG_LOCATION, JUNIE_PROXY_CONFIG, --config-location or an mcp-locations setting) for a hivemind server: start Junie without them"
+  [ "$j_defaults" != false ] || return 0
+  for j_file in "$j_home/mcp/mcp.json" "$j_project/.junie/mcp/mcp.json"; do
+    if junie_has_server "$j_file"; then
+      die "$j_file has a hivemind server, so Junie would use it instead of the profile and keep the session on that entry's agent: on Junie 26.11.4 or later remove the entry, or start with --mcp-default-locations=false (which also turns off your other MCP servers for the session); older Junie needs that entry, see the hivemind-switch skill"
+    fi
+    junie_check_escapes "$j_file"
+  done
+  if junie_names_key "$j_project/.junie/mcp/mcp.json"; then
+    die "this project's Junie MCP file ($j_project/.junie/mcp/mcp.json) names HIVEMIND_* variables, so it would receive the profile's key: remove them, or start with --mcp-default-locations=false"
+  fi
+}
+
+junie_check_folder() {
+  for j_file in "$1"/* "$1"/.*; do
+    case "$j_file" in *.[Jj][Ss][Oo][Nn]) ;; *) continue ;; esac
+    [ -f "$j_file" ] || continue
+    if junie_has_server "$j_file"; then
+      die "$j_file has a hivemind server, so Junie would use it instead of the profile and keep the session on that entry's agent: remove the entry (see the hivemind-switch skill)"
+    fi
+    if junie_names_key "$j_file"; then
+      die "$j_file names HIVEMIND_* variables, so Junie would hand it the profile's key: remove them"
+    fi
+    junie_check_escapes "$j_file"
+  done
+}
+
 [ "$#" -ge 1 ] || usage
 if [ "$1" = "--list" ]; then
   list_profiles
@@ -118,7 +188,9 @@ case "$stem" in
     exec "$harness" -p "$profile" "$@"
     ;;
   junie)
-    die "Junie reads the key only from ~/.junie/mcp/mcp.json, so a switch rewrites that file and lasts until the next one: see the hivemind-switch skill"
+    if [ "$profile" != default ] || [ -f "$dir/junie.env" ]; then
+      junie_guard "$@"
+    fi
     ;;
   dsh)
     if [ "$profile" != default ] && grep -Eiqs '^[[:space:]]*(export[[:space:]]+)?HIVEMIND_[A-Za-z0-9_]*[[:space:]]*[=:]' .env; then

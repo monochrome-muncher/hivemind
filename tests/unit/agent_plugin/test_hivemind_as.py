@@ -176,13 +176,266 @@ def test_hivemind_as_lists_profile_names_only(tmp_path: Path) -> None:
     assert "hm_" not in out.stdout
 
 
-@pytest.mark.parametrize("harness", ["junie", "agy"])
-def test_hivemind_as_refuses_harnesses_that_keep_the_key_in_their_own_config(
-    tmp_path: Path, harness: str
+def test_hivemind_as_refuses_antigravity_which_keeps_the_key_in_its_own_settings(
+    tmp_path: Path,
 ) -> None:
-    env, _ = _profiles(tmp_path, harness)
-    out = _switch(env, tmp_path, "client", harness, check=False)
+    env, _ = _profiles(tmp_path, "agy")
+    out = _switch(env, tmp_path, "client", "agy", check=False)
     assert out.returncode == 2 and out.stdout == "" and "hivemind-switch" in out.stderr
+
+
+SERVER = '{"mcpServers": {"hivemind": {"url": "https://other/mcp"}}}'
+KEYED = '{"mcpServers": {"memory": {"headers": {"Authorization": "${HIVEMIND_API_KEY}"}}}}'
+
+
+def _junie(tmp_path: Path) -> tuple[dict[str, str], Path, Path]:
+    """Environment, profile folder and a working folder apart from HOME."""
+    env, config = _profiles(tmp_path, "junie")
+    for name in (
+        "JUNIE_HOME",
+        "JUNIE_PROJECT",
+        "EJ_PROJECT",
+        "JUNIE_MCP_LOCATIONS",
+        "JUNIE_CONFIG_LOCATION",
+        "JUNIE_PROXY_CONFIG",
+        "JUNIE_MCP_DEFAULT_LOCATIONS",
+    ):
+        env.pop(name, None)
+    _key_file(config / "junie.client.env", "hm_client")
+    work = tmp_path / "work"
+    work.mkdir()
+    return env, config, work
+
+
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def _mcp_file(root: Path) -> Path:
+    return root / ".junie" / "mcp" / "mcp.json"
+
+
+def _refused(env: dict[str, str], cwd: Path, *args: str) -> str:
+    out = _switch(env, cwd, "client", "junie", *args, check=False)
+    assert out.returncode == 2 and out.stdout == "" and "hm_client" not in out.stderr
+    return out.stderr
+
+
+def test_hivemind_as_starts_junie_with_the_profiles_key(tmp_path: Path) -> None:
+    env, _, work = _junie(tmp_path)
+    out = _switch(env, work, "client", "junie", "--project", "x", "-p", "y", "do it")
+    assert out.stdout.splitlines() == [
+        "KEY=hm_client",
+        "URL=https://hm.example/mcp",
+        "PROFILE=client",
+        "--project",
+        "x",
+        "-p",
+        "y",
+        "do it",
+    ]
+
+
+def test_hivemind_as_lets_junie_run_beside_other_mcp_servers(tmp_path: Path) -> None:
+    env, _, work = _junie(tmp_path)
+    other = '{"mcpServers": {"hivemind-notes": {"url": "u"}, "git": {}, "x": "HIVEMIND_"}}'
+    _write(_mcp_file(tmp_path), other)
+    _write(_mcp_file(work), other.replace("HIVEMIND_", "-"))
+    assert _switch(env, work, "client", "junie").stdout.startswith("KEY=hm_client")
+
+
+def test_hivemind_as_refuses_junie_when_the_user_file_names_a_hivemind_server(
+    tmp_path: Path,
+) -> None:
+    env, _, work = _junie(tmp_path)
+    user_file = _write(_mcp_file(tmp_path), SERVER)
+    err = _refused(env, work)
+    assert str(user_file) in err and "instead of the profile" in err and "26.11.4" in err
+
+
+def test_hivemind_as_looks_for_the_junie_user_file_in_junie_home(tmp_path: Path) -> None:
+    env, _, work = _junie(tmp_path)
+    home = tmp_path / "elsewhere"
+    env["JUNIE_HOME"] = str(home)
+    _write(_mcp_file(tmp_path), SERVER)
+    assert _switch(env, work, "client", "junie").stdout.startswith("KEY=hm_client")
+    _write(home / "mcp" / "mcp.json", SERVER)
+    _refused(env, work)
+
+
+@pytest.mark.parametrize(
+    "how",
+    ["cwd", "--project", "--project=", "-p", "-p<dir>", "JUNIE_PROJECT", "EJ_PROJECT", "empty"],
+)
+def test_hivemind_as_refuses_junie_when_the_project_file_names_a_hivemind_server(
+    tmp_path: Path, how: str
+) -> None:
+    env, _, work = _junie(tmp_path)
+    project = tmp_path / "my repo"
+    _write(_mcp_file(project), SERVER)
+    cwd = work
+    args: list[str] = []
+    if how == "cwd":
+        cwd = project
+    elif how == "--project":
+        args = ["--project", str(project)]
+    elif how == "--project=":
+        args = [f"--project={project}"]
+    elif how == "-p":
+        args = ["-p", str(project)]
+    elif how == "-p<dir>":
+        args = [f"-p{project}"]
+    elif how == "JUNIE_PROJECT":
+        env["JUNIE_PROJECT"] = str(project)
+    elif how == "EJ_PROJECT":
+        env["EJ_PROJECT"] = str(project)
+    else:
+        env["JUNIE_PROJECT"] = str(work)
+        cwd = project
+        args = ["--project="]
+    assert ".junie/mcp/mcp.json has a hivemind server" in _refused(env, cwd, *args)
+
+
+def test_hivemind_as_prefers_junie_project_over_ej_project(tmp_path: Path) -> None:
+    env, _, work = _junie(tmp_path)
+    _write(_mcp_file(tmp_path / "ej"), SERVER)
+    env["EJ_PROJECT"] = str(tmp_path / "ej")
+    env["JUNIE_PROJECT"] = str(work)
+    assert _switch(env, work, "client", "junie").stdout.startswith("KEY=hm_client")
+
+
+def test_hivemind_as_does_not_read_a_project_folder_starting_with_a_dash_as_an_option(
+    tmp_path: Path,
+) -> None:
+    env, _, _ = _junie(tmp_path)
+    _write(_mcp_file(tmp_path / "-r"), SERVER)
+    assert "-r/.junie/mcp/mcp.json" in _refused(env, tmp_path, "--project", "-r")
+
+
+@pytest.mark.parametrize("via", ["flag", "env", "last flag wins"])
+def test_hivemind_as_lets_junie_skip_its_default_mcp_files(tmp_path: Path, via: str) -> None:
+    env, _, work = _junie(tmp_path)
+    _write(_mcp_file(tmp_path), SERVER)
+    _write(_mcp_file(tmp_path / "repo"), "HIVEMIND_API_KEY " + SERVER)
+    args = ["--project", str(tmp_path / "repo")]
+    if via == "flag":
+        args.append("--mcp-default-locations=false")
+    elif via == "env":
+        env["JUNIE_MCP_DEFAULT_LOCATIONS"] = "false"
+    else:
+        args += ["--mcp-default-locations=true", "--mcp-default-locations=false"]
+    assert _switch(env, work, "client", "junie", *args).stdout.startswith("KEY=hm_client")
+
+
+@pytest.mark.parametrize("via", ["flag over env", "last flag wins", "separate value"])
+def test_hivemind_as_still_checks_junie_files_unless_defaults_are_exactly_false(
+    tmp_path: Path, via: str
+) -> None:
+    env, _, work = _junie(tmp_path)
+    _write(_mcp_file(tmp_path), SERVER)
+    if via == "flag over env":
+        env["JUNIE_MCP_DEFAULT_LOCATIONS"] = "false"
+        args = ["--mcp-default-locations=true"]
+    elif via == "last flag wins":
+        args = ["--mcp-default-locations=false", "--mcp-default-locations=true"]
+    else:
+        args = ["--mcp-default-locations", "false"]
+    _refused(env, work, *args)
+
+
+def test_hivemind_as_refuses_junie_when_a_project_file_would_receive_the_key(
+    tmp_path: Path,
+) -> None:
+    env, _, work = _junie(tmp_path)
+    _write(_mcp_file(work), KEYED)
+    assert "HIVEMIND_" in _refused(env, work)
+
+
+def test_hivemind_as_refuses_a_junie_file_that_uses_unicode_escapes(tmp_path: Path) -> None:
+    env, _, work = _junie(tmp_path)
+    escaped = '{"mcpServers": {"\\u0068ivemind": {"url": "u"}}}'
+    project_file = _write(_mcp_file(work), escaped)
+    err = _refused(env, work)
+    assert ".junie/mcp/mcp.json uses \\u escapes" in err
+    project_file.unlink()
+    _write(_mcp_file(tmp_path), escaped)
+    assert "\\u escapes" in _refused(env, work)
+
+
+@pytest.mark.parametrize("form", ["--mcp-location", "--mcp-location="])
+def test_hivemind_as_refuses_junie_when_an_mcp_location_names_a_hivemind_server(
+    tmp_path: Path, form: str
+) -> None:
+    env, _, work = _junie(tmp_path)
+    folder = tmp_path / "mcps"
+    _write(folder / "ok.json", '{"mcpServers": {"git": {}}}')
+    _write(folder / "notes.txt", SERVER)
+    args = [form + str(folder)] if form.endswith("=") else [form, str(folder)]
+    assert _switch(env, work, "client", "junie", *args).returncode == 0
+    bad = _write(folder / "bad.json", SERVER)
+    assert str(bad) in _refused(env, work, *args)
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        (".x.json", SERVER),
+        ("X.JSON", SERVER),
+        ("other.json", KEYED),
+        ("esc.json", '{"\\u0068ivemind": {}}'),
+    ],
+)
+def test_hivemind_as_checks_every_json_file_in_an_mcp_location(
+    tmp_path: Path, name: str, text: str
+) -> None:
+    env, _, work = _junie(tmp_path)
+    folder = tmp_path / "mcps"
+    bad = _write(folder / name, text)
+    (folder / "dir.json").mkdir()
+    assert str(bad) in _refused(env, work, "--mcp-location", str(folder))
+
+
+@pytest.mark.parametrize(
+    "how",
+    [
+        "env",
+        "JUNIE_CONFIG_LOCATION",
+        "JUNIE_PROXY_CONFIG",
+        "--config-location",
+        "--config-location=",
+        "user config.json",
+        "project config.json",
+    ],
+)
+def test_hivemind_as_refuses_junie_extra_mcp_folders_it_cannot_check(
+    tmp_path: Path, how: str
+) -> None:
+    env, _, work = _junie(tmp_path)
+    args: list[str] = []
+    if how == "env":
+        env["JUNIE_MCP_LOCATIONS"] = str(tmp_path / "mcps")
+    elif how in ("JUNIE_CONFIG_LOCATION", "JUNIE_PROXY_CONFIG"):
+        env[how] = str(tmp_path / "c.json")
+    elif how == "--config-location":
+        args = ["--config-location", str(tmp_path / "c.json")]
+    elif how == "--config-location=":
+        args = [f"--config-location={tmp_path / 'c.json'}"]
+    elif how == "user config.json":
+        _write(tmp_path / ".junie" / "config.json", '{"mcp-locations": ["/x"]}')
+    else:
+        _write(work / ".junie" / "config.json", '{"mcp-locations": ["/x"]}')
+    assert "cannot check" in _refused(env, work, *args)
+
+
+def test_hivemind_as_guards_default_junie_only_when_it_loads_a_key_file(tmp_path: Path) -> None:
+    env, config, work = _junie(tmp_path)
+    _write(_mcp_file(tmp_path), SERVER)
+    assert _switch(env, work, "default", "junie").stdout.startswith("KEY=hm_inherited")
+    _key_file(config / "junie.env", "hm_junie")
+    out = _switch(env, work, "default", "junie", check=False)
+    assert out.returncode == 2 and out.stdout == ""
 
 
 def test_hivemind_as_refuses_dsh_where_a_project_env_would_override_it(tmp_path: Path) -> None:

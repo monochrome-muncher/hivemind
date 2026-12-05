@@ -68,9 +68,9 @@ not on `PATH`, give its full path, or suggest
        "https://hivemind.example.org/mcp" "$k" > ~/.config/hivemind/<harness>.<profile>.env ); unset k
    ```
 
-   `<harness>` is `codex`, `copilot`, `cursor`, `gemini`, `dsh`, `pi`,
-   `omp`, `opencode`, `kilocode`, or `code` for the Cline and Kilo Code
-   editor extensions. Exceptions:
+   `<harness>` is `codex`, `copilot`, `cursor`, `gemini`, `dsh`,
+   `junie`, `pi`, `omp`, `opencode`, `kilocode`, or `code` for the Cline
+   and Kilo Code editor extensions. Exceptions:
 
    - **Claude Code**: `~/.config/hivemind/claude.<profile>.json`, mode
      600, holding `{"env": {"HIVEMIND_MCP_URL": "…", "HIVEMIND_API_KEY": "…"}}`.
@@ -81,6 +81,17 @@ not on `PATH`, give its full path, or suggest
      `~/.hermes/profiles/<profile>/.env` (mode 600), and the hivemind
      server entry in that profile's own `config.yaml`: a profile does
      not read `~/.hermes/config.yaml`.
+   - **Junie** (26.11.4 or later, which reads the key from the
+     environment): the plugin's own server must be the only `hivemind`
+     server. Junie uses a `hivemind` entry in `~/.junie/mcp/mcp.json`,
+     a project's `.junie/mcp/mcp.json` or an extra MCP folder instead of
+     the plugin's, so the launcher refuses while one exists. Either the
+     user removes it, keeps their usual key in
+     `~/.config/hivemind/junie.env` and starts usual sessions with
+     `hivemind-as default junie` (or the shell function in
+     hivemind-setup's `references/junie.md`), or they start profile
+     sessions with `--mcp-default-locations=false`, which also turns off
+     their other MCP servers for that session.
    - **Copilot CLI**: the server address is fixed in
      `~/.copilot/mcp-config.json`, so every profile must use the same
      Hivemind address.
@@ -118,7 +129,7 @@ say so, and that a running session keeps its old key until restarted:
 
 | Harness | Switch |
 |---|---|
-| Junie | the user rebuilds `~/.junie/mcp/mcp.json` from the profile's key file (the command in hivemind-setup's `references/junie.md`, with `junie.<profile>.env` in place of `junie.env`; don't run it yourself, it reads the key), then restarts |
+| Junie before 26.11.4 | the user rebuilds `~/.junie/mcp/mcp.json` from the profile's key file (the command in hivemind-setup's `references/junie.md`, with `junie.<profile>.env` in place of `junie.env`; don't run it yourself, it reads the key), then restarts |
 | Antigravity | `/plugin` > hivemind > "Configure MCP servers…", enter the other key, new session |
 | Claude desktop app, IDE extensions | the `env` block of `~/.claude/settings.json`, then restart |
 | VS Code (Cline, Kilo Code), Cursor app | quit the editor, then start it with `hivemind-as <profile> code .` (Cursor app: `hivemind-as <profile> cursor .`): an open window keeps its environment |
