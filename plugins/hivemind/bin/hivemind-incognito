@@ -120,6 +120,29 @@ opencode_service() {
   live_record_pid "${XDG_STATE_HOME-${home_dir:-.}/.local/state}/opencode/service.json"
 }
 
+# The pid of a live KiloCode daemon (`kilo daemon start`), else nothing.
+# Every kilo session runs inside it, and it has no opt-out flag.
+kilo_daemon() {
+  live_record_pid "${XDG_STATE_HOME-${home_dir:-.}/.local/state}/kilo/daemon.json"
+}
+
+# An OpenCode or KiloCode session that attaches to another server runs inside
+# it, with the environment and config that server started with. Global
+# options may come before the `attach` subcommand, so any bare `attach`
+# argument counts.
+refuse_attach() {
+  for arg in "$@"; do
+    case "$arg" in
+      attach|--server|--server=*|--attach|--attach=*) refuse_attach_note ;;
+    esac
+  done
+}
+
+refuse_attach_note() {
+  note "this would attach to another server, and the session would run inside it with the environment that server started with, so it would not be incognito. Start the session without attaching, or start that server itself through hivemind-incognito."
+  exit 1
+}
+
 # The harness keeps only the last --settings it is given, so one passed here
 # would replace the launcher's deny rule.
 refuse_own_settings() {
@@ -302,6 +325,7 @@ PY
     # the key or URL, and without them an `{env:...}` hand entry has nothing
     # to send even when the overlay cannot be applied.
     unset HIVEMIND_API_KEY HIVEMIND_MCP_URL
+    refuse_attach "$@"
     # OpenCode v2 attaches to a live background service (`opencode service
     # start`) instead of starting its own server, and the service keeps the
     # environment of the launch that started it. One started here stays up
@@ -355,6 +379,12 @@ PY
     # KiloCode 7.8 lowers a hand entry to the v1 shape (mcp.hivemind,
     # enabled), and the v2 form (mcp.servers, disabled) alone left it on.
     unset HIVEMIND_API_KEY HIVEMIND_MCP_URL
+    refuse_attach "$@"
+    daemon_pid=$(kilo_daemon)
+    if [ -n "$daemon_pid" ]; then
+      note "a KiloCode daemon is running (pid $daemon_pid); KiloCode sessions run inside it with the environment it started with, so this session would not be incognito. Stop it with \`kilo daemon stop\` and run this again. A daemon started by an incognito session is reused by later normal sessions until it is stopped; \`kilo daemon stop\` brings Hivemind back at once."
+      exit 1
+    fi
     if [ -z "${KILO_CONFIG_CONTENT:-}" ]; then
       export KILO_CONFIG_CONTENT='{"mcp":{"hivemind":{"enabled":false},"servers":{"hivemind":{"disabled":true}}}}'
     else
