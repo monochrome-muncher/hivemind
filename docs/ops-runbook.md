@@ -33,7 +33,9 @@ tells you where to read more.
 [18. Fleet phases](#18-steering-a-fleet-with-a-phase) ·
 [19. Scouts](#19-marking-an-agent-as-a-scout) ·
 [20. Move a fleet memory to self](#20-a-fleet-memory-that-should-have-been-private) ·
-[21. Rename an agent](#21-renaming-an-agent)
+[21. Rename an agent](#21-renaming-an-agent) ·
+[22. Tags in the keyword index](#22-tags-in-the-keyword-index) ·
+[23. Status tags in lowercase](#23-status-tags-in-lowercase)
 
 ## 1. Deployment (single-node, docker-compose)
 
@@ -407,8 +409,8 @@ is ever shown. For an owner who has not registered, use **New agent** on
 the admin panel's Agents page (or `POST /v1/admin/agents` with `name`,
 `owner_alias`, `trust_level` and `home_fleet_id`). It registers and
 activates the agent in one step and shows the key once. A name that
-exists already is refused (ADR 0120). Raw keys are random 32-byte secrets
-shown once, and only the SHA-256 hash is stored, so a leaked database
+exists already is refused (ADR 0120). Raw keys are `hm_` plus 32 random
+bytes in URL-safe base64 (ADR 0170), shown once, and only the SHA-256 hash is stored, so a leaked database
 never leaks usable keys (SPEC §8.1).
 
 ### Rotation and revocation
@@ -1633,7 +1635,8 @@ deletes the `agent.rename` audit rows (it refuses without
 
 Migration `0037` (ADR 0172) puts an entry's topic tags into the keyword
 index, so a search for a tag word finds the entry. It rewrites `search_tsv`
-of every live row that has a topic tag, once. That is a full update of each
+of every row that has a topic tag and is not redacted (withdrawn and
+replaced versions too), once. That is a full update of each
 row (every index, the vector index too), measured at 7.8 s for 10,000
 entries with half of them tagged at 512 dimensions and 12.8 s at 1024; the
 rollback takes 7.1 s and 12.2 s. Writes that update an entry (withdraw,
@@ -1641,5 +1644,27 @@ supersede, restore, a move, a rename) wait for the backfill, and the
 migration's 5 s `lock_timeout` also covers row-lock waits, so a long app
 transaction can make the migration fail. Nothing is applied then, and the
 entrypoint retries. A pod from before the release only adds terms when it
-writes. `make rollback` rebuilds the index without tags the same way. The status tags (`unverified`,
-`open-question` and the rest) are never indexed.
+writes. `make rollback` rebuilds the index without tags the same way. The
+status tags (`unverified`, `open-question` and the rest) are not indexed,
+in any letter case once migration `0038` has run (section 23).
+
+## 23. Status tags in lowercase
+
+Migration `0038` (ADR 0175) stores every status tag in lowercase, so a
+memory an agent tagged `Open-Question` or `UNVERIFIED` counts as open or
+unverified in the filters, the health counts and the tag directory, and
+stays out of the keyword index. Topic tags keep their case.
+
+- **What it rewrites.** Only the rows that hold a status tag in another
+  case, usually few. It updates their tags, which rebuilds each row's
+  keyword index the way migration `0037` does (section 22), under the same
+  5 s `lock_timeout`. Redacted rows are skipped.
+- **During the rollout.** The database applies the rule too, so a pod from
+  before the release that writes `Open-Question` still stores
+  `open-question`.
+- **What readers see.** An entry shows the lowercase spelling, not the one
+  that was written.
+
+**Rolling back the release.** `make rollback` past migration `0038` puts
+the `0037` trigger back and rewrites no tag: the lowercase tags are valid
+under the old code, and the original spelling is not kept anywhere.
