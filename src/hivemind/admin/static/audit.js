@@ -1,4 +1,4 @@
-// Hivemind admin panel: the audit log (ADR 0029).
+// Hivemind admin panel: the audit log.
 // Everything API-sourced is rendered with textContent (see core.js).
 
 import {
@@ -17,7 +17,7 @@ export const AUDIT_ACTIONS = [
 const AUDIT_PAGE = 50;
 // Rows whose target is a memory: the id opens it in the drawer.
 export const ENTRY_ROW_ACTIONS = ["entry.withdraw", "entry.restore", "entry.redact", "entry.move_to_self"];
-// Rows whose target is the fleet whose phase was set or cleared (ADR 0143).
+// Rows whose target is the fleet whose phase was set or cleared.
 export const FLEET_PHASE_ACTIONS = ["fleet.phase_set", "fleet.phase_clear"];
 // Rows whose target is the source fleet and whose detail names a target fleet.
 export const FLEET_ROW_ACTIONS = ["fleet.merge", "fleet.unmerge", "fleet.move_agents", "fleet.move_undo"];

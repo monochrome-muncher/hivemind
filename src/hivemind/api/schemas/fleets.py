@@ -48,7 +48,7 @@ class FleetOut(BaseModel):
     id: str
     name: str
     created_at: str
-    # Set on a fleet merged into another (ADR 0107); listed only with
+    # Set on a fleet merged into another; listed only with
     # ``?include_merged=true``.
     merged_into: str | None = None
     merged_at: str | None = None

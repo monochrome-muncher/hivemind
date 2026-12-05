@@ -57,7 +57,7 @@ async def _refuse_renamed_raters(conn: asyncpg.Connection, feedbacks: list[Feedb
         await refuse_stale_author(conn, None, rater)
 
 
-# Informative rows before bare helpful ones (ADR 0064), newest first.
+# Informative rows before bare helpful ones, newest first.
 _FEEDBACK_ORDER = (
     """(verdict = 'helpful' AND COALESCE(note, '') = ''), updated_at DESC, "user", agent"""
 )
@@ -77,8 +77,8 @@ ORDER BY {_FEEDBACK_ORDER}
 LIMIT $2
 """
 
-# The first $2 rows of each entry in $1 (ADR 0059), in LIST_FEEDBACK order
-# (informative rows before bare helpful ones, ADR 0064).
+# The first $2 rows of each entry in $1, in LIST_FEEDBACK order
+# (informative rows before bare helpful ones).
 LIST_FEEDBACK_MANY = f"""
 SELECT entry_id, "user", agent, verdict, note, updated_at FROM (
     SELECT f.*, row_number() OVER (

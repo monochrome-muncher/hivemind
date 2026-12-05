@@ -1,4 +1,4 @@
-// Hivemind admin panel: the Stats view (ADR 0029).
+// Hivemind admin panel: the Stats view.
 // Fleets, Agents and Users, rolled up from GET admin/activity (and the
 // metrics counters). Observation for the operator only. Sortable, filterable.
 

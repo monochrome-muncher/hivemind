@@ -122,7 +122,7 @@ class FleetHealth:
     verdicts_30d: int = 0
     top3_label_verdicts_30d: int = 0
     verdict_labels_30d: int = 0
-    # ADR 0144: scouts against every other author and reporter, by the agent's own role.
+    # Scouts against every other author and reporter, by the agent's own role.
     scout_activity_30d: RoleActivity = RoleActivity()
     other_activity_30d: RoleActivity = RoleActivity()
 

@@ -1,4 +1,4 @@
-// Hivemind admin panel: agent dialogs, scout, and the Agents list (ADR 0029).
+// Hivemind admin panel: agent dialogs, scout, and the Agents list.
 // Everything API-sourced is rendered with textContent (see core.js).
 
 import {
@@ -389,7 +389,7 @@ export async function viewAgents(root) {
     optional(() => api("GET", "admin/agent-cleanups")),
     optional(() => api("GET", "admin/successions")),
   ]);
-  // ADR 0068: stale/wrong reports and how many a later supersession confirmed.
+  // Stale/wrong reports per agent, and how many a later supersession confirmed.
   const flagged = (metrics && metrics.feedback && metrics.feedback.by_agent) || {};
   const act = new Map(((activity && activity.agents) || []).map((a) => [a.name, a]));
   const maxWrites = Math.max(1, ...[...act.values()].map((a) => a.recent_writes || 0));
@@ -399,7 +399,7 @@ export async function viewAgents(root) {
   const { params } = parseHash();
   const statusFilter = h("select", { "aria-label": "Status" }, ["all", "pending", "active", "revoked"].map((s) => h("option", { value: s, text: s === "all" ? "All statuses" : s })));
   if (["pending", "active", "revoked"].includes(params.get("status"))) statusFilter.value = params.get("status");
-  // ADR 0110: the server says which agents are idle and for how many days.
+  // The server sets the idle window; 30 is the fallback.
   const idleDays = (state.agents[0] && state.agents[0].idle_after_days) || 30;
   const idleCount = state.agents.filter((a) => a.idle).length;
   const lockedCount = state.agents.filter((a) => a.key_locked && a.status === "active").length;

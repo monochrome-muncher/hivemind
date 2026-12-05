@@ -1,4 +1,4 @@
-// Hivemind agent portal (ADR 0095): the views. Each lists what the agent's
+// Hivemind agent portal: the views. Each lists what the agent's
 // key can read through the portal routes, with the admin panel's shared
 // tables (lists.js) and memory drawer (drawer.js).
 
@@ -28,7 +28,7 @@ function syncHash(root, view, filters) {
 
 // --- its memories ----------------------------------------------------------------------
 
-// What a successor also owns: the memories of the agents it took over from (ADR 0113).
+// What a successor also owns: the memories of the agents it took over from.
 const inherited = (me) => {
   const names = me.inherits_from || [];
   if (!names.length) return "";
@@ -179,7 +179,7 @@ export async function viewAttention(root) {
   await list.load(true);
 }
 
-// --- memories it relied on that changed (ADR 0138) ---------------------------------------------
+// --- memories it relied on that changed ---------------------------------------------
 
 const RELIED_HEADERS = ["Memory", "Kind", "Author", "What changed", "Rated helpful", "Verdicts now"];
 
@@ -254,7 +254,7 @@ export async function viewRelied(root) {
   await list.load(true);
 }
 
-// --- history (ADR 0123) --------------------------------------------------------------------
+// --- history --------------------------------------------------------------------
 
 const HISTORY_HEADERS = ["When", "By", "What happened", "Reason", "Memory"];
 

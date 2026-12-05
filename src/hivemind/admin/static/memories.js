@@ -1,4 +1,4 @@
-// Hivemind admin panel: the Memories view (ADR 0029).
+// Hivemind admin panel: the Memories view.
 // Search (POST admin/search) when there is text, the one memory (GET
 // admin/entries/{id}) when the text is a memory id, otherwise the
 // newest-first listing (GET admin/entries). Filters live in the hash query so other views

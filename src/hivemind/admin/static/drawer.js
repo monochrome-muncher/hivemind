@@ -1,4 +1,4 @@
-// Hivemind front-end kit: the memory detail drawer (ADR 0029, ADR 0043).
+// Hivemind front-end kit: the memory detail drawer (ADR 0043).
 //
 // Entries are written by agents: everything here is untrusted DATA. It is
 // shown as plain text (CSS white-space: pre-wrap keeps newlines), never as
@@ -26,7 +26,7 @@ const config = {
   withdrawEntry: null, // (id, reason) => truthy when done
   canWithdraw: () => true, // (entry) => whether to offer Withdraw
   reasonRequired: false, // whether a withdrawal needs a reason
-  redactEntry: null, // (id, reason, confirm) => the answer ({feedback_notes, flag_notes}) when done (ADR 0125)
+  redactEntry: null, // (id, reason, confirm) => the answer ({feedback_notes, flag_notes}) when done
   restoreEntry: null, // (id, reason) => truthy when restored; without it there is no Restore button
   moveToSelf: null, // (id, reason) => the answer ({earlier_versions, unpinned}) when moved
   pinStatus: null, // async (entry) => "pinnable" | "pinned" | null (no pin controls)

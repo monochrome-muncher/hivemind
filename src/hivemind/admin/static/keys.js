@@ -1,4 +1,4 @@
-// Hivemind admin panel: the org key (ADR 0029).
+// Hivemind admin panel: the org key.
 // Everything API-sourced is rendered with textContent (see core.js).
 
 import {

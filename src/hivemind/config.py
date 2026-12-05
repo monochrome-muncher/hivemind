@@ -27,11 +27,11 @@ from hivemind.retrieval.scoring import CONFIRMED_FLAG_SCALE
 
 logger = logging.getLogger(__name__)
 
-# The HIVEMIND_STRICT_ENV spellings that mean "on" (ADR 0032).
+# The HIVEMIND_STRICT_ENV spellings that mean "on".
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 
 
-# Floor under ``prefer_recent`` (ADR 0073; docs/retrieval-experiments.md).
+# Floor under ``prefer_recent`` (docs/retrieval-experiments.md).
 PREFER_RECENT_FLOOR: float | None = 0.5
 # Vector similarity cut-off (ADR 0100), measured for Qwen3-Embedding: re-measure
 # (``make measure-threshold``) for another embedder. Empty env value = off.
@@ -298,32 +298,32 @@ class Settings(BaseSettings):
     candidate_top_k: int = 20
     default_limit: int = 10
     half_life_days: float = 30.0
-    # See SearchConfig (ADR 0022). Empty or "none" (case-insensitive) = no floor (ADR 0023).
+    # See SearchConfig. Empty or "none" (case-insensitive) = no floor.
     recency_floor: float | None = 0.8
-    # See SearchConfig (ADR 0062, 0100). Unset = the default; empty or "none" = off.
+    # See SearchConfig. Unset = the default; empty or "none" = off.
     vector_min_similarity: float | None = DEFAULT_VECTOR_MIN_SIMILARITY
-    # See SearchConfig (ADR 0148).
+    # See SearchConfig.
     close_match_similarity: float = DEFAULT_CLOSE_MATCH_SIMILARITY
-    # See SearchConfig (ADR 0074). Empty or "none" = off.
+    # See SearchConfig. Empty or "none" = off.
     version_group_min_similarity: float | None = None
-    # See SearchConfig (ADR 0063).
+    # See SearchConfig.
     quality_helpful_weight: float = 0.2
     quality_stale_weight: float = 0.4
     quality_wrong_weight: float = 1.0
     quality_prior: float = 2.0
     quality_min: float = 0.5
     quality_max: float = 1.2
-    # See SearchConfig.social_max (ADR 0070).
+    # See SearchConfig.social_max.
     social_max: float = 1.2
-    # See SearchConfig.explore_lambda (ADR 0078).
+    # See SearchConfig.explore_lambda.
     explore_lambda: float = 0.7
-    # See SearchConfig.recency_hint_enabled (ADR 0073).
+    # See SearchConfig.recency_hint_enabled.
     recency_hint: bool = True
-    # See SearchConfig.narrow_importance (ADR 0088).
+    # See SearchConfig.narrow_importance.
     narrow_importance: bool = True
-    # See SearchConfig.confirmation_halves_flags (ADR 0106).
+    # See SearchConfig.confirmation_halves_flags.
     confirmation_halves_flags: bool = True
-    # See SearchConfig (ADR 0097). Empty = off; whitespace is stripped.
+    # See SearchConfig. Empty = off; whitespace is stripped.
     query_instruction: str = DEFAULT_QUERY_INSTRUCTION
 
     @field_validator("query_instruction")
@@ -466,7 +466,7 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
-# Environment profile files (ADR 0017), selected by ``ENVIRONMENT``.
+# Environment profile files, selected by ``ENVIRONMENT``.
 _ENV_FILES = {
     "production": ".env.production",
     "prod": ".env.production",

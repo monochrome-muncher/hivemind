@@ -135,7 +135,7 @@ def filter_conditions(
     if filters.tags:
         add("tags @> ?", list(filters.tags))
     if filters.entities:
-        # Case-insensitive AND over ``entity_names`` (ADR 0016, SPEC §13).
+        # Case-insensitive AND over ``entity_names``.
         add("entity_names @> ?", [name.lower() for name in filters.entities])
     if filters.scope is not None:
         add("scope = ?", filters.scope)

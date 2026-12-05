@@ -57,13 +57,13 @@ class MemoryState:
         self._audit: list[AuditRecord] = []  # append-only (ADR 0027)
         self._pins: dict[tuple[str, str], Pin] = {}  # (fleet, entry), ADR 0058
         self._successions: dict[str, Succession] = {}  # retired agent, ADR 0113
-        self._searches: dict[str | None, tuple[int, int, int]] = {}  # ADR 0056, 0078
-        # (from, to) -> when the link was made, insertion-ordered (ADR 0057, 0081)
+        self._searches: dict[str | None, tuple[int, int, int]] = {}
+        # (from, to) -> when the link was made, insertion-ordered
         self._links: dict[tuple[str, str], datetime] = {}
-        # Fleet merges, oldest first, and the entry ids each moved (ADR 0107)
+        # Fleet merges, oldest first, and the entry ids each moved
         self._merges: list[FleetMergeRecord] = []
         self._merge_entries: dict[str, list[str]] = {}
-        # Agent cleanups, oldest first (ADR 0111)
+        # Agent cleanups, oldest first
         self._cleanups: list[AgentCleanupRecord] = []
 
     def _drop_key_facts(self, name: str) -> None:

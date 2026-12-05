@@ -144,7 +144,6 @@ async function checkApi() {
   }
 }
 
-// Pinning is the agent's own right (ADR 0116): a contributor or privileged agent, in its home fleet.
 async function pinStatus(entry) {
   if (!canPin() || entry.state !== "active" || entry.scope !== "fleet" || entry.fleet_id !== state.me.home_fleet_id) return null;
   const pins = await guarded(() => api("GET", "pins"));

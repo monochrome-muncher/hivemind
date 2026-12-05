@@ -1,4 +1,4 @@
-// Hivemind front-end kit: the daily stacked bar chart (ADR 0029), shared with the portal.
+// Hivemind front-end kit: the daily stacked bar chart, shared with the portal.
 // Drawn at the width it is shown at, so labels keep their size. Every label is set through
 // textContent (h(), svg()).
 

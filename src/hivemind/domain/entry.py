@@ -36,10 +36,10 @@ def new_entry_id() -> str:
     return str(uuid.uuid4())
 
 
-# SPEC §4.1: the summary is a short blurb, not a body.
+# The summary is a short blurb, not a body.
 SUMMARY_MAX_CHARS = 280
 
-# Extracted entity names are bounded display strings (ADR 0016).
+# Extracted entity names are bounded display strings.
 _ENTITY_NAME_MAX_CHARS = 128
 
 # Embedded-text body budget in whitespace-delimited words, not tokenizer tokens (ADR 0021);
@@ -149,7 +149,7 @@ class EntryDraft:
     scope: str = "org"
     fleet_id: str | None = None
     supersedes: tuple[str, ...] = ()
-    # Links to other entries (ADR 0057): stored beside the entry, readable from both ends.
+    # Links to other entries: stored beside the entry, readable from both ends.
     see_also: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -239,11 +239,11 @@ class Entry:
     state: EntryState = EntryState.ACTIVE
     superseded_by: str | None = None
     withdrawn_reason: str | None = None
-    # Set when an admin wiped the text of this withdrawn memory (ADR 0125).
+    # Set when an admin wiped the text of this withdrawn memory.
     redacted_at: datetime | None = None
-    # ADR 0098: ``None`` while not withdrawn, or for a withdrawal that predates the column.
+    # ``None`` while not withdrawn, or for a withdrawal that predates the column.
     withdrawn_at: datetime | None = None
-    # Extracted at write time (ADR 0016, SPEC §13).
+    # Extracted at write time.
     entities: tuple[ExtractedEntity, ...] = ()
     entities_model: str | None = None
 
@@ -270,7 +270,7 @@ class SearchCount:
     fleet_id: str | None
     searches: int
     empty: int
-    # Of ``searches``, the explore ones (ADR 0078).
+    # Of ``searches``, the explore ones.
     explore: int = 0
 
 

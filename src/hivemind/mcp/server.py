@@ -138,7 +138,6 @@ async def _acting_app(
     credential = await resolved if isinstance(resolved, Awaitable) else resolved
     if credential is None:
         return None
-    # A dev-mode credential sits at trust level 0 when stored keys are required (ADR 0082).
     credential = credential.effective(require_stored_keys)
     if credential == app.credential:
         return app
@@ -186,7 +185,6 @@ def build_server(
             logger.warning("store call timed out during an MCP tool call")
             return error_reply(ERR_STORE_UNAVAILABLE, STORE_UNAVAILABLE_MESSAGE)
 
-    # The ten tools, registered explicitly (ADR 0085).
     register_tool(server, "hive_write", contract.DESC_WRITE, hive_write, dispatch, metrics)
     register_tool(server, "hive_search", contract.DESC_SEARCH, hive_search, dispatch, metrics)
     register_tool(server, "hive_get", contract.DESC_GET, hive_get, dispatch, metrics)

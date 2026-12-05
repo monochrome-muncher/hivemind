@@ -131,7 +131,7 @@ def _credential_from_row(row: asyncpg.Record, key_id: str | None) -> Credential 
             key_id=key_id,
             inherits_from=tuple(row["inherits_from"] or ()),
         )
-    # kind == "user" (pre-v2, retired by ADR 0012): dead since ADR 0039.
+    # Any other credential kind is not an identity.
     return None
 
 

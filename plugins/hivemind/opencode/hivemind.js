@@ -46,7 +46,6 @@ const STOP_REMINDER = "HIVEMIND: before finishing, write to Hivemind (hive_write
 const COMPACTED = " Context was just compacted: before continuing, write now (hive_write) anything learned earlier that another agent could reuse, and rate the entries your work tested (hive_feedback).";
 
 const SKILLS_DIR = fileURLToPath(new URL("../skills/", import.meta.url));
-// The skills this plugin provides, by folder name.
 const SKILLS = ["hivemind", "hivemind-setup", "hivemind-switch", "hivemind-update"];
 
 // OpenCode names an MCP tool <server>_<tool>, e.g. hivemind_hive_write.
@@ -339,7 +338,7 @@ async function setup(ctx) {
     appendToSystemParts(event.system, systemText(s));
   });
 
-  // Tool counting. KiloCode's v2 context has no tool domain.
+  // KiloCode's v2 context has no tool domain, hence the optional chaining.
   await ctx.tool?.hook("execute.after", (event) => {
     const id = event?.sessionID;
     if (!id) return;
@@ -370,8 +369,6 @@ async function setup(ctx) {
   }
 }
 
-// The one default export both OpenCode v1 and v2 load. v1 (1.18.29+) calls
-// `server()`; v2 calls `setup()`.
 export default {
   id: "hivemind",
   server,
