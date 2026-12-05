@@ -341,7 +341,7 @@ wheels = [
 
 [[package]]
 name = "hivemind"
-version = "2.34.3"
+version = "2.35.0"
 source = { editable = "." }
 dependencies = [
     { name = "asyncpg" },
