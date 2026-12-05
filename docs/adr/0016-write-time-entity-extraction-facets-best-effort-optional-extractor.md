@@ -45,7 +45,7 @@ not as a trigger that fired.
   `HIVEMIND_EXTRACTOR_RETRIES`, default 2; `0` disables). The
   extractor's model is a **deploy-time decision** (the ADR 0005
   stance): e.g. a Qwen3-27B-class chat model on a *separate service*
-  from the embeddings server (dev/test: `http://localhost:8080/v1`,
+  from the embeddings server (dev/test: `http://localhost:8002/v1`,
   model `qwen3.8-27b`).
 * **Optional, then best-effort.** `HIVEMIND_EXTRACTOR_ENDPOINT`
   unset ⇒ `build_extractor` returns `None` ⇒ `WriteService` skips
@@ -89,7 +89,7 @@ not as a trigger that fired.
 * The schema gains two columns (`entities jsonb NOT NULL DEFAULT
   '[]'`, `entities_model text`) — an idempotent migration + a new
   `SCHEMA_VERSION` generation (ADR 0013).
-* Dev/test endpoints are available (`http://localhost:8080/v1`,
+* Dev/test endpoints are available (`http://localhost:8002/v1`,
   `qwen3.8-27b`, API key `dummy`), so the extractor path is
   end-to-end testable without a production model.
 * The ROADMAP records this as a **pre-staged §10 extension** (Tier
