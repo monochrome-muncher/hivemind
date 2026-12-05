@@ -701,8 +701,8 @@ user's agents (ADR 0150). Per harness:
 
 The launcher unsets the inherited key and URL before loading a profile,
 fails when the file leaves either unset (a Claude Code profile must hold
-the key; its URL may also come from `~/.claude/settings.json`), refuses a file other users can
-read, and sets `HIVEMIND_PROFILE`. `default` loads `<stem>.env` when it
+the key; its URL may also come from `~/.claude/settings.json`), refuses a file that another user owns or that other users can
+read or write (it is sourced as shell code), and sets `HIVEMIND_PROFILE`. `default` loads `<stem>.env` when it
 exists and otherwise changes nothing. `auto` takes the profile from the
 user's `~/.config/hivemind/profiles` (longest folder that holds the
 current one), never from the project.

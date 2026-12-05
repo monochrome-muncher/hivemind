@@ -75,10 +75,15 @@ profile_for_folder() {
   echo "$best"
 }
 
+# A profile file is sourced as shell code, so another user who can write it
+# could run commands as you; one who can read it has your key.
 private_file() {
   [ -f "$1" ] || die "no profile file $1 (the hivemind-switch skill shows how to add one)"
-  if [ -n "$(find "$1" \( -perm -004 -o -perm -040 \) -print)" ]; then
-    die "$1 can be read by other users: chmod 600 it first"
+  if [ -n "$(find "$1" ! -user "$(id -u)" -print)" ]; then
+    die "$1 belongs to another user: create your own"
+  fi
+  if [ -n "$(find "$1" \( -perm -004 -o -perm -040 -o -perm -002 -o -perm -020 \) -print)" ]; then
+    die "$1 can be read or changed by other users: chmod 600 it first"
   fi
 }
 
