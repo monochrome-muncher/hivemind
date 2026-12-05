@@ -110,8 +110,8 @@ this order:
 4. Score each candidate for age, importance and feedback
    (`retrieval/scoring.py`).
 5. Put them in display order (`retrieval/ordering.py`): a newer version
-   always comes before the one it replaced, near-copies are grouped, and
-   explore search spreads out similar hits (`retrieval/mmr.py`).
+   always comes before the one it replaced, close versions are grouped
+   when version grouping is on, and explore search spreads out similar hits (`retrieval/mmr.py`).
 6. Cut the page and add the markers each hit shows.
 
 Visibility is applied inside both candidate searches, in the store, so a
