@@ -157,6 +157,80 @@ junie_check_folder() {
   done
 }
 
+# A server that is already running keeps the environment it was started with,
+# so a session that joins it never sees the profile's key and runs as the
+# agent that server was started under. These four helpers are copies of the
+# ones in hivemind-incognito (a test keeps them identical).
+home_dir=${HOME:-}
+
+# The pid a service or daemon record names, if that process is alive.
+live_record_pid() {
+  [ -r "$1" ] || return 0
+  record=$(tr -d '\n' < "$1")
+  state=$(printf '%s' "$record" | grep -Eo '"gateway_state"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/' || true)
+  case "$state" in stopped|startup_failed) return 0 ;; esac
+  pid=$(printf '%s' "$record" | grep -Eo '"pid"[[:space:]]*:[[:space:]]*[0-9]+' | head -n 1 | grep -Eo '[0-9]+$' || true)
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    echo "$pid"
+  fi
+}
+
+# The pid of a live OpenCode v2 background service, else nothing. --standalone
+# runs a private server, so a service does not matter then.
+opencode_service() {
+  for arg in "$@"; do
+    [ "$arg" = "--standalone" ] && return 0
+  done
+  live_record_pid "${XDG_STATE_HOME-${home_dir:-.}/.local/state}/opencode/service.json"
+}
+
+# The pid of a live KiloCode daemon, else nothing.
+kilo_daemon() {
+  live_record_pid "${XDG_STATE_HOME-${home_dir:-.}/.local/state}/kilo/daemon.json"
+}
+
+# Global options may come before the `attach` subcommand, so any bare `attach`
+# argument counts.
+refuse_attach() {
+  for arg in "$@"; do
+    case "$arg" in
+      attach|--server|--server=*|--attach|--attach=*) refuse_attach_note ;;
+    esac
+  done
+}
+
+refuse_attach_note() {
+  die "this would attach to another server, and the session would run as the agent that server was started with, not as profile $profile: start it without attaching"
+}
+
+# The pid of a live Codex app-server daemon, else nothing. --no-daemon runs
+# without it.
+codex_daemon() {
+  for arg in "$@"; do
+    [ "$arg" = "--no-daemon" ] && return 0
+  done
+  live_record_pid "${CODEX_HOME:-${home_dir:-.}/.codex}/app-server-daemon/daemon.pid"
+}
+
+refuse_shared_server() {
+  case "$stem" in
+    opencode)
+      refuse_attach "$@"
+      pid=$(opencode_service "$@")
+      [ -z "$pid" ] || die "an OpenCode background service is running (pid $pid), so this session would run as the agent it was started with (another profile's agent), not as profile $profile: stop it with \`opencode service stop\`, or add \`--standalone\`"
+      ;;
+    kilocode)
+      refuse_attach "$@"
+      pid=$(kilo_daemon)
+      [ -z "$pid" ] || die "a KiloCode daemon is running (pid $pid), so this session would run as the agent it was started with (another profile's agent), not as profile $profile: stop it with \`kilo daemon stop\`"
+      ;;
+    codex)
+      pid=$(codex_daemon "$@")
+      [ -z "$pid" ] || die "a Codex app-server daemon is running (pid $pid), so this session would run as the agent it was started with (another profile's agent), not as profile $profile: add \`--no-daemon\`, or stop it with \`codex app-server daemon stop\`"
+      ;;
+  esac
+}
+
 [ "$#" -ge 1 ] || usage
 if [ "$1" = "--list" ]; then
   list_profiles
@@ -201,6 +275,10 @@ case "$stem" in
     die "Antigravity keeps the key in its own settings (/plugin > hivemind > Configure MCP servers), so a switch lasts until the next one: see the hivemind-switch skill"
     ;;
 esac
+
+if [ "$profile" != default ] || [ -f "$dir/$stem.env" ]; then
+  refuse_shared_server "$@"
+fi
 
 if [ "$profile" = default ]; then
   file="$dir/$stem.env"

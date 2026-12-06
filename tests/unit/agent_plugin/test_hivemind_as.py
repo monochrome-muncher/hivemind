@@ -449,6 +449,123 @@ def test_hivemind_as_refuses_dsh_where_a_project_env_would_override_it(tmp_path:
     assert out.returncode == 2 and "~/.dsh/.env" in out.stderr
 
 
+def _server_env(tmp_path: Path, harness: str, stem: str) -> tuple[dict[str, str], Path]:
+    env, config = _profiles(tmp_path, harness)
+    for name in ("XDG_STATE_HOME", "CODEX_HOME"):
+        env.pop(name, None)
+    _key_file(config / f"{stem}.client.env", "hm_client")
+    return env, config
+
+
+def _record(tmp_path: Path, relative: str, pid: int) -> None:
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"pid": pid, "password": "pw_secret"}))
+
+
+def _dead_pid() -> int:
+    proc = subprocess.Popen(["true"])
+    proc.wait()
+    return proc.pid
+
+
+SERVERS = [
+    ("opencode", "opencode", ".local/state/opencode/service.json", "opencode service stop"),
+    ("kilo", "kilocode", ".local/state/kilo/daemon.json", "kilo daemon stop"),
+    ("kilocode", "kilocode", ".local/state/kilo/daemon.json", "kilo daemon stop"),
+    ("codex", "codex", ".codex/app-server-daemon/daemon.pid", "codex app-server daemon stop"),
+]
+
+
+@pytest.mark.parametrize(("harness", "stem", "record", "stop"), SERVERS)
+def test_hivemind_as_refuses_a_live_shared_server(
+    tmp_path: Path, harness: str, stem: str, record: str, stop: str
+) -> None:
+    env, _ = _server_env(tmp_path, harness, stem)
+    _record(tmp_path, record, os.getpid())
+    out = _switch(env, tmp_path, "client", harness, "run", check=False)
+    assert out.returncode == 2 and out.stdout == ""
+    assert f"(pid {os.getpid()})" in out.stderr and stop in out.stderr
+    assert "another profile's agent" in out.stderr
+    assert "hm_client" not in out.stderr and "pw_secret" not in out.stderr
+
+
+@pytest.mark.parametrize(("harness", "stem", "record", "stop"), SERVERS)
+def test_hivemind_as_ignores_a_shared_server_that_is_gone(
+    tmp_path: Path, harness: str, stem: str, record: str, stop: str
+) -> None:
+    env, _ = _server_env(tmp_path, harness, stem)
+    _record(tmp_path, record, _dead_pid())
+    assert _switch(env, tmp_path, "client", harness, "run").stdout.startswith("KEY=hm_client")
+
+
+def test_hivemind_as_lets_opencode_run_standalone_beside_a_service(tmp_path: Path) -> None:
+    env, _ = _server_env(tmp_path, "opencode", "opencode")
+    _record(tmp_path, ".local/state/opencode/service.json", os.getpid())
+    out = _switch(env, tmp_path, "client", "opencode", "--standalone")
+    assert out.stdout.startswith("KEY=hm_client")
+
+
+@pytest.mark.parametrize("args", [("--no-daemon", "exec", "hi"), ("exec", "--no-daemon", "hi")])
+def test_hivemind_as_lets_codex_run_without_its_daemon(
+    tmp_path: Path, args: tuple[str, ...]
+) -> None:
+    env, _ = _server_env(tmp_path, "codex", "codex")
+    _record(tmp_path, ".codex/app-server-daemon/daemon.pid", os.getpid())
+    assert _switch(env, tmp_path, "client", "codex", *args).stdout.startswith("KEY=hm_client")
+
+
+def test_hivemind_as_finds_the_codex_daemon_under_codex_home(tmp_path: Path) -> None:
+    env, _ = _server_env(tmp_path, "codex", "codex")
+    env["CODEX_HOME"] = str(tmp_path / "ch")
+    _record(tmp_path, ".codex/app-server-daemon/daemon.pid", os.getpid())
+    assert _switch(env, tmp_path, "client", "codex").stdout.startswith("KEY=hm_client")
+    _record(tmp_path, "ch/app-server-daemon/daemon.pid", os.getpid())
+    assert _switch(env, tmp_path, "client", "codex", check=False).returncode == 2
+
+
+@pytest.mark.parametrize("harness", ["opencode", "kilo", "kilocode"])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("attach", "http://x"),
+        ("run", "--attach", "http://x"),
+        ("run", "--attach=http://x"),
+        ("run", "--server", "http://x"),
+        ("--server=http://x",),
+    ],
+)
+def test_hivemind_as_refuses_opencode_and_kilo_attaching_to_another_server(
+    tmp_path: Path, harness: str, args: tuple[str, ...]
+) -> None:
+    env, _ = _server_env(tmp_path, harness, "kilocode" if harness != "opencode" else harness)
+    out = _switch(env, tmp_path, "client", harness, *args, check=False)
+    assert out.returncode == 2 and out.stdout == ""
+    assert "attach to another server" in out.stderr and "not as profile client" in out.stderr
+
+
+def test_hivemind_as_default_guards_a_shared_server_only_with_a_key_file(tmp_path: Path) -> None:
+    env, config = _server_env(tmp_path, "codex", "codex")
+    _record(tmp_path, ".codex/app-server-daemon/daemon.pid", os.getpid())
+    assert _switch(env, tmp_path, "default", "codex").stdout.startswith("KEY=hm_inherited")
+    _key_file(config / "codex.env", "hm_codex")
+    out = _switch(env, tmp_path, "default", "codex", check=False)
+    assert out.returncode == 2 and "codex app-server daemon stop" in out.stderr
+
+
+def _function(script: str, name: str) -> str:
+    found = re.search(rf"^{name}\(\) \{{\n.*?^\}}\n", script, re.S | re.M)
+    assert found, name
+    return found.group(0)
+
+
+def test_hivemind_as_copies_the_incognito_server_helpers_exactly() -> None:
+    incognito = (PLUGIN / "bin" / "hivemind-incognito").read_text()
+    switcher = SWITCHER.read_text()
+    for name in ("live_record_pid", "opencode_service", "kilo_daemon", "refuse_attach"):
+        assert _function(switcher, name) == _function(incognito, name)
+
+
 def test_the_switch_skill_keeps_keys_and_fleets_apart() -> None:
     flat = " ".join(SWITCH_SKILL.split())
     assert "Never read, print or copy a key" in flat
