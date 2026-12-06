@@ -203,11 +203,11 @@ refuse_attach_note() {
   die "this would attach to another server, and the session would run as the agent that server was started with, not as profile $profile: start it without attaching"
 }
 
-# The pid of a live Codex app-server daemon, else nothing. --no-daemon runs
-# without it.
+# The pid of a live Codex app-server daemon, else nothing. `exec` runs
+# embedded and --no-daemon runs without it.
 codex_daemon() {
   for arg in "$@"; do
-    [ "$arg" = "--no-daemon" ] && return 0
+    case "$arg" in --no-daemon|exec|e) return 0 ;; esac
   done
   live_record_pid "${CODEX_HOME:-${home_dir:-.}/.codex}/app-server-daemon/daemon.pid"
 }

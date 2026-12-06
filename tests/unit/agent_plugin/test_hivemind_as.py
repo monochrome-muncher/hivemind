@@ -506,7 +506,9 @@ def test_hivemind_as_lets_opencode_run_standalone_beside_a_service(tmp_path: Pat
     assert out.stdout.startswith("KEY=hm_client")
 
 
-@pytest.mark.parametrize("args", [("--no-daemon", "exec", "hi"), ("exec", "--no-daemon", "hi")])
+@pytest.mark.parametrize(
+    "args", [("--no-daemon",), ("--no-daemon", "fix it"), ("exec", "hi"), ("-m", "o4", "e", "hi")]
+)
 def test_hivemind_as_lets_codex_run_without_its_daemon(
     tmp_path: Path, args: tuple[str, ...]
 ) -> None:

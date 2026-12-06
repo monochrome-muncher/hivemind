@@ -96,8 +96,9 @@ not on `PATH`, give its full path, or suggest
      keeps the key it started with, so the session would be the other
      agent. The launcher refuses while an OpenCode service
      (`opencode service stop`, or add `--standalone`), a KiloCode daemon
-     (`kilo daemon stop`) or a Codex app-server daemon (add
-     `--no-daemon`, or `codex app-server daemon stop`) is running, and
+     (`kilo daemon stop`) or, for an interactive Codex session, a Codex
+     app-server daemon (add `--no-daemon`, or `codex app-server daemon
+     stop`) is running, and
      when OpenCode or KiloCode is told to attach to a server.
    - **Copilot CLI**: the server address is fixed in
      `~/.copilot/mcp-config.json`, so every profile must use the same
