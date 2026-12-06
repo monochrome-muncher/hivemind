@@ -99,7 +99,14 @@ not on `PATH`, give its full path, or suggest
      (`kilo daemon stop`) or, for an interactive Codex session, a Codex
      app-server daemon (add `--no-daemon`, or `codex app-server daemon
      stop`) is running, and
-     when OpenCode or KiloCode is told to attach to a server.
+     when OpenCode or KiloCode is told to attach to a server. It also
+     refuses OpenCode and KiloCode while one of their config files (or
+     `OPENCODE_CONFIG_CONTENT` / `KILO_CONFIG_CONTENT`) has a `hivemind`
+     server with a key of its own, which the plugin yields to and which
+     would keep the session on that key's agent. The user removes that
+     entry, or makes its `Authorization` header read the key from
+     `HIVEMIND_API_KEY` as hivemind-setup's `references/opencode.md` and
+     `kilocode.md` show (then it takes the profile's key).
    - **Copilot CLI**: the server address is fixed in
      `~/.copilot/mcp-config.json`, so every profile must use the same
      Hivemind address.

@@ -16,6 +16,8 @@
 #   Hermes uses its own profiles (hermes -p <profile>).
 #   Junie is refused when a Junie MCP file names its own "hivemind" server,
 #   which would replace the plugin's and keep the session on that agent.
+#   So are OpenCode and KiloCode when a config file of theirs has a
+#   "hivemind" server whose key is not {env:HIVEMIND_API_KEY}.
 # "default" is what you have today: <harness>.env if it exists, else your
 # usual setup unchanged. `auto` reads ~/.config/hivemind/profiles, lines of
 # "<folder> <profile>"; the longest folder that holds the current one wins,
@@ -93,12 +95,16 @@ private_file() {
 # replaces the plugin's and keeps the session on that entry's agent, and it
 # expands ${VAR} in project MCP files, which would hand a repository the key.
 # It decodes JSON \u escapes first, so a file that uses them cannot be matched.
-junie_has_server() { grep -Eqs -- '"hivemind"[[:space:]]*:' "$1"; }
-junie_has_escapes() { grep -Fqs -- '\u' "$1"; }
+has_hivemind_server() { grep -Eqs -- '"hivemind"[[:space:]]*:' "$1"; }
+has_escapes() { grep -Fqs -- '\u' "$1"; }
 junie_names_key() { grep -Fqs -- 'HIVEMIND_' "$1"; }
 
-junie_check_escapes() {
-  if junie_has_escapes "$1"; then
+# A config file, or with "-" the inline text in $2, on standard input.
+config_text() { if [ "$1" = - ]; then printf '%s\n' "$2"; else cat "$1" 2>/dev/null || true; fi; }
+
+# $1 names the file or variable, $2 is the file or "-", $3 the inline text.
+check_escapes() {
+  if config_text "$2" "${3-}" | has_escapes -; then
     die "$1 uses \\u escapes that hivemind-as cannot check: write the names without them"
   fi
 }
@@ -133,10 +139,10 @@ junie_guard() {
     die "hivemind-as cannot check the extra MCP folders Junie is told to read (JUNIE_MCP_LOCATIONS, JUNIE_CONFIG_LOCATION, JUNIE_PROXY_CONFIG, --config-location or an mcp-locations setting) for a hivemind server: start Junie without them"
   [ "$j_defaults" != false ] || return 0
   for j_file in "$j_home/mcp/mcp.json" "$j_project/.junie/mcp/mcp.json"; do
-    if junie_has_server "$j_file"; then
+    if has_hivemind_server "$j_file"; then
       die "$j_file has a hivemind server, so Junie would use it instead of the profile and keep the session on that entry's agent: on Junie 26.11.4 or later remove the entry, or start with --mcp-default-locations=false (which also turns off your other MCP servers for the session); older Junie needs that entry, see the hivemind-switch skill"
     fi
-    junie_check_escapes "$j_file"
+    check_escapes "$j_file" "$j_file"
   done
   if junie_names_key "$j_project/.junie/mcp/mcp.json"; then
     die "this project's Junie MCP file ($j_project/.junie/mcp/mcp.json) names HIVEMIND_* variables, so it would receive the profile's key: remove them, or start with --mcp-default-locations=false"
@@ -147,14 +153,68 @@ junie_check_folder() {
   for j_file in "$1"/* "$1"/.*; do
     case "$j_file" in *.[Jj][Ss][Oo][Nn]) ;; *) continue ;; esac
     [ -f "$j_file" ] || continue
-    if junie_has_server "$j_file"; then
+    if has_hivemind_server "$j_file"; then
       die "$j_file has a hivemind server, so Junie would use it instead of the profile and keep the session on that entry's agent: remove the entry (see the hivemind-switch skill)"
     fi
     if junie_names_key "$j_file"; then
       die "$j_file names HIVEMIND_* variables, so Junie would hand it the profile's key: remove them"
     fi
-    junie_check_escapes "$j_file"
+    check_escapes "$j_file" "$j_file"
   done
+}
+
+# OpenCode and KiloCode yield to a "hivemind" server in their own config, so
+# one with a key of its own keeps the session on that key's agent. One whose
+# header reads {env:HIVEMIND_API_KEY} takes the profile's key and is fine.
+check_config() {
+  c_text=$(config_text "$2" "${3-}")
+  if printf '%s\n' "$c_text" | has_hivemind_server - &&
+    ! printf '%s\n' "$c_text" | grep -Fqs -- '{env:HIVEMIND_API_KEY}'; then
+    die "$1 has its own hivemind server with a key of its own, so the session would run as that key's agent instead of profile $profile: make its Authorization header \`Bearer {env:HIVEMIND_API_KEY}\`, or remove the entry"
+  fi
+  check_escapes "$1" "$2" "${3-}"
+}
+
+check_config_files() {
+  c_folder=$1
+  shift
+  for c_name in "$@"; do
+    [ -f "$c_folder/$c_name" ] && check_config "$c_folder/$c_name" "$c_folder/$c_name"
+  done
+  return 0
+}
+
+# Each folder from the current one up to the nearest that holds .git (else /).
+check_project_configs() {
+  c_names=$1
+  shift
+  c_here=$(pwd -P)
+  while :; do
+    check_config_files "$c_here" $c_names
+    for c_sub in "$@"; do check_config_files "$c_here/$c_sub" $c_names; done
+    [ ! -e "$c_here/.git" ] && [ "$c_here" != / ] || break
+    c_here=$(dirname "$c_here")
+  done
+}
+
+refuse_hand_entries() {
+  c_config=${XDG_CONFIG_HOME:-$HOME/.config}
+  case "$stem" in
+    opencode)
+      check_config_files "$c_config/opencode" config.json opencode.json opencode.jsonc
+      [ -z "${OPENCODE_CONFIG:-}" ] || check_config_files "$(dirname "$OPENCODE_CONFIG")" "$(basename "$OPENCODE_CONFIG")"
+      [ -z "${OPENCODE_CONFIG_DIR:-}" ] || check_config_files "$OPENCODE_CONFIG_DIR" opencode.json opencode.jsonc
+      check_project_configs "opencode.json opencode.jsonc" .opencode
+      [ -z "${OPENCODE_CONFIG_CONTENT:-}" ] || check_config OPENCODE_CONFIG_CONTENT - "$OPENCODE_CONFIG_CONTENT"
+      ;;
+    kilocode)
+      check_config_files "$c_config/kilo" config.json kilo.json kilo.jsonc opencode.json opencode.jsonc
+      [ -z "${KILO_CONFIG:-}" ] || check_config_files "$(dirname "$KILO_CONFIG")" "$(basename "$KILO_CONFIG")"
+      [ -z "${KILO_CONFIG_DIR:-}" ] || check_config_files "$KILO_CONFIG_DIR" config.json kilo.json kilo.jsonc opencode.json opencode.jsonc
+      check_project_configs "kilo.jsonc kilo.json opencode.jsonc opencode.json" .kilo .kilocode
+      [ -z "${KILO_CONFIG_CONTENT:-}" ] || check_config KILO_CONFIG_CONTENT - "$KILO_CONFIG_CONTENT"
+      ;;
+  esac
 }
 
 # A server that is already running keeps the environment it was started with,
@@ -280,6 +340,7 @@ esac
 
 if [ "$profile" != default ] || [ -f "$dir/$stem.env" ]; then
   refuse_shared_server "$@"
+  refuse_hand_entries
 fi
 
 if [ "$profile" = default ]; then

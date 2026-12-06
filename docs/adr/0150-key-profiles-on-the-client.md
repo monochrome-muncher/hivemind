@@ -2,7 +2,7 @@
 
 Builds on [ADR 0012](0012-shared-org-key-with-admin-issued-agent-keys.md) (one agent, one key, one home fleet), [ADR 0031](0031-one-key-per-request-and-what-org-key-rotation-stops.md) (one key per request) and [ADR 0035](0035-incognito-sessions.md) (a client-side launcher with a branch per harness). Replaces the parked proposal `docs/proposals/2026-10-12-agent-key-switching.md`.
 
-Status: Accepted. Decision 6 amended by [ADR 0151](0151-whoami-says-a-switch-is-a-new-session.md): `hive_whoami`'s description says a switch is a new session. Decisions 2 and 5 amended by [ADR 0177](0177-key-profiles-refuse-shared-servers.md): the launcher refuses when a running OpenCode, KiloCode or Codex server would keep the session on another agent. Decision 5 amended by [ADR 0176](0176-junie-key-profiles.md): from Junie 26.11.4 the launcher exports the profile for Junie too, and refuses while a `hivemind` server of Junie's own would replace the plugin's.
+Status: Accepted. Decision 6 amended by [ADR 0151](0151-whoami-says-a-switch-is-a-new-session.md): `hive_whoami`'s description says a switch is a new session. Decisions 2 and 5 amended by [ADR 0177](0177-key-profiles-refuse-shared-servers.md): the launcher refuses when a running OpenCode, KiloCode or Codex server would keep the session on another agent. Decision 5 amended by [ADR 0176](0176-junie-key-profiles.md): from Junie 26.11.4 the launcher exports the profile for Junie too, and refuses while a `hivemind` server of Junie's own would replace the plugin's. Decision 5 amended by [ADR 0178](0178-key-profiles-refuse-hand-entries.md): the launcher refuses OpenCode and KiloCode while a config file of theirs has a `hivemind` server with a key of its own.
 
 ## Context
 

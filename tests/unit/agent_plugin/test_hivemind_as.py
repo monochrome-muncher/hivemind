@@ -42,7 +42,11 @@ def _profiles(tmp_path: Path, *names: str) -> tuple[dict[str, str], Path]:
     config = tmp_path / ".config" / "hivemind"
     config.mkdir(parents=True)
     config.chmod(0o700)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("HIVEMIND_")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("HIVEMIND_", "OPENCODE_", "KILO_")) and k != "XDG_CONFIG_HOME"
+    }
     env.update(PATH=f"{bindir}:{env['PATH']}", HOME=str(tmp_path), HIVEMIND_API_KEY="hm_inherited")
     return env, config
 
@@ -565,6 +569,212 @@ def test_hivemind_as_default_guards_a_shared_server_only_with_a_key_file(tmp_pat
     _key_file(config / "codex.env", "hm_codex")
     out = _switch(env, tmp_path, "default", "codex", check=False)
     assert out.returncode == 2 and "codex app-server daemon stop" in out.stderr
+
+
+HAND_KEY = (
+    '{"mcp": {"hivemind": {"type": "remote", "headers": {"Authorization": "Bearer hm_hand"}}}}'
+)
+HAND_ENV = '{"mcp": {"hivemind": {"type": "remote", "headers": {"Authorization": "Bearer {env:HIVEMIND_API_KEY}"}}}}'
+
+OPENCODE_FILES = [
+    ".config/opencode/config.json",
+    ".config/opencode/opencode.json",
+    ".config/opencode/opencode.jsonc",
+]
+KILO_FILES = [
+    ".config/kilo/config.json",
+    ".config/kilo/kilo.json",
+    ".config/kilo/kilo.jsonc",
+    ".config/kilo/opencode.json",
+    ".config/kilo/opencode.jsonc",
+]
+
+
+def _hand_env(tmp_path: Path, harness: str, stem: str) -> tuple[dict[str, str], Path]:
+    env, _ = _server_env(tmp_path, harness, stem)
+    work = tmp_path / "work" / "deep"
+    work.mkdir(parents=True)
+    return env, work
+
+
+def _hand_refused(env: dict[str, str], cwd: Path, harness: str) -> str:
+    out = _switch(env, cwd, "client", harness, check=False)
+    assert out.returncode == 2 and out.stdout == ""
+    assert "hm_client" not in out.stderr and "hm_hand" not in out.stderr
+    return out.stderr
+
+
+def _hand_allowed(env: dict[str, str], cwd: Path, harness: str) -> None:
+    assert _switch(env, cwd, "client", harness).stdout.startswith("KEY=hm_client")
+
+
+@pytest.mark.parametrize(
+    ("harness", "stem", "relative"),
+    [("opencode", "opencode", f) for f in OPENCODE_FILES]
+    + [("kilo", "kilocode", f) for f in KILO_FILES]
+    + [("kilocode", "kilocode", ".config/kilo/kilo.jsonc")],
+)
+def test_hivemind_as_refuses_a_global_hivemind_entry_with_a_key_of_its_own(
+    tmp_path: Path, harness: str, stem: str, relative: str
+) -> None:
+    env, work = _hand_env(tmp_path, harness, stem)
+    path = _write(tmp_path / relative, HAND_KEY)
+    err = _hand_refused(env, work, harness)
+    assert f"{path} has its own hivemind server with a key of its own" in err
+    assert "instead of profile client" in err and "Bearer {env:HIVEMIND_API_KEY}" in err
+
+
+@pytest.mark.parametrize(
+    ("harness", "stem", "relative"),
+    [("opencode", "opencode", OPENCODE_FILES[1]), ("kilo", "kilocode", KILO_FILES[2])],
+)
+def test_hivemind_as_lets_a_hivemind_entry_take_the_profiles_key_from_the_environment(
+    tmp_path: Path, harness: str, stem: str, relative: str
+) -> None:
+    env, work = _hand_env(tmp_path, harness, stem)
+    _write(tmp_path / relative, HAND_ENV)
+    _hand_allowed(env, work, harness)
+
+
+def test_hivemind_as_follows_xdg_config_home_for_the_global_config(tmp_path: Path) -> None:
+    env, work = _hand_env(tmp_path, "opencode", "opencode")
+    _write(tmp_path / ".config/opencode/opencode.json", HAND_KEY)
+    env["XDG_CONFIG_HOME"] = str(tmp_path / "xdg")
+    _hand_allowed(env, work, "opencode")
+    _write(tmp_path / "xdg/opencode/opencode.json", HAND_KEY)
+    assert "xdg/opencode/opencode.json" in _hand_refused(env, work, "opencode")
+
+
+@pytest.mark.parametrize(
+    ("harness", "stem", "relative"),
+    [
+        ("opencode", "opencode", "opencode.json"),
+        ("opencode", "opencode", "opencode.jsonc"),
+        ("opencode", "opencode", ".opencode/opencode.json"),
+        ("opencode", "opencode", ".opencode/opencode.jsonc"),
+        ("kilo", "kilocode", "kilo.jsonc"),
+        ("kilo", "kilocode", "kilo.json"),
+        ("kilo", "kilocode", "opencode.jsonc"),
+        ("kilo", "kilocode", "opencode.json"),
+        ("kilo", "kilocode", ".kilo/kilo.json"),
+        ("kilo", "kilocode", ".kilo/opencode.jsonc"),
+        ("kilocode", "kilocode", ".kilocode/kilo.jsonc"),
+        ("kilocode", "kilocode", ".kilocode/opencode.json"),
+    ],
+)
+def test_hivemind_as_refuses_a_project_config_in_a_parent_folder(
+    tmp_path: Path, harness: str, stem: str, relative: str
+) -> None:
+    env, work = _hand_env(tmp_path, harness, stem)
+    _hand_allowed(env, work, harness)
+    path = _write(tmp_path / "work" / relative, HAND_KEY)
+    assert f"{path} has its own hivemind server" in _hand_refused(env, work, harness)
+    path.write_text(HAND_ENV)
+    _hand_allowed(env, work, harness)
+
+
+def test_hivemind_as_reads_project_configs_only_up_to_the_worktree_root(tmp_path: Path) -> None:
+    env, work = _hand_env(tmp_path, "opencode", "opencode")
+    _write(tmp_path / "opencode.json", HAND_KEY)
+    (tmp_path / "work").joinpath(".git").mkdir()
+    _hand_allowed(env, work, "opencode")
+    _write(tmp_path / "work" / "opencode.json", HAND_KEY)
+    assert "work/opencode.json has its own" in _hand_refused(env, work, "opencode")
+
+
+@pytest.mark.parametrize(
+    ("harness", "stem", "variable", "relative"),
+    [
+        ("opencode", "opencode", "OPENCODE_CONFIG", "custom/mine.json"),
+        ("kilo", "kilocode", "KILO_CONFIG", "custom/mine.jsonc"),
+    ],
+)
+def test_hivemind_as_checks_the_config_file_the_environment_names(
+    tmp_path: Path, harness: str, stem: str, variable: str, relative: str
+) -> None:
+    env, work = _hand_env(tmp_path, harness, stem)
+    path = _write(tmp_path / relative, HAND_KEY)
+    env[variable] = str(path)
+    assert str(path) in _hand_refused(env, work, harness)
+    path.write_text(HAND_ENV)
+    _hand_allowed(env, work, harness)
+
+
+@pytest.mark.parametrize(
+    ("harness", "stem", "variable", "name"),
+    [
+        ("opencode", "opencode", "OPENCODE_CONFIG_DIR", "opencode.jsonc"),
+        ("kilo", "kilocode", "KILO_CONFIG_DIR", "kilo.json"),
+        ("kilo", "kilocode", "KILO_CONFIG_DIR", "opencode.json"),
+    ],
+)
+def test_hivemind_as_checks_the_config_folder_the_environment_names(
+    tmp_path: Path, harness: str, stem: str, variable: str, name: str
+) -> None:
+    env, work = _hand_env(tmp_path, harness, stem)
+    env[variable] = str(tmp_path / "confdir")
+    path = _write(tmp_path / "confdir" / name, HAND_KEY)
+    assert str(path) in _hand_refused(env, work, harness)
+    path.write_text(HAND_ENV)
+    _hand_allowed(env, work, harness)
+
+
+@pytest.mark.parametrize(
+    ("harness", "stem", "variable"),
+    [
+        ("opencode", "opencode", "OPENCODE_CONFIG_CONTENT"),
+        ("kilo", "kilocode", "KILO_CONFIG_CONTENT"),
+    ],
+)
+def test_hivemind_as_checks_inline_config_text(
+    tmp_path: Path, harness: str, stem: str, variable: str
+) -> None:
+    env, work = _hand_env(tmp_path, harness, stem)
+    env[variable] = HAND_KEY
+    err = _hand_refused(env, work, harness)
+    assert err.count(variable) == 1 and "has its own hivemind server" in err
+    env[variable] = HAND_ENV
+    _hand_allowed(env, work, harness)
+    env[variable] = '{"mcp": {"other": {}}}'
+    _hand_allowed(env, work, harness)
+
+
+@pytest.mark.parametrize(("harness", "stem"), [("opencode", "opencode"), ("kilo", "kilocode")])
+def test_hivemind_as_refuses_a_config_it_cannot_read_past_unicode_escapes(
+    tmp_path: Path, harness: str, stem: str
+) -> None:
+    env, work = _hand_env(tmp_path, harness, stem)
+    escaped = '{"mcp": {"hivemind\\u0022": {}, "h\\u0069vemind": {}}}'
+    path = _write(tmp_path / "work" / "opencode.json", escaped)
+    assert f"{path} uses \\u escapes" in _hand_refused(env, work, harness)
+    path.unlink()
+    env["KILO_CONFIG_CONTENT" if stem == "kilocode" else "OPENCODE_CONFIG_CONTENT"] = escaped
+    assert "_CONFIG_CONTENT uses \\u escapes" in _hand_refused(env, work, harness)
+
+
+def test_hivemind_as_leaves_other_hivemind_looking_text_alone(tmp_path: Path) -> None:
+    env, work = _hand_env(tmp_path, "opencode", "opencode")
+    _write(tmp_path / "work" / "opencode.json", '{"note": "hivemind", "mcp": {"hivemind-x": {}}}')
+    _hand_allowed(env, work, "opencode")
+
+
+def test_hivemind_as_does_not_check_configs_when_no_key_would_be_exported(tmp_path: Path) -> None:
+    env, work = _hand_env(tmp_path, "opencode", "opencode")
+    _write(tmp_path / "work" / "opencode.json", HAND_KEY)
+    out = _switch(env, work, "default", "opencode")
+    assert out.stdout.startswith("KEY=hm_inherited") or "KEY=unset" in out.stdout
+    (tmp_path / ".config" / "hivemind" / "opencode.client.env").rename(
+        tmp_path / ".config" / "hivemind" / "opencode.env"
+    )
+    assert (
+        "opencode.json has its own" in _switch(env, work, "default", "opencode", check=False).stderr
+    )
+
+
+def test_hivemind_as_checks_only_the_harness_it_starts(tmp_path: Path) -> None:
+    env, work = _hand_env(tmp_path, "codex", "codex")
+    _write(tmp_path / "work" / "opencode.json", HAND_KEY)
+    _hand_allowed(env, work, "codex")
 
 
 def _function(script: str, name: str) -> str:

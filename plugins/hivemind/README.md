@@ -834,11 +834,15 @@ would replace the plugin's; the launcher checks and refuses otherwise.
 OpenCode, KiloCode and Codex sessions can join a server that is already
 running, which keeps the key it started with; the launcher refuses then
 and says how to stop the server or run without it (`--standalone` for
-OpenCode, `--no-daemon` for Codex). Antigravity, and Junie before
-26.11.4, keep the key in their own settings, so there a switch lasts
-until you switch back (the skill has the steps), and an editor or desktop app that is already open keeps the
-key it started with. For a confidential fleet,
-ask your admin for a `contributor` agent: a `privileged` one reads every
+OpenCode, `--no-daemon` for Codex). OpenCode and KiloCode also refuse
+while one of their config files has a `hivemind` server with a key of
+its own, which would keep the session on that key's agent; point its
+`Authorization` header at `Bearer {env:HIVEMIND_API_KEY}` or remove it.
+Antigravity, and Junie before 26.11.4, keep the key in their own
+settings, so there a switch lasts until you switch back (the skill has
+the steps), and an editor or desktop app that is already open keeps the
+key it started with. For a confidential fleet, ask your admin for a
+`contributor` agent: a `privileged` one reads every
 fleet. [ADR 0150](../../docs/adr/0150-key-profiles-on-the-client.md) has
 the reasons.
 
