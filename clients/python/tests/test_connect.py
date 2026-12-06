@@ -109,6 +109,29 @@ async def test_a_server_that_repeats_a_tool_list_cursor_is_refused() -> None:
     assert caught.value.code == "invalid_reply"
 
 
+class _OnePageWithEmptyCursor:
+    """A session whose only tool list page ends with an empty next cursor."""
+
+    def __init__(self) -> None:
+        self.pages = 0
+
+    async def list_tools(self, cursor: str | None = None) -> Any:
+        self.pages += 1
+        return SimpleNamespace(tools=[], next_cursor="")
+
+
+async def test_an_empty_tool_list_cursor_ends_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    session = _OnePageWithEmptyCursor()
+    hive = Hivemind(cast(Client, session), _Rejection())
+    monkeypatch.setattr(hive, "refresh_whoami", _no_whoami)
+    await hive._handshake()
+    assert session.pages == 1
+
+
+async def _no_whoami() -> None:
+    return None
+
+
 async def test_an_error_in_the_body_is_not_wrapped_in_an_exception_group(
     connected: Connected,
 ) -> None:
