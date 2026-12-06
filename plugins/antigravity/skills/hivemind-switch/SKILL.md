@@ -92,6 +92,14 @@ not on `PATH`, give its full path, or suggest
      hivemind-setup's `references/junie.md`), or they start profile
      sessions with `--mcp-default-locations=false`, which also turns off
      their other MCP servers for that session.
+   - **OpenCode, KiloCode and Codex**: a server that is already running
+     keeps the key it started with, so the session would be the other
+     agent. The launcher refuses while an OpenCode service
+     (`opencode service stop`, or add `--standalone`), a KiloCode daemon
+     (`kilo daemon stop`) or, for an interactive Codex session, a Codex
+     app-server daemon (add `--no-daemon`, or `codex app-server daemon
+     stop`) is running, and
+     when OpenCode or KiloCode is told to attach to a server.
    - **Copilot CLI**: the server address is fixed in
      `~/.copilot/mcp-config.json`, so every profile must use the same
      Hivemind address.
