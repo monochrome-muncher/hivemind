@@ -239,7 +239,7 @@ class Hivemind:
                 for tool in page.tools
             )
             cursor = page.next_cursor
-            if cursor is None:
+            if not cursor:
                 break
             if cursor in seen:
                 raise HivemindError("invalid_reply", "the server repeated a tool list cursor")
