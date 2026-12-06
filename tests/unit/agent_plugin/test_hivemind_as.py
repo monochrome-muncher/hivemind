@@ -438,6 +438,18 @@ def test_hivemind_as_guards_default_junie_only_when_it_loads_a_key_file(tmp_path
     assert out.returncode == 2 and out.stdout == ""
 
 
+@pytest.mark.parametrize("line", ["\ufeffHIVEMIND_API_KEY=x", "\ufeff  export HIVEMIND_MCP_URL=y"])
+def test_hivemind_as_reads_a_dsh_project_env_past_a_byte_order_mark(
+    tmp_path: Path, line: str
+) -> None:
+    """The bundle skips a byte-order mark before HIVEMIND_*, so the launcher must too."""
+    env, config = _profiles(tmp_path, "dsh")
+    _key_file(config / "dsh.client.env", "hm_client")
+    (tmp_path / ".env").write_text(line + "\n", encoding="utf-8")
+    out = _switch(env, tmp_path, "client", "dsh", check=False)
+    assert out.returncode == 2 and "~/.dsh/.env" in out.stderr
+
+
 def test_hivemind_as_refuses_dsh_where_a_project_env_would_override_it(tmp_path: Path) -> None:
     """DSH's resolver ignores the environment when the folder's .env names
     HIVEMIND_* and falls back to ~/.dsh/.env, the default agent."""
