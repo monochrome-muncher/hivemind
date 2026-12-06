@@ -193,7 +193,9 @@ case "$stem" in
     fi
     ;;
   dsh)
-    if [ "$profile" != default ] && grep -Eiqs '^[[:space:]]*(export[[:space:]]+)?HIVEMIND_[A-Za-z0-9_]*[[:space:]]*[=:]' .env; then
+    # The bundle's own test, which also skips a byte-order mark.
+    bom=$(printf '\357\273\277')
+    if [ "$profile" != default ] && grep -Eiqs "^($bom|[[:space:]])*(export[[:space:]]+)?HIVEMIND_[A-Za-z0-9_]*[[:space:]]*[=:]" .env; then
       die "this folder's .env names HIVEMIND_* settings, so DeepSeek Harness would ignore the profile and use ~/.dsh/.env (your default agent): start it from another folder"
     fi
     ;;
