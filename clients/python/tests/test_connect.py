@@ -7,7 +7,7 @@ import pytest
 from mcp import Client
 
 from hivemind_memory import AuthenticationError, Hivemind, HivemindError
-from hivemind_memory.client import _Rejection
+from hivemind_memory.client import _FailedResponse
 from tests.conftest import (
     GOOD_KEY,
     LOCKED_DETAIL,
@@ -103,7 +103,7 @@ class _LoopingToolList:
 
 
 async def test_a_server_that_repeats_a_tool_list_cursor_is_refused() -> None:
-    hive = Hivemind(cast(Client, _LoopingToolList()), _Rejection())
+    hive = Hivemind(cast(Client, _LoopingToolList()), _FailedResponse())
     with pytest.raises(HivemindError) as caught:
         await hive._handshake()
     assert caught.value.code == "invalid_reply"
@@ -122,7 +122,7 @@ class _OnePageWithEmptyCursor:
 
 async def test_an_empty_tool_list_cursor_ends_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
     session = _OnePageWithEmptyCursor()
-    hive = Hivemind(cast(Client, session), _Rejection())
+    hive = Hivemind(cast(Client, session), _FailedResponse())
     monkeypatch.setattr(hive, "refresh_whoami", _no_whoami)
     await hive._handshake()
     assert session.pages == 1

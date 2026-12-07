@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Conversation, type ConversationOptions } from "./conversation.js";
-import { HivemindError, refusal, rejectedKey } from "./errors.js";
+import { AuthenticationError, HivemindError, refusal, rejectedKey } from "./errors.js";
 import {
   toAnthropic,
   toOpenAI,
@@ -11,6 +11,7 @@ import {
   type OpenAITool,
   type ToolDefinition,
 } from "./formats.js";
+import { checkedRetries, DEFAULT_RETRIES, timing, waitBefore, worthRetrying, type HttpFailure } from "./retry.js";
 import { COMPACTED, INSTRUCTIONS, REMINDER, VERSION } from "./text.js";
 import type {
   BatchFeedbackReply,
@@ -42,6 +43,8 @@ import type {
 export interface ConnectOptions {
   url?: string;
   apiKey?: string;
+  /** How often a call that failed on a brief server error runs again (default 2, 0 for never). */
+  retries?: number;
 }
 
 const CONNECT_TIMEOUT_MS = 30_000;
@@ -90,21 +93,40 @@ async function listAllTools(client: Client): Promise<ToolDefinition[]> {
   return tools;
 }
 
-/** Keeps why the server answered 401: the MCP SDK reports only the status. */
-class Rejection {
-  private seen: Promise<HivemindError> | undefined;
+interface Failure {
+  http: HttpFailure;
+  detail: unknown;
+}
+
+async function failureOf(response: Response): Promise<Failure> {
+  const body = (await response.json().catch(() => ({}))) as { error?: unknown; detail?: unknown } | null;
+  const retryAfter = Number(response.headers.get("retry-after") ?? Number.NaN);
+  const http: HttpFailure = { status: response.status };
+  if (typeof body?.error === "string") http.error = body.error;
+  if (Number.isFinite(retryAfter)) http.retryAfter = retryAfter;
+  return { http, detail: body?.detail };
+}
+
+/** Keeps the last non-2xx answer: the MCP SDK reports only its status. */
+class FailedResponse {
+  private seen: Promise<Failure> | undefined;
 
   readonly fetch = async (url: string | URL, init?: RequestInit): Promise<Response> => {
     const response = await fetch(url, init);
-    if (response.status === 401) {
-      this.seen = rejectedKey(response.clone());
+    if (!response.ok) {
+      this.seen = failureOf(response.clone());
     }
     return response;
   };
 
-  async throwIfSeen(): Promise<void> {
-    if (this.seen) {
-      throw await this.seen;
+  async failure(): Promise<HttpFailure | undefined> {
+    return (await this.seen)?.http;
+  }
+
+  async throwIfRejected(): Promise<void> {
+    const seen = await this.seen;
+    if (seen?.http.status === 401) {
+      throw rejectedKey(seen.http.error, seen.detail);
     }
   }
 
@@ -116,7 +138,8 @@ class Rejection {
 export class Hivemind implements AsyncDisposable {
   private constructor(
     private readonly client: Client,
-    private readonly rejection: Rejection,
+    private readonly responses: FailedResponse,
+    private readonly retries: number,
     readonly tools: readonly ToolDefinition[],
     private current: WhoAmI,
   ) {}
@@ -128,22 +151,23 @@ export class Hivemind implements AsyncDisposable {
 
   static async connect(options: ConnectOptions = {}): Promise<Hivemind> {
     const url = setting(options.url, "HIVEMIND_MCP_URL");
+    const retries = checkedRetries(options.retries ?? DEFAULT_RETRIES);
     const apiKey = setting(options.apiKey, "HIVEMIND_API_KEY");
     const client = new Client({ name: "hivemind-memory", version: VERSION });
-    const rejection = new Rejection();
+    const responses = new FailedResponse();
     const transport = new StreamableHTTPClientTransport(new URL(url), {
       requestInit: { headers: { Authorization: `Bearer ${apiKey}` } },
-      fetch: rejection.fetch,
+      fetch: responses.fetch,
     });
     try {
       await client.connect(transport, { timeout: CONNECT_TIMEOUT_MS });
       const tools = await listAllTools(client);
-      const hive = new Hivemind(client, rejection, tools, {} as WhoAmI);
+      const hive = new Hivemind(client, responses, retries, tools, {} as WhoAmI);
       await hive.refreshWhoami();
       return hive;
     } catch (error) {
       await client.close().catch(() => undefined);
-      await rejection.throwIfSeen();
+      await responses.throwIfRejected();
       throw error;
     }
   }
@@ -156,16 +180,35 @@ export class Hivemind implements AsyncDisposable {
     await this.close();
   }
 
-  /** The reply text; a failed call that is not already the error envelope is wrapped in one. */
+  /** The reply text, once a brief server error has had its retries (ADR 0180). */
   private async callText(name: string, args: Record<string, unknown>): Promise<string> {
+    for (let attempt = 1; ; attempt++) {
+      let http: HttpFailure | undefined;
+      try {
+        const reply = await this.attempt(name, args);
+        const code = refusal(parsed(reply))?.code;
+        if (attempt > this.retries || !worthRetrying(name, { code })) {
+          return reply;
+        }
+      } catch (error) {
+        if (error instanceof AuthenticationError) throw error;
+        http = await this.responses.failure();
+        if (attempt > this.retries || !worthRetrying(name, { http })) throw error;
+      }
+      await timing.sleep(waitBefore(attempt, http));
+    }
+  }
+
+  /** One call's reply text; a failed call that is not already the error envelope is wrapped. */
+  private async attempt(name: string, args: Record<string, unknown>): Promise<string> {
+    this.responses.forget();
     let result: Awaited<ReturnType<Client["callTool"]>>;
     try {
       result = await this.client.callTool({ name, arguments: args }, undefined, REPLY_WAIT);
     } catch (error) {
-      await this.rejection.throwIfSeen();
+      await this.responses.throwIfRejected();
       throw error;
     }
-    this.rejection.forget();
     const blocks = (result.content ?? []) as { type: string; text?: string }[];
     const text = blocks.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
     if (result.isError && !refusal(parsed(text))) {

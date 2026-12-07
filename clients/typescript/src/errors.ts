@@ -31,9 +31,8 @@ export function refusal(reply: unknown): HivemindError | undefined {
 }
 
 /** The server's 401 body is `{"error": "key_locked" | "unauthorized", "detail": ...}`. */
-export async function rejectedKey(response: Response): Promise<AuthenticationError> {
-  const body = (await response.json().catch(() => ({}))) as { error?: unknown; detail?: unknown } | null;
-  const code = body?.error === "key_locked" ? "key_locked" : "unauthenticated";
-  const detail = typeof body?.detail === "string" && body.detail ? body.detail : "";
-  return new AuthenticationError(code, detail || "the server rejected the API key (HTTP 401)");
+export function rejectedKey(error: unknown, detail: unknown): AuthenticationError {
+  const code = error === "key_locked" ? "key_locked" : "unauthenticated";
+  const message = typeof detail === "string" && detail ? detail : "the server rejected the API key (HTTP 401)";
+  return new AuthenticationError(code, message);
 }

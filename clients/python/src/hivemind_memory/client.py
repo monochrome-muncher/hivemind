@@ -13,7 +13,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import Implementation, TextContent
 
-from hivemind_memory import text
+from hivemind_memory import retry, text
 from hivemind_memory._version import __version__
 from hivemind_memory.conversation import Conversation
 from hivemind_memory.errors import AUTH_CODES, AuthenticationError, HivemindError
@@ -42,6 +42,7 @@ from hivemind_memory.replies import (
     WhoAmI,
     WriteReply,
 )
+from hivemind_memory.retry import HttpFailure
 
 EntryIds = list[str] | tuple[str, ...]
 
@@ -105,6 +106,11 @@ def _refusal(reply: Any) -> HivemindError | None:
     return (AuthenticationError if code in AUTH_CODES else HivemindError)(code, message)
 
 
+def _refusal_code(reply_text: str) -> str | None:
+    error = _refusal(_parsed(reply_text))
+    return error.code if error is not None else None
+
+
 def _single_leaf(exc: BaseException) -> BaseException | None:
     while isinstance(exc, BaseExceptionGroup):
         if len(exc.exceptions) != 1:
@@ -125,63 +131,93 @@ async def _without_task_group_wrapping() -> AsyncIterator[None]:
         raise leaf from None
 
 
-class _Rejection:
-    """Remembers why the server answered 401: the MCP SDK reports it only as a generic error.
+class _FailedResponse:
+    """Remembers the last non-2xx answer: the MCP SDK reports it only as a generic error.
 
-    The body is ``{"error": "key_locked" | "unauthorized", "detail": ...}``.
+    A 401 body is ``{"error": "key_locked" | "unauthorized", "detail": ...}``; a 503 from the
+    key check is ``{"error": "store_unavailable", ...}`` with ``Retry-After``.
     """
 
     def __init__(self) -> None:
-        self.code: str | None = None
-        self.message = ""
+        self.failure: HttpFailure | None = None
+        self._detail = ""
 
     async def observe(self, response: httpx2.Response) -> None:
-        if response.status_code != 401:
+        if response.is_success:
             return
         try:
             body = _parsed((await response.aread()).decode(errors="replace"))
         except httpx2.HTTPError:
             body = None
         body = body if isinstance(body, dict) else {}
-        detail = body.get("detail")
-        self.code = "key_locked" if body.get("error") == "key_locked" else "unauthenticated"
-        self.message = detail if isinstance(detail, str) and detail else _REJECTED
+        error, detail = body.get("error"), body.get("detail")
+        self.failure = HttpFailure(
+            response.status_code,
+            error if isinstance(error, str) else None,
+            _seconds(response.headers.get("retry-after")),
+        )
+        self._detail = detail if isinstance(detail, str) else ""
 
-    def raise_if_seen(self) -> None:
-        if self.code is not None:
-            raise AuthenticationError(self.code, self.message)
+    def raise_if_rejected(self) -> None:
+        if self.failure is None or self.failure.status != 401:
+            return
+        code = "key_locked" if self.failure.error == "key_locked" else "unauthenticated"
+        raise AuthenticationError(code, self._detail or _REJECTED)
 
     def forget(self) -> None:
-        self.code = None
+        self.failure = None
+
+
+def _seconds(header: str | None) -> float | None:
+    try:
+        return float(header) if header else None
+    except ValueError:
+        return None
 
 
 class Hivemind:
     """A connected session. Build one with :meth:`connect` or :meth:`open`."""
 
-    def __init__(self, client: Client, rejection: _Rejection) -> None:
+    def __init__(
+        self, client: Client, responses: _FailedResponse, retries: int = retry.DEFAULT_RETRIES
+    ) -> None:
         self._client = client
-        self._rejection = rejection
+        self._responses = responses
+        self._retries = retry.checked_retries(retries)
         self._stack: AsyncExitStack | None = None
         self.whoami = cast(WhoAmI, {})
         self.tools: ToolDefinitions = []
 
     @classmethod
     def connect(
-        cls, url: str | None = None, api_key: str | None = None
+        cls,
+        url: str | None = None,
+        api_key: str | None = None,
+        *,
+        retries: int = retry.DEFAULT_RETRIES,
     ) -> AbstractAsyncContextManager[Hivemind]:
         """Open a session: ``async with Hivemind.connect() as hive``.
 
         Arguments win over the ``HIVEMIND_MCP_URL`` and ``HIVEMIND_API_KEY`` variables.
+        ``retries`` is how often a call that failed on a brief server error runs again.
         """
         return cls._open_http(
-            _setting(url, URL_ENV, "server URL"), _setting(api_key, KEY_ENV, "API key")
+            _setting(url, URL_ENV, "server URL"),
+            _setting(api_key, KEY_ENV, "API key"),
+            retry.checked_retries(retries),
         )
 
     @classmethod
-    async def open(cls, url: str | None = None, api_key: str | None = None) -> Hivemind:
+    async def open(
+        cls,
+        url: str | None = None,
+        api_key: str | None = None,
+        *,
+        retries: int = retry.DEFAULT_RETRIES,
+    ) -> Hivemind:
         """Like :meth:`connect` for code that cannot use ``async with``; end it with :meth:`close`."""
         stack = AsyncExitStack()
-        hive = await stack.enter_async_context(cls.connect(url, api_key))
+        hive = await stack.enter_async_context(cls.connect(url, api_key, retries=retries))
         hive._stack = stack
         return hive
 
@@ -192,32 +228,35 @@ class Hivemind:
 
     @classmethod
     @asynccontextmanager
-    async def _open_http(cls, url: str, api_key: str) -> AsyncIterator[Hivemind]:
-        rejection = _Rejection()
+    async def _open_http(cls, url: str, api_key: str, retries: int) -> AsyncIterator[Hivemind]:
+        responses = _FailedResponse()
         async with httpx2.AsyncClient(
             headers={"Authorization": f"Bearer {api_key}"},
             timeout=_TIMEOUT,
-            event_hooks={"response": [rejection.observe]},
+            event_hooks={"response": [responses.observe]},
         ) as http:
             transport = streamable_http_client(url, http_client=http)
-            async with cls._open_target(transport, rejection) as hive:
+            async with cls._open_target(transport, responses, retries) as hive:
                 yield hive
 
     @classmethod
     @asynccontextmanager
     async def _open_target(
-        cls, target: Any, rejection: _Rejection | None = None
+        cls,
+        target: Any,
+        responses: _FailedResponse | None = None,
+        retries: int = retry.DEFAULT_RETRIES,
     ) -> AsyncIterator[Hivemind]:
         """Connect to anything the MCP ``Client`` accepts; tests pass an in-process server."""
-        rejection = rejection or _Rejection()
+        responses = responses or _FailedResponse()
         info = Implementation(name="hivemind-memory", version=__version__)
         async with _without_task_group_wrapping(), AsyncExitStack() as stack:
             try:
                 client = await stack.enter_async_context(Client(target, client_info=info))
-                hive = cls(client, rejection)
+                hive = cls(client, responses, retries)
                 await hive._handshake()
             except Exception:
-                rejection.raise_if_seen()
+                responses.raise_if_rejected()
                 raise
             yield hive
 
@@ -243,13 +282,33 @@ class Hivemind:
         await self.refresh_whoami()
 
     async def _call_text(self, name: str, arguments: Mapping[str, Any]) -> str:
-        """The reply text; a failed call that is not already the error envelope is wrapped in one."""
+        """The reply text, once a brief server error has had its retries (ADR 0180)."""
+        attempt = 0
+        while True:
+            attempt += 1
+            failure: HttpFailure | None = None
+            try:
+                reply = await self._attempt(name, arguments)
+            except AuthenticationError:
+                raise
+            except Exception:
+                failure = self._responses.failure
+                if attempt > self._retries or not retry.worth_retrying(name, http=failure):
+                    raise
+            else:
+                code = _refusal_code(reply)
+                if attempt > self._retries or not retry.worth_retrying(name, code=code):
+                    return reply
+            await retry.sleep(retry.wait_before(attempt, failure))
+
+    async def _attempt(self, name: str, arguments: Mapping[str, Any]) -> str:
+        """One call's reply text; a failed call that is not already the error envelope is wrapped."""
+        self._responses.forget()
         try:
             result = await self._client.call_tool(name, dict(arguments))
         except Exception:
-            self._rejection.raise_if_seen()
+            self._responses.raise_if_rejected()
             raise
-        self._rejection.forget()
         reply = "".join(b.text for b in result.content if isinstance(b, TextContent))
         if result.is_error and _refusal(_parsed(reply)) is None:
             return _error_text("tool_error", reply or f"{name} failed")
