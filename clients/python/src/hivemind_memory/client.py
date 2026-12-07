@@ -336,7 +336,7 @@ class Hivemind:
             self._report(name, started, attempts, "error", code)
             raise
         code = _refusal_code(reply)
-        self._report(name, started, attempts, "refused" if code else "ok", code)
+        self._report(name, started, attempts, "ok" if code is None else "refused", code)
         return reply
 
     def _report(

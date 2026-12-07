@@ -17,9 +17,11 @@ export type OnCall = (call: ToolCall) => void;
 /** Tells the hook; a failing hook never fails the call, it only warns. */
 export function report(onCall: OnCall | undefined, call: ToolCall): void {
   if (!onCall) return;
+  const warn = (error: unknown) => process.emitWarning(`the onCall hook failed: ${String(error)}`);
   try {
-    onCall(call);
+    const result: unknown = onCall(call);
+    if (result instanceof Promise) result.catch(warn);
   } catch (error) {
-    process.emitWarning(`the onCall hook failed: ${String(error)}`);
+    warn(error);
   }
 }

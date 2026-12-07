@@ -73,4 +73,21 @@ describe("onCall", () => {
       process.off("warning", onWarning);
     }
   });
+
+  it("does not crash on an async hook that rejects", async () => {
+    const warnings: string[] = [];
+    const onWarning = (warning: Error) => warnings.push(warning.message);
+    process.on("warning", onWarning);
+    try {
+      await using hive = await connect(async (call) => {
+        if (call.name === "hive_search") throw new Error("metrics are down");
+      });
+      const hits = await hive.search("deploys");
+      assert.equal(hits.count, 1);
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.ok(warnings.some((message) => message.includes("metrics are down")));
+    } finally {
+      process.off("warning", onWarning);
+    }
+  });
 });

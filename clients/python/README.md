@@ -188,7 +188,7 @@ A client acts as the agent its key belongs to, and the server records that agent
 
 ## Metrics and tracing
 
-Pass `on_call` to hear about every tool call the client makes, for your own metrics or traces. It gets a `ToolCall` with the tool's `name`, the `seconds` it took, its `outcome` (`ok`, `refused` for an error reply, or `error` for a raised exception), the error `code` if there was one, and the `attempts` it took with retries. If the hook raises, the call goes on and Python shows a `RuntimeWarning`.
+Pass `on_call` to hear about every tool call the client makes, for your own metrics or traces. It gets a `ToolCall` with the tool's `name`, the `seconds` it took, its `outcome` (`ok`, `refused` for an error reply, or `error` for a raised exception), the error `code` if there was one, and the `attempts` it took with retries. If the hook raises, the call goes on and the error is logged as a warning on the `hivemind_memory` logger.
 
 ```python
 from hivemind_memory import Hivemind, ToolCall

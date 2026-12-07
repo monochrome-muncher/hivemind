@@ -55,12 +55,12 @@ async def test_a_raised_error_is_reported_with_its_code() -> None:
     assert (heard[-1].outcome, heard[-1].code, heard[-1].attempts) == ("error", "key_locked", 1)
 
 
-async def test_a_failing_hook_does_not_fail_the_call() -> None:
+async def test_a_failing_hook_does_not_fail_the_call(caplog: pytest.LogCaptureFixture) -> None:
     def broken(call: ToolCall) -> None:
         if call.name == "hive_search":
             raise RuntimeError("metrics are down")
 
     async with Hivemind._open_target(build_fake_server(), on_call=broken) as hive:
-        with pytest.warns(RuntimeWarning, match="metrics are down"):
-            hits = await hive.search("deploys")
+        hits = await hive.search("deploys")
     assert hits["count"] == 1
+    assert "metrics are down" in caplog.text

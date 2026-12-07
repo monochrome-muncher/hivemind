@@ -192,7 +192,7 @@ A key belongs to one agent, and one `Hivemind` object uses one key. To act as an
 
 ## Metrics and tracing
 
-Pass `onCall` to hear about every tool call the client makes, for your own metrics or traces. It gets a `ToolCall` with the tool's `name`, the `durationMs` it took, its `outcome` (`ok`, `refused` for an error reply, or `error` for a thrown error), the error `code` if there was one, and the `attempts` it took with retries. If the hook throws, the call goes on and Node emits a warning.
+Pass `onCall` to hear about every tool call the client makes, for your own metrics or traces. It gets a `ToolCall` with the tool's `name`, the `durationMs` it took, its `outcome` (`ok`, `refused` for an error reply, or `error` for a thrown error), the error `code` if there was one, and the `attempts` it took with retries. If the hook throws, or returns a promise that rejects, the call goes on and Node emits a warning.
 
 ```ts
 import { Hivemind, type ToolCall } from "hivemind-memory";
