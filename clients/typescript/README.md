@@ -228,6 +228,54 @@ for await (const message of query({
 
 The `init` system message lists `hivemind` under `plugins` and `plugin:hivemind:hivemind` under `mcp_servers`; check it there if the tools are missing. Checked with the Python `claude-agent-sdk` 0.2.189; the TypeScript SDK takes the same option.
 
+## OpenAI Agents SDK
+
+Give the agent the Hivemind tools as function tools that call `hive.runTool()`, so refusals reach the model as text and the retries and `onCall` hook apply. After each run, count its tool calls by their call ids, and if the reminder is due, run once more with the reminder as the next user turn.
+
+```ts
+import { Agent, run, tool, type RunResult } from "@openai/agents";
+import { Hivemind, type Conversation } from "hivemind-memory";
+
+function hivemindTools(hive: Hivemind) {
+  return hive.anthropicTools().map((spec) =>
+    tool({
+      name: spec.name,
+      description: spec.description,
+      parameters: spec.input_schema as never,
+      strict: false,
+      execute: (args) => hive.runTool(spec.name, args as object),
+    }),
+  );
+}
+
+function countToolCalls(conversation: Conversation, result: RunResult<any, any>): void {
+  for (const item of result.newItems) {
+    if (item.type === "tool_call_item" && item.rawItem.type === "function_call") {
+      conversation.countToolCall(item.rawItem.name, item.rawItem.callId);
+    }
+  }
+}
+
+// model and task are your own.
+await using hive = await Hivemind.connect();
+const agent = new Agent({
+  name: "assistant",
+  model,
+  instructions: hive.instructions(),
+  tools: hivemindTools(hive),
+});
+const conversation = hive.conversation();
+let result = await run(agent, task);
+countToolCalls(conversation, result);
+const reminder = conversation.reminderDue();
+if (reminder) {
+  result = await run(agent, [...result.history, { role: "user", content: reminder }]);
+  countToolCalls(conversation, result);
+}
+```
+
+`strict: false` keeps the server's schemas as they are; strict mode would make every argument required. Checked with `@openai/agents` 0.23.1.
+
 ## Other frameworks
 
 If your framework supports MCP, point it at the `/mcp` URL with the header `Authorization: Bearer <key>`, and add `INSTRUCTIONS` (exported by the package, the same text as `hive.instructions()`, no connection needed) to the system prompt. The instructions are what teach the agent how to use the tools, and many frameworks do not show the server's own instructions to the model.
