@@ -187,6 +187,8 @@ async for token, metadata in run:
     print(token.content, end="")
 ```
 
+If you stop reading before the stream ends, open it with `contextlib.aclosing(run)`, so leaving the loop also stops the agent's run.
+
 ## Claude Agent SDK
 
 The Claude Agent SDK runs Claude Code underneath, so it can load the Hivemind plugin itself. The agent then gets what Claude Code gets: the SessionStart and Stop hooks, the skills and the MCP server. You do not need this package for that. Clone the repository, set `HIVEMIND_MCP_URL` and `HIVEMIND_API_KEY` in the environment, and point the `plugins` option at the clone's `plugins/hivemind` folder. Use an absolute path or one relative to `cwd`: the SDK does not expand `~`, and it skips a path that does not exist without an error.

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
+from contextlib import aclosing, asynccontextmanager
 from typing import Any, Protocol
 
 try:
@@ -79,7 +80,7 @@ async def astream_with_reminder(
     *,
     stream_mode: str | Sequence[str] = "values",
     **kwargs: Any,
-) -> AsyncIterator[Any]:
+) -> AsyncGenerator[Any, None]:
     """Stream the agent's run and then, if the end-of-task reminder is due, the reminder run.
 
     Yields what ``agent.astream(input, stream_mode=stream_mode, ...)`` would, for both runs in
@@ -89,8 +90,9 @@ async def astream_with_reminder(
     if kwargs.get("subgraphs"):
         raise TypeError("astream_with_reminder does not stream subgraphs")
     task = _Streamed(agent, stream_mode, kwargs)
-    async for chunk in task.run(input):
-        yield chunk
+    async with aclosing(task.run(input)) as chunks:
+        async for chunk in chunks:
+            yield chunk
     state = task.final_state
     _count_tool_calls(conversation, state)
     if _awaits_tool_results(state):
@@ -100,10 +102,10 @@ async def astream_with_reminder(
         return
     reminded = _Streamed(agent, stream_mode, kwargs)
     history: Sequence[BaseMessage] = state.get("messages", [])
-    async for chunk in reminded.run(
-        {**state, "messages": [*history, HumanMessage(content=reminder)]}
-    ):
-        yield chunk
+    next_turn = {**state, "messages": [*history, HumanMessage(content=reminder)]}
+    async with aclosing(reminded.run(next_turn)) as chunks:
+        async for chunk in chunks:
+            yield chunk
     _count_tool_calls(conversation, reminded.final_state)
 
 
@@ -119,13 +121,25 @@ class _Streamed:
         self.asked = [stream_mode] if isinstance(stream_mode, str) else list(stream_mode)
         self.final_state: AgentState = {}
 
-    async def run(self, input: AgentState) -> AsyncIterator[Any]:
+    async def run(self, input: AgentState) -> AsyncGenerator[Any, None]:
         modes = list(dict.fromkeys([*self.asked, "values"]))
-        async for mode, chunk in self.agent.astream(input, stream_mode=modes, **self.kwargs):
-            if mode == "values":
-                self.final_state = chunk
-            if mode in self.asked:
-                yield chunk if self.single else (mode, chunk)
+        async with _closing(self.agent.astream(input, stream_mode=modes, **self.kwargs)) as stream:
+            async for mode, chunk in stream:
+                if mode == "values":
+                    self.final_state = chunk
+                if mode in self.asked:
+                    yield chunk if self.single else (mode, chunk)
+
+
+@asynccontextmanager
+async def _closing(stream: AsyncIterator[Any]) -> AsyncGenerator[AsyncIterator[Any], None]:
+    """Close the agent's stream when the caller stops early, as ``aclosing`` does for generators."""
+    try:
+        yield stream
+    finally:
+        close = getattr(stream, "aclose", None)
+        if close is not None:
+            await close()
 
 
 def _awaits_tool_results(state: Mapping[str, Any]) -> bool:
