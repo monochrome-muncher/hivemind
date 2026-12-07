@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import warnings
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -28,11 +28,14 @@ class ToolCall:
 OnCall = Callable[[ToolCall], None]
 
 
+_log = logging.getLogger("hivemind_memory")
+
+
 def report(on_call: OnCall | None, call: ToolCall) -> None:
-    """Tell the hook; a failing hook never fails the call, it only warns."""
+    """Tell the hook; a failing hook never fails the call, it is only logged."""
     if on_call is None:
         return
     try:
         on_call(call)
-    except Exception as exc:
-        warnings.warn(f"the on_call hook failed: {exc!r}", RuntimeWarning, stacklevel=2)
+    except Exception:
+        _log.warning("the on_call hook failed", exc_info=True)

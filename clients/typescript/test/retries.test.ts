@@ -23,6 +23,7 @@ afterEach(() => {
   timing.sleep = realSleep;
   fake.trouble.refusals.times = 0;
   fake.trouble.http.times = 0;
+  fake.trouble.httpFor = {};
 });
 
 function connect(retries?: number): Promise<Hivemind> {
@@ -40,6 +41,22 @@ function failNext(times: number, status: number, body: unknown = {}, headers: Re
 const callsTo = (name: string) => fake.calls.filter((c) => c.name === name).length;
 
 describe("retries", () => {
+  it("never retries a write because of another call's failure", async () => {
+    await using hive = await connect();
+    const busy = { error: "store_unavailable" };
+    fake.trouble.httpFor = {
+      hive_write: { times: 1, status: 0, body: {}, headers: {}, delayMs: 50 },
+      hive_get: { times: 3, status: 503, body: busy, headers: { "retry-after": "0" }, delayMs: 0 },
+    };
+    const [written, got] = await Promise.allSettled([
+      hive.write("fact", "The billing service deploys on Fridays."),
+      hive.get("e1"),
+    ]);
+    assert.equal(written.status, "rejected");
+    assert.equal(got.status, "rejected");
+    assert.equal(callsTo("hive_write"), 0);
+  });
+
   it("retries a read after store_unavailable", async () => {
     await using hive = await connect();
     refuseNext("store_unavailable", 2);
