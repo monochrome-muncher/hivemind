@@ -48,7 +48,16 @@ export interface Trouble {
   /** Tool calls answered with this refusal envelope. */
   refusals: { code: string; times: number };
   /** Tool-call requests answered with this HTTP status, body and headers. */
-  http: { times: number; status: number; body: unknown; headers: Record<string, string> };
+  http: HttpTrouble;
+  /** Calls to one tool answered with this HTTP status, after `delayMs`; status 0 drops the connection. */
+  httpFor: Record<string, HttpTrouble & { delayMs: number }>;
+}
+
+interface HttpTrouble {
+  times: number;
+  status: number;
+  body: unknown;
+  headers: Record<string, string>;
 }
 
 export interface FakeHive {
@@ -59,7 +68,7 @@ export interface FakeHive {
 }
 
 function calm(): Trouble {
-  return { refusals: { code: "", times: 0 }, http: { times: 0, status: 503, body: {}, headers: {} } };
+  return { refusals: { code: "", times: 0 }, http: { times: 0, status: 503, body: {}, headers: {} }, httpFor: {} };
 }
 
 function bearer(req: IncomingMessage): string | undefined {
@@ -125,6 +134,18 @@ export async function startFakeHive(): Promise<FakeHive> {
     req.on("data", (c: Buffer) => chunks.push(c));
     req.on("end", async () => {
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+      const targeted = body?.method === "tools/call" ? trouble.httpFor[body.params.name] : undefined;
+      if (targeted && targeted.times > 0) {
+        targeted.times--;
+        await new Promise((resolve) => setTimeout(resolve, targeted.delayMs));
+        if (targeted.status === 0) {
+          req.socket.destroy();
+          return;
+        }
+        res.writeHead(targeted.status, { "content-type": "application/json", ...targeted.headers });
+        res.end(JSON.stringify(targeted.body));
+        return;
+      }
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       const server = build(calls, key === LOOPING_KEY, trouble);
       res.on("close", () => void server.close());
