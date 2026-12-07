@@ -471,7 +471,7 @@ wheels = [
 
 [[package]]
 name = "hivemind-memory"
-version = "2.36.0"
+version = "2.37.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx2" },
