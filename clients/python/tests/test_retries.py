@@ -5,11 +5,13 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import httpx2
 import pytest
 from mcp.server.mcpserver import MCPServer
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from hivemind_memory import AuthenticationError, Hivemind, HivemindError, retry
+from hivemind_memory.client import ATTEMPT_META, _FailedResponse
 from hivemind_memory.retry import HttpFailure
 from tests.conftest import GOOD_KEY, RequireBearer, _serve, build_fake_server
 
@@ -216,3 +218,31 @@ def test_waits_double_from_one_second_with_jitter() -> None:
 
 def test_a_long_retry_after_is_capped() -> None:
     assert retry.wait_before(1, HttpFailure(503, retry_after=60)) == 10
+
+
+def _answer(status: int, error: str, attempt: str | None) -> httpx2.Response:
+    params = {"name": "hive_write"} if attempt is None else {"_meta": {ATTEMPT_META: attempt}}
+    request = httpx2.Request(
+        "POST", "http://hive/mcp", json={"method": "tools/call", "params": params}
+    )
+    return httpx2.Response(status, json={"error": error}, request=request)
+
+
+async def test_each_attempt_sees_only_its_own_failure() -> None:
+    responses = _FailedResponse()
+    await responses.observe(_answer(503, "store_unavailable", "search-attempt"))
+    await responses.observe(_answer(500, "boom", "write-attempt"))
+    await responses.observe(_answer(503, "store_unavailable", None))
+    assert responses.take("write-attempt") == HttpFailure(500, "boom")
+    assert responses.take("write-attempt") is None
+    assert responses.take("search-attempt") == HttpFailure(503, "store_unavailable")
+    assert responses.take() == HttpFailure(503, "store_unavailable")
+
+
+@pytest.mark.parametrize("header", ["nan", "inf", "-1", "soon"])
+async def test_an_unusable_retry_after_is_ignored(header: str) -> None:
+    response = _answer(503, "store_unavailable", "a")
+    response.headers["retry-after"] = header
+    responses = _FailedResponse()
+    await responses.observe(response)
+    assert responses.take("a") == HttpFailure(503, "store_unavailable")

@@ -17,9 +17,9 @@ A busy or briefly unreachable database made a tool call fail with `store_unavail
 1. Every tool call the client makes (the typed methods, `call`, `run_tool`, the conversation's `run_tool`, the adapters, and the `hive_whoami` call at connect) runs again, at most `retries` times (default 2, `0` turns this off), when it ended in:
    - `fleet_busy`, or the key check's HTTP 503 `store_unavailable`, for every tool;
    - the tool's `store_unavailable`, or HTTP 502, 503 or 504, for the read tools only (`hive_search`, `hive_get`, `hive_list`, `hive_pinned`, `hive_whoami`).
-2. Before each retry it waits for the server's `Retry-After`, or else 1 s and then doubling, with ±25 % jitter, never more than 10 s.
+2. Before each retry it waits for the server's `Retry-After` plus up to 25 % jitter, or else 1 s and then doubling with ±25 % jitter, never more than 10 s.
 3. A 401, any other refusal, and any other failure don't run again. When the retries are used up, the last outcome stands exactly as before: a refusal is returned as text from `run_tool` or raised from the methods, and a network error raises.
-4. The client knows the HTTP status, the body's `error` and the `Retry-After` of a failed request from the same response hook that already read the 401 body.
+4. The client knows the HTTP status, the body's `error` and the `Retry-After` of a failed request from the same response hook that already read the 401 body. Each attempt sends its own id in the tool call's `_meta` (`hivemind/attempt`), and the hook files a failure under that id, so calls running at once on one client never read each other's failures. Without this, a write that failed with no HTTP answer could be retried on another call's 503.
 
 ## Considered and not done
 

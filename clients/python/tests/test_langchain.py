@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from typing import Any
 
 import pytest
@@ -133,6 +134,7 @@ class _StreamingAgent:
         self.interrupt = interrupt
         self.inputs: list[dict[str, Any]] = []
         self.modes: list[list[str]] = []
+        self.closed = False
 
     async def astream(
         self, input: dict[str, Any], /, *, stream_mode: list[str], **kwargs: Any
@@ -140,10 +142,13 @@ class _StreamingAgent:
         self.inputs.append(input)
         self.modes.append(stream_mode)
         messages = list(input["messages"])
-        for message in self.runs.pop(0):
-            messages.append(message)
-            yield "messages", (message, {})
-            yield "values", {"messages": list(messages)}
+        try:
+            for message in self.runs.pop(0):
+                messages.append(message)
+                yield "messages", (message, {})
+                yield "values", {"messages": list(messages)}
+        finally:
+            self.closed = True
         if self.interrupt:
             yield "values", {"messages": messages, "__interrupt__": ["approve?"]}
 
@@ -185,6 +190,19 @@ async def test_astream_with_reminder_yields_only_the_modes_asked_for(
         agent = _StreamingAgent([AIMessage(content="the answer")])
         listed = await _streamed(conversation, agent, stream_mode=["messages"])
         assert [mode for mode, _chunk in listed] == ["messages"]
+
+
+async def test_astream_with_reminder_closes_the_agent_stream_when_left_early(
+    connected: Connected,
+) -> None:
+    agent = _StreamingAgent([AIMessage(content="one"), AIMessage(content="two")], [])
+    async with connected() as hive:
+        task = {"messages": [HumanMessage(content="the task")]}
+        stream = astream_with_reminder(hive.conversation(), agent, task)
+        async with aclosing(stream) as chunks:
+            async for _ in chunks:
+                break
+    assert agent.closed
 
 
 async def test_astream_with_reminder_stops_when_not_due(connected: Connected) -> None:

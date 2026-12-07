@@ -49,9 +49,9 @@ def worth_retrying(tool: str, *, code: str | None = None, http: HttpFailure | No
 
 
 def wait_before(retry: int, http: HttpFailure | None = None) -> float:
-    """Seconds before retry number ``retry`` (from 1): the server's hint, else 1 s doubling."""
+    """Seconds before retry number ``retry`` (from 1): at least the server's hint, else 1 s doubling."""
     if http is not None and http.retry_after is not None:
-        base = http.retry_after
+        wait = http.retry_after * random.uniform(1, 1 + _JITTER)
     else:
-        base = _FIRST_WAIT * 2 ** (retry - 1)
-    return min(base * random.uniform(1 - _JITTER, 1 + _JITTER), _LONGEST_WAIT)
+        wait = _FIRST_WAIT * 2 ** (retry - 1) * random.uniform(1 - _JITTER, 1 + _JITTER)
+    return min(wait, _LONGEST_WAIT)

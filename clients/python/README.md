@@ -187,6 +187,8 @@ async for token, metadata in run:
     print(token.content, end="")
 ```
 
+If you stop reading before the stream ends, open it with `contextlib.aclosing(run)`, so leaving the loop also stops the agent's run.
+
 ## Claude Agent SDK
 
 The Claude Agent SDK runs Claude Code underneath, so it can load the Hivemind plugin itself. The agent then gets what Claude Code gets: the SessionStart and Stop hooks, the skills and the MCP server. You do not need this package for that. Clone the repository, set `HIVEMIND_MCP_URL` and `HIVEMIND_API_KEY` in the environment, and point the `plugins` option at the clone's `plugins/hivemind` folder. Use an absolute path or one relative to `cwd`: the SDK does not expand `~`, and it skips a path that does not exist without an error.
@@ -304,7 +306,7 @@ A client acts as the agent its key belongs to, and the server records that agent
 
 ## Metrics and tracing
 
-Pass `on_call` to hear about every tool call the client makes, for your own metrics or traces. It gets a `ToolCall` with the tool's `name`, the `seconds` it took, its `outcome` (`ok`, `refused` for an error reply, or `error` for a raised exception), the error `code` if there was one, and the `attempts` it took with retries. If the hook raises, the call goes on and Python shows a `RuntimeWarning`.
+Pass `on_call` to hear about every tool call the client makes, for your own metrics or traces. It gets a `ToolCall` with the tool's `name`, the `seconds` it took, its `outcome` (`ok`, `refused` for an error reply, or `error` for a raised exception), the error `code` if there was one, and the `attempts` it took with retries. If the hook raises, the call goes on and the error is logged as a warning on the `hivemind_memory` logger.
 
 ```python
 from hivemind_memory import Hivemind, ToolCall
