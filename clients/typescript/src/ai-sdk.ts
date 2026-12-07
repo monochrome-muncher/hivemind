@@ -1,19 +1,33 @@
 import { generateText, jsonSchema, tool, type ModelMessage, type ToolSet } from "ai";
 import type { Hivemind } from "./client.js";
 import type { Conversation } from "./conversation.js";
+import type { ToolSelection } from "./formats.js";
 
 type GenerateTextOptions<TOOLS extends ToolSet> = Parameters<typeof generateText<TOOLS>>[0];
 type GenerateTextResult<TOOLS extends ToolSet> = Awaited<ReturnType<typeof generateText<TOOLS>>>;
 
+export interface AiSdkToolOptions extends ToolSelection {
+  /** Tools the model sees only once the app's `toolSearch()` finds them (AI SDK 7.1 `deferLoading`). */
+  defer?: readonly string[];
+}
+
 /** The hive_* tools as AI SDK tools; an error reply reaches the model as text, not as an exception. */
-export function aiSdkTools(hive: Hivemind): ToolSet {
+export function aiSdkTools(hive: Hivemind, options: AiSdkToolOptions = {}): ToolSet {
+  const selected = hive.selectedTools(options);
+  const names = new Set(selected.map((t) => t.name));
+  const deferred = new Set(options.defer);
+  const strays = [...deferred].filter((name) => !names.has(name));
+  if (strays.length > 0) {
+    throw new Error(`cannot defer a tool that is not selected: ${strays.sort().join(", ")}`);
+  }
   return Object.fromEntries(
-    hive.tools.map((t) => [
+    selected.map((t) => [
       t.name,
       tool({
         description: t.description,
         inputSchema: jsonSchema(t.inputSchema as Parameters<typeof jsonSchema>[0]),
         execute: (input: unknown) => hive.runTool(t.name, (input ?? {}) as object),
+        ...(deferred.has(t.name) ? { deferLoading: true } : {}),
       }),
     ]),
   );

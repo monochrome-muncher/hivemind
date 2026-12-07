@@ -15,7 +15,7 @@ except ImportError as exc:
 
 from hivemind_memory.client import Hivemind
 from hivemind_memory.conversation import Conversation
-from hivemind_memory.formats import ToolDefinition
+from hivemind_memory.formats import ToolDefinition, ToolNames
 
 AgentState = dict[str, Any]
 
@@ -26,9 +26,15 @@ class MessagesAgent(Protocol):
     async def ainvoke(self, input: AgentState, /, *args: Any, **kwargs: Any) -> AgentState: ...
 
 
-def langchain_tools(hive: Hivemind) -> list[BaseTool]:
-    """One tool per Hivemind tool. Refusals come back as text, so the model sees the error code."""
-    return [_tool(hive, definition) for definition in hive.tools]
+def langchain_tools(
+    hive: Hivemind, *, include: ToolNames | None = None, exclude: ToolNames | None = None
+) -> list[BaseTool]:
+    """One tool per Hivemind tool, or per selected one (``include``, ``exclude``).
+
+    Refusals come back as text, so the model sees the error code.
+    """
+    selected = hive.selected_tools(include=include, exclude=exclude)
+    return [_tool(hive, definition) for definition in selected]
 
 
 def system_message(hive: Hivemind) -> SystemMessage:

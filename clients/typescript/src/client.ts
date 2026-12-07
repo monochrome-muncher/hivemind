@@ -4,6 +4,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { Conversation, type ConversationOptions } from "./conversation.js";
 import { HivemindError, refusal, rejectedKey } from "./errors.js";
 import {
+  selectTools,
   toAnthropic,
   toOpenAI,
   toOpenAIResponses,
@@ -11,6 +12,7 @@ import {
   type OpenAIResponsesTool,
   type OpenAITool,
   type ToolDefinition,
+  type ToolSelection,
 } from "./formats.js";
 import { checkedRetries, DEFAULT_RETRIES, timing, waitBefore, worthRetrying, type HttpFailure } from "./retry.js";
 import { COMPACTED, INSTRUCTIONS, REMINDER, VERSION } from "./text.js";
@@ -362,17 +364,22 @@ export class Hivemind implements AsyncDisposable {
     return new Conversation(this, options);
   }
 
-  anthropicTools(): AnthropicTool[] {
-    return toAnthropic(this.tools);
+  /** The tools to give a model: `include` only those, then `exclude` these (ADR 0182). */
+  selectedTools(selection: ToolSelection = {}): ToolDefinition[] {
+    return selectTools(this.tools, selection);
+  }
+
+  anthropicTools(selection: ToolSelection = {}): AnthropicTool[] {
+    return toAnthropic(this.selectedTools(selection));
   }
 
   /** The tools for OpenAI Chat Completions. */
-  openaiTools(): OpenAITool[] {
-    return toOpenAI(this.tools);
+  openaiTools(selection: ToolSelection = {}): OpenAITool[] {
+    return toOpenAI(this.selectedTools(selection));
   }
 
   /** The tools for the OpenAI Responses API. */
-  openaiResponsesTools(): OpenAIResponsesTool[] {
-    return toOpenAIResponses(this.tools);
+  openaiResponsesTools(selection: ToolSelection = {}): OpenAIResponsesTool[] {
+    return toOpenAIResponses(this.selectedTools(selection));
   }
 }

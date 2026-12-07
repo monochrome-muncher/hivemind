@@ -22,10 +22,12 @@ from hivemind_memory.conversation import Conversation
 from hivemind_memory.errors import AUTH_CODES, AuthenticationError, HivemindError
 from hivemind_memory.formats import (
     ToolDefinitions,
+    ToolNames,
     ToolSpecs,
     anthropic_tools,
     openai_responses_tools,
     openai_tools,
+    select_tools,
 )
 from hivemind_memory.replies import (
     BatchFeedbackReply,
@@ -415,16 +417,28 @@ class Hivemind:
         """Start counting a new conversation's tool calls, for the end-of-task reminder."""
         return Conversation(self, min_tool_calls)
 
-    def anthropic_tools(self) -> ToolSpecs:
-        return anthropic_tools(self.tools)
+    def selected_tools(
+        self, *, include: ToolNames | None = None, exclude: ToolNames | None = None
+    ) -> ToolDefinitions:
+        """The tools to give a model: ``include`` only those, then ``exclude`` these (ADR 0182)."""
+        return select_tools(self.tools, include, exclude)
 
-    def openai_tools(self) -> ToolSpecs:
+    def anthropic_tools(
+        self, *, include: ToolNames | None = None, exclude: ToolNames | None = None
+    ) -> ToolSpecs:
+        return anthropic_tools(self.selected_tools(include=include, exclude=exclude))
+
+    def openai_tools(
+        self, *, include: ToolNames | None = None, exclude: ToolNames | None = None
+    ) -> ToolSpecs:
         """The tools for OpenAI Chat Completions."""
-        return openai_tools(self.tools)
+        return openai_tools(self.selected_tools(include=include, exclude=exclude))
 
-    def openai_responses_tools(self) -> ToolSpecs:
+    def openai_responses_tools(
+        self, *, include: ToolNames | None = None, exclude: ToolNames | None = None
+    ) -> ToolSpecs:
         """The tools for the OpenAI Responses API."""
-        return openai_responses_tools(self.tools)
+        return openai_responses_tools(self.selected_tools(include=include, exclude=exclude))
 
     async def refresh_whoami(self) -> WhoAmI:
         """Ask ``hive_whoami`` again, for example after an admin changed the key's trust."""
