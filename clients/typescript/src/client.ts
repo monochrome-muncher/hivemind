@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Conversation, type ConversationOptions } from "./conversation.js";
-import { AuthenticationError, HivemindError, refusal, rejectedKey } from "./errors.js";
+import { HivemindError, refusal, rejectedKey } from "./errors.js";
 import {
   toAnthropic,
   toOpenAI,
@@ -110,32 +111,44 @@ async function failureOf(response: Response): Promise<Failure> {
   return { http, detail: body?.detail };
 }
 
-/** Keeps the last non-2xx answer: the MCP SDK reports only its status. */
+const ATTEMPT_META = "hivemind/attempt";
+
+/**
+ * Remembers non-2xx answers, by attempt: the MCP SDK reports them only as a generic error.
+ * Each tool call attempt carries its own id in `_meta`, so calls running at once on one client
+ * never read each other's failures. Requests without one, such as the handshake, share one slot.
+ */
 class FailedResponse {
-  private seen: Promise<Failure> | undefined;
+  private readonly seen = new Map<string | undefined, Promise<Failure>>();
 
   readonly fetch = async (url: string | URL, init?: RequestInit): Promise<Response> => {
     const response = await fetch(url, init);
     if (!response.ok) {
-      this.seen = failureOf(response.clone());
+      this.seen.set(attemptOf(init?.body), failureOf(response.clone()));
     }
     return response;
   };
 
-  async failure(): Promise<HttpFailure | undefined> {
-    return (await this.seen)?.http;
-  }
-
-  async throwIfRejected(): Promise<void> {
-    const seen = await this.seen;
+  /** The failure an attempt saw, once; a 401 throws `AuthenticationError`. */
+  async take(attempt?: string): Promise<HttpFailure | undefined> {
+    const seen = await this.seen.get(attempt);
+    this.seen.delete(attempt);
     if (seen?.http.status === 401) {
       throw rejectedKey(seen.http.error, seen.detail);
     }
+    return seen?.http;
   }
 
-  forget(): void {
-    this.seen = undefined;
+  drop(attempt: string): void {
+    this.seen.delete(attempt);
   }
+}
+
+function attemptOf(body: RequestInit["body"]): string | undefined {
+  if (typeof body !== "string") return undefined;
+  const message = parsed(body) as { params?: { _meta?: Record<string, unknown> } } | undefined;
+  const attempt = message?.params?._meta?.[ATTEMPT_META];
+  return typeof attempt === "string" ? attempt : undefined;
 }
 
 export class Hivemind implements AsyncDisposable {
@@ -171,7 +184,7 @@ export class Hivemind implements AsyncDisposable {
       return hive;
     } catch (error) {
       await client.close().catch(() => undefined);
-      await responses.throwIfRejected();
+      await responses.take();
       throw error;
     }
   }
@@ -208,16 +221,17 @@ export class Hivemind implements AsyncDisposable {
   private async retrying(name: string, args: Record<string, unknown>, attempts: { made: number }): Promise<string> {
     for (;;) {
       attempts.made++;
+      const attemptId = randomUUID();
       let http: HttpFailure | undefined;
       try {
-        const reply = await this.attempt(name, args);
+        const reply = await this.attempt(name, args, attemptId);
+        this.responses.drop(attemptId);
         const code = refusal(parsed(reply))?.code;
         if (attempts.made > this.retries || !worthRetrying(name, { code })) {
           return reply;
         }
       } catch (error) {
-        if (error instanceof AuthenticationError) throw error;
-        http = await this.responses.failure();
+        http = await this.responses.take(attemptId);
         if (attempts.made > this.retries || !worthRetrying(name, { http })) throw error;
       }
       await timing.sleep(waitBefore(attempts.made, http));
@@ -225,15 +239,9 @@ export class Hivemind implements AsyncDisposable {
   }
 
   /** One call's reply text; a failed call that is not already the error envelope is wrapped. */
-  private async attempt(name: string, args: Record<string, unknown>): Promise<string> {
-    this.responses.forget();
-    let result: Awaited<ReturnType<Client["callTool"]>>;
-    try {
-      result = await this.client.callTool({ name, arguments: args }, undefined, REPLY_WAIT);
-    } catch (error) {
-      await this.responses.throwIfRejected();
-      throw error;
-    }
+  private async attempt(name: string, args: Record<string, unknown>, attemptId: string): Promise<string> {
+    const params = { name, arguments: args, _meta: { [ATTEMPT_META]: attemptId } };
+    const result = await this.client.callTool(params, undefined, REPLY_WAIT);
     const blocks = (result.content ?? []) as { type: string; text?: string }[];
     const text = blocks.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
     if (result.isError && !refusal(parsed(text))) {
