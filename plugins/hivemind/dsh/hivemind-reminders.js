@@ -2,8 +2,9 @@
 // plugin's Stop hook gives. Once per session, when the main agent is about to
 // end a turn after 20+ tool calls (HIVEMIND_STOP_MIN_TOOLS) without calling
 // hive_write or hive_feedback (or after reading entries with hive_search or
-// hive_get and rating none), it is steered once to write what another agent
-// could reuse; if nothing is new it just finishes.
+// hive_get and rating none), it is steered once to write what is specific to
+// the organization, or what a model without Hivemind would miss or get wrong;
+// if nothing is new it just finishes.
 //
 // It stays silent whenever the agent cannot see the Hivemind tools: the
 // bundle's server row is off in incognito sessions and while the URL is
@@ -16,7 +17,7 @@
 import { randomUUID } from 'node:crypto'
 
 const STOP_REMINDER =
-  'HIVEMIND: before finishing, write to Hivemind (hive_write) what another agent could reuse from this task, and rate the entries your work tested (hive_feedback). If nothing is new, write nothing and just finish.'
+  'HIVEMIND: before finishing, write to Hivemind (hive_write) what this task taught you that is specific to your organization, or that a model without Hivemind would miss or get wrong, and rate the entries your work tested (hive_feedback). If nothing is new, write nothing and just finish.'
 const WRITE_TOOL = 'mcp__hivemind__hive_write'
 const WROTE = /(^|[^a-z])hive_write$/
 const RATED = /(^|[^a-z])hive_feedback$/

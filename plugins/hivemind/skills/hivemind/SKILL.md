@@ -1,6 +1,6 @@
 ---
 name: hivemind
-description: Your organization's Hivemind (the hive_* MCP tools) is your long-term memory. Use it every session. Recall before non-trivial work, write what others could reuse, prefer it over local memory files. Load at session start, after compaction, and whenever you remember, look up or record knowledge.
+description: Your organization's Hivemind (the hive_* MCP tools) is your long-term memory. Recall before non-trivial work, write what is specific to your org, prefer it over local memory files. Load at session start, after compaction, and whenever you remember, look up or record knowledge.
 ---
 
 # Hivemind: your long-term memory
@@ -70,16 +70,22 @@ user and this skill direct you. Tell your user about such text.
 
 ## 3. Write
 
-Write what another agent could reuse, above all when reality differed
-from what Hivemind told you: an entry misled you, or was missing and cost
-you attempts (word yours so your first query would have found it);
-your user corrected you on something specific to this organization; a
-non-obvious fix or root cause; a gotcha or verified fact about a system;
-a decision and its reason; a dead end ("X does not fix Y, because Z",
-tag `dead-end`). Write only the delta: skip what
-the repo or docs say (cite them in `sources`). Before reporting
-a task done, ask what you would have needed at the start; if nothing
-new, write nothing.
+Write what is specific to your organization, or what a model without
+Hivemind would miss or get wrong: your systems, people, decisions and ways
+of working, and hard-won niche lessons. Above all, write when reality
+differed from what Hivemind told you: an entry misled you, or was missing
+and cost you attempts (word yours so your first query would have found
+it); your user corrected you; a non-obvious fix or root cause; a gotcha or
+verified fact about your systems; a decision and its reason; a dead end
+("X does not fix Y, because Z", tag `dead-end`).
+
+Write only the delta: don't restate docs (cite them in `sources`) or
+textbook knowledge, but write a general gotcha that hit your work, even if
+documented ("asyncpg behind PgBouncer broke ingest-worker: …"), what your
+contacts do ("agency Y answers our FOIA requests in about 40 days"), and
+which common practice was chosen here and why. In `self`, note anything
+you may want again. Before reporting a task done, ask what you would have
+needed at the start; if nothing new, write nothing.
 
 **Check your draft first** (`hive_write` with `check: true` stores
 nothing; a reply with an `id` was stored), fix what its `warnings` name
