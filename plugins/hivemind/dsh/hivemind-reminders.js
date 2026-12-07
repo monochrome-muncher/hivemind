@@ -3,7 +3,8 @@
 // end a turn after 20+ tool calls (HIVEMIND_STOP_MIN_TOOLS) without calling
 // hive_write or hive_feedback (or after reading entries with hive_search or
 // hive_get and rating none), it is steered once to write what is specific to
-// the organization or a model would get wrong; if nothing is new it just finishes.
+// the organization, or what a model without Hivemind would miss or get wrong;
+// if nothing is new it just finishes.
 //
 // It stays silent whenever the agent cannot see the Hivemind tools: the
 // bundle's server row is off in incognito sessions and while the URL is

@@ -9,8 +9,8 @@
 # HIVEMIND_STOP_MIN_TOOLS (default 20) calls without calling hive_feedback
 # and either without hive_write or after reading entries (hive_search,
 # hive_get), steers the agent once, via contextModification, to write what is
-# specific to the organization or a model would get wrong, and rate what it tested; if nothing is new it
-# just finishes.
+# specific to the organization, or what a model without Hivemind would miss
+# or get wrong, and rate what it tested; if nothing is new it just finishes.
 #
 # Subagent tasks are never counted and never reminded (a non-empty string in
 # parent_agent_id, which the CLI hook runner sends at the top level, or in

@@ -2,7 +2,8 @@
 # Hivemind Stop hook (Claude Code, Codex, GitHub Copilot CLI, Junie, Cursor,
 # Antigravity; Gemini CLI as an AfterAgent hook):
 # at most once per session, blocks the stop once with a short reminder to
-# write what is specific to the organization or a model would get wrong, and to rate the entries the work
+# write what is specific to the organization, or what a model without
+# Hivemind would miss or get wrong, and to rate the entries the work
 # tested. Registered in hooks/hooks.json (Gemini CLI: the extension's AfterAgent
 # hook; Antigravity: plugins/antigravity/hooks.json; Cursor: a user stop hook in
 # ~/.cursor/hooks.json that the setup adds).

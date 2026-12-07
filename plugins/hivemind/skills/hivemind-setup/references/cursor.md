@@ -182,9 +182,10 @@ machine.
   At most once per session, after a substantial session that wrote or
   rated nothing, the script answers with a `followup_message`, which
   Cursor sends as the next message: a `HIVEMIND:` reminder to write what is
-  specific to the organization or a model would get wrong. Without the plugin there is no script to
-  point at, so there is no stop reminder; write as you go (the hivemind
-  skill says when).
+  specific to the organization, or what a model without Hivemind would miss
+  or get wrong. Without the plugin there is no script to point at, so
+  there is no stop reminder; write as you go (the hivemind skill says
+  when).
 
 ## Incognito
 

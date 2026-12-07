@@ -629,7 +629,7 @@ reminders:
   agent rated nothing and either wrote nothing to Hivemind or read
   entries from it, it is asked once to write what it learned that is
   specific to your organization, or that a model without Hivemind would
-  get wrong, and to rate the entries its work tested. If there is nothing
+  miss or get wrong, and to rate the entries its work tested. If there is nothing
   new, it finishes.
 
 In an incognito session the startup line is replaced by the incognito
