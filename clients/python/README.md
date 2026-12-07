@@ -202,6 +202,98 @@ async for message in query(prompt=task, options=options):
 
 The `init` system message lists `hivemind` under `plugins` and `plugin:hivemind:hivemind` under `mcp_servers`; check it there if the tools are missing. Checked with `claude-agent-sdk` 0.2.189 for Python.
 
+## OpenAI Agents SDK
+
+Give the agent the Hivemind tools as function tools that call `hive.run_tool()`, so refusals reach the model as text and the retries and `on_call` hook apply. After each run, count its tool calls by their call ids, and if the reminder is due, run once more with the reminder as the next user turn.
+
+```python
+from agents import Agent, FunctionTool, Runner, RunResult, Tool, ToolCallItem
+from openai.types.responses import ResponseFunctionToolCall
+
+from hivemind_memory import Conversation, Hivemind
+
+
+def hivemind_tools(hive: Hivemind) -> list[Tool]:
+    def as_tool(spec: dict) -> FunctionTool:
+        async def call(context: object, arguments: str) -> str:
+            return await hive.run_tool(spec["name"], arguments)
+
+        return FunctionTool(
+            name=spec["name"],
+            description=spec["description"],
+            params_json_schema=spec["input_schema"],
+            on_invoke_tool=call,
+            strict_json_schema=False,
+        )
+
+    return [as_tool(spec) for spec in hive.anthropic_tools()]
+
+
+def count_tool_calls(conversation: Conversation, result: RunResult) -> None:
+    for item in result.new_items:
+        if isinstance(item, ToolCallItem) and isinstance(item.raw_item, ResponseFunctionToolCall):
+            conversation.count_tool_call(item.raw_item.name, item.raw_item.call_id)
+
+
+# model and task are your own.
+async with Hivemind.connect() as hive:
+    agent = Agent(
+        name="assistant", model=model, instructions=hive.instructions(), tools=hivemind_tools(hive)
+    )
+    conversation = hive.conversation()
+    result = await Runner.run(agent, task)
+    count_tool_calls(conversation, result)
+    reminder = conversation.reminder_due()
+    if reminder is not None:
+        next_turn = [*result.to_input_list(), {"role": "user", "content": reminder}]
+        result = await Runner.run(agent, next_turn)
+        count_tool_calls(conversation, result)
+```
+
+`strict_json_schema=False` keeps the server's schemas as they are; strict mode would make every argument required. Checked with `openai-agents` 0.26.2.
+
+## Pydantic AI
+
+The same pattern: tools from the server's schemas that call `hive.run_tool()`, the tool calls counted from the run's messages, and one more run with the reminder when it is due.
+
+```python
+from pydantic_ai import Agent, Tool
+from pydantic_ai.messages import ModelMessage, ToolCallPart
+
+from hivemind_memory import Conversation, Hivemind
+
+
+def hivemind_tools(hive: Hivemind) -> list[Tool]:
+    def as_tool(spec: dict) -> Tool:
+        async def call(**arguments: object) -> str:
+            return await hive.run_tool(spec["name"], arguments)
+
+        return Tool.from_schema(call, spec["name"], spec["description"], spec["input_schema"])
+
+    return [as_tool(spec) for spec in hive.anthropic_tools()]
+
+
+def count_tool_calls(conversation: Conversation, messages: list[ModelMessage]) -> None:
+    for message in messages:
+        for part in message.parts:
+            if isinstance(part, ToolCallPart):
+                conversation.count_tool_call(part.tool_name, part.tool_call_id)
+
+
+# model and task are your own.
+async with Hivemind.connect() as hive:
+    agent = Agent(model, instructions=hive.instructions(), tools=hivemind_tools(hive))
+    conversation = hive.conversation()
+    result = await agent.run(task)
+    count_tool_calls(conversation, result.all_messages())
+    reminder = conversation.reminder_due()
+    if reminder is not None:
+        result = await agent.run(reminder, message_history=result.all_messages())
+        count_tool_calls(conversation, result.all_messages())
+```
+
+Checked with `pydantic-ai-slim` 2.79.0.
+
 ## Other frameworks
 
 Most agent frameworks can use an MCP server directly. Point the framework at `/mcp` as a streamable HTTP server and send the key in an `Authorization: Bearer <key>` header. Then put `hivemind_memory.INSTRUCTIONS` in the system prompt: it is the same text as `hive.instructions()` and needs no connection. Many frameworks do not show the server's own instructions to the model, so add it even when the framework reads them.
