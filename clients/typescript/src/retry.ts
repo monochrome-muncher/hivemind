@@ -37,8 +37,11 @@ export function worthRetrying(tool: string, failed: { code?: string; http?: Http
 
 /** Milliseconds before retry number `retry` (from 1): the server's hint, else 1 s doubling. */
 export function waitBefore(retry: number, http?: HttpFailure): number {
-  const base = http?.retryAfter !== undefined ? http.retryAfter * 1_000 : FIRST_WAIT_MS * 2 ** (retry - 1);
-  return Math.min(base * (1 - JITTER + Math.random() * 2 * JITTER), LONGEST_WAIT_MS);
+  const wait =
+    http?.retryAfter !== undefined
+      ? http.retryAfter * 1_000 * (1 + Math.random() * JITTER)
+      : FIRST_WAIT_MS * 2 ** (retry - 1) * (1 - JITTER + Math.random() * 2 * JITTER);
+  return Math.min(wait, LONGEST_WAIT_MS);
 }
 
 export const timing = {
