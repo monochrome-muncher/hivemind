@@ -70,7 +70,7 @@ The client tries a call again, up to twice by default, when the server says it i
 | `tools`, `anthropic_tools()`, `openai_tools()`, `openai_responses_tools()` | The tool definitions: as the server sent them, then for each model API. Each list takes `include` and `exclude` (see Choosing the tools). |
 | `conversation(min_tool_calls=None)` | A `Conversation` with `run_tool()`, `count_tool_call(name, call_id)`, `reminder_due()` and `tool_calls`. |
 | `reminder()`, `REMINDER`, `after_compaction()`, `COMPACTED` | The end-of-task reminder and the post-compaction line, as text. |
-| `hivemind_memory.langchain` | `langchain_tools(hive, include=None, exclude=None)`, `system_message(hive)`, `ainvoke_with_reminder(conversation, agent, input)`. |
+| `hivemind_memory.langchain` | `langchain_tools(hive, include=None, exclude=None)`, `system_message(hive)`, `ainvoke_with_reminder(conversation, agent, input)`, `astream_with_reminder(conversation, agent, input, stream_mode=...)`. |
 | `hivemind_memory.replies` | The reply types and the `EntryKind`, `Verdict` and `Recency` values. |
 
 ## A loop with the Anthropic Messages API
@@ -173,6 +173,21 @@ agent = create_agent(
 state, reminded = await ainvoke_with_reminder(conversation, agent, {"messages": [("user", task)]})
 answer = state["messages"][-1].content  # reminded is None, or the state after the reminder
 ```
+
+To stream, use `astream_with_reminder` instead. It yields what `agent.astream(...)` yields, for the task and then for the reminder run when one is due, in one stream, by the same rules. Pass `stream_mode` as you would to `astream`. It asks LangGraph for `"values"` as well, to see the final state, but gives you only the modes you asked for. Streaming subgraphs is not supported.
+
+```python
+from hivemind_memory.langchain import astream_with_reminder
+
+conversation = hive.conversation()
+run = astream_with_reminder(
+    conversation, agent, {"messages": [("user", task)]}, stream_mode="messages"
+)
+async for token, metadata in run:
+    print(token.content, end="")
+```
+
+If you stop reading before the stream ends, open it with `contextlib.aclosing(run)`, so leaving the loop also stops the agent's run.
 
 ## Claude Agent SDK
 

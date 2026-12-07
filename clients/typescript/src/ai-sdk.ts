@@ -1,10 +1,12 @@
-import { generateText, jsonSchema, tool, type ModelMessage, type ToolSet } from "ai";
+import { generateText, jsonSchema, streamText, tool, type ModelMessage, type ToolSet } from "ai";
 import type { Hivemind } from "./client.js";
 import type { Conversation } from "./conversation.js";
 import type { ToolSelection } from "./formats.js";
 
 type GenerateTextOptions<TOOLS extends ToolSet> = Parameters<typeof generateText<TOOLS>>[0];
 type GenerateTextResult<TOOLS extends ToolSet> = Awaited<ReturnType<typeof generateText<TOOLS>>>;
+type StreamTextOptions<TOOLS extends ToolSet> = Parameters<typeof streamText<TOOLS>>[0];
+type StreamTextResult<TOOLS extends ToolSet> = ReturnType<typeof streamText<TOOLS>>;
 
 export interface AiSdkToolOptions extends ToolSelection {
   /** Tools the model sees only once the app's `toolSearch()` finds them (AI SDK 7.1 `deferLoading`). */
@@ -62,15 +64,62 @@ export async function generateTextWithReminder<TOOLS extends ToolSet>(
   if (reminder === undefined) {
     return { result, reminderResult: undefined };
   }
-  const messages: ModelMessage[] = [
-    ...history(options),
-    ...result.responseMessages,
-    { role: "user", content: reminder },
-  ];
-  const { prompt: _prompt, ...rest } = options as GenerateTextOptions<TOOLS> & { prompt?: unknown };
-  const reminderResult = await generateText({ ...rest, messages } as GenerateTextOptions<TOOLS>);
+  const reminderResult = await generateText(withReminder(options, result.responseMessages, reminder));
   countToolCalls(conversation, reminderResult);
   return { result, reminderResult };
+}
+
+export interface StreamedWithReminder<TOOLS extends ToolSet> {
+  /** The task's stream, to consume as usual. */
+  result: StreamTextResult<TOOLS>;
+  /**
+   * Once the task's stream is done: the reminder run's stream, or `undefined` when no reminder
+   * was due. Calling it again returns the same promise.
+   */
+  reminder(): Promise<StreamTextResult<TOOLS> | undefined>;
+}
+
+/**
+ * `streamText`, and a `reminder()` that, after the task, streams one more run with the
+ * end-of-task reminder when it is due, by the rules of `generateTextWithReminder`.
+ */
+export function streamTextWithReminder<TOOLS extends ToolSet>(
+  conversation: Conversation,
+  options: StreamTextOptions<TOOLS>,
+): StreamedWithReminder<TOOLS> {
+  const result = streamText(options);
+  let reminded: Promise<StreamTextResult<TOOLS> | undefined> | undefined;
+  return { result, reminder: () => (reminded ??= streamReminder(conversation, options, result)) };
+}
+
+async function streamReminder<TOOLS extends ToolSet>(
+  conversation: Conversation,
+  options: StreamTextOptions<TOOLS>,
+  result: StreamTextResult<TOOLS>,
+): Promise<StreamTextResult<TOOLS> | undefined> {
+  await result.consumeStream();
+  const finished = { steps: await result.steps };
+  countToolCalls(conversation, finished);
+  if (awaitsToolResults(finished)) return undefined;
+  const reminder = conversation.reminderDue();
+  if (reminder === undefined) return undefined;
+  const reminded = streamText(withReminder(options, await result.responseMessages, reminder));
+  Promise.resolve(reminded.steps).then(
+    (steps) => countToolCalls(conversation, { steps }),
+    () => undefined,
+  );
+  return reminded;
+}
+
+/** The options again, with the task's messages and then the reminder as the prompt. */
+function withReminder<OPTIONS extends object>(
+  options: OPTIONS,
+  responseMessages: readonly ModelMessage[],
+  reminder: string,
+): OPTIONS {
+  const messages: ModelMessage[] = [...history(options), ...responseMessages, { role: "user", content: reminder }];
+  const { prompt: _prompt, ...rest } = options as OPTIONS & { prompt?: unknown };
+  return { ...rest, messages } as OPTIONS;
 }
 
 // A tool call without a result in the last step: an approval or an app-run tool is pending.
