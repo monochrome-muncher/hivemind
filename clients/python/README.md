@@ -51,11 +51,15 @@ Arguments win over the variables unless they are empty: `Hivemind.connect(url, a
 
 There is one method per tool: `whoami` (as `refresh_whoami`), `search`, `get`, `list`, `pinned`, `write`, `feedback`, `withdraw`, `pin` and `register`. `get` and `feedback` take an id or a list of ids first; the rest take the tool's arguments as keywords. They send only the ones you set, and return the reply as a dict typed with the shapes in `hivemind_memory.replies` (`SearchReply`, `EntryDetail`, `WriteReply` and so on), so an editor or a type checker knows its keys. `get` and `feedback` return the batch shape (`Entries`, `BatchFeedbackReply`) for a list of ids, and `write(..., check=True)` returns `CheckReply`. A newer server may add keys the types do not list yet. `kind`, `verdict` and `recency` take the values in the `EntryKind`, `Verdict` and `Recency` types. What each argument means and what comes back is in the tool descriptions, `hive.tools`, which are also what the model reads; the [spec](https://github.com/monochrome-muncher/hivemind/blob/main/SPEC.md#52-mcp-tools-the-agents-mental-model--ten-verbs) has the same in one place.
 
+### Brief server errors
+
+The client tries a call again, up to twice by default, when the server says it is briefly busy. It waits for the server's `Retry-After`, or for 1 second and then 2, with some jitter. Any call runs again after `fleet_busy` (a fleet merge or rename held the write, and nothing was stored) and after an HTTP 503 from the key check (no tool ran). A read (`search`, `get`, `list`, `pinned`, `whoami`) also runs again after `store_unavailable` and after an HTTP 502, 503 or 504. A write does not, because it may have been stored. `Hivemind.connect(retries=0)` turns this off, and `retries=5` allows more.
+
 ## API at a glance
 
 | Call | What it does |
 |---|---|
-| `Hivemind.connect(url=None, api_key=None)` | Opens a session as an async context manager. `await Hivemind.open(...)` and `await hive.close()` do the same without `async with`. |
+| `Hivemind.connect(url=None, api_key=None, *, retries=2)` | Opens a session as an async context manager. `retries` is for brief server errors. `await Hivemind.open(...)` and `await hive.close()` do the same without `async with`. |
 | `hive.whoami`, `await hive.refresh_whoami()` | The key's standing: `key_kind`, `name`, `trust_level`, `can_write_scopes` and more. |
 | `search(query, ...)`, `get(id or ids)`, `list(...)`, `pinned()` | Read memories. |
 | `write(kind, summary, ...)`, `feedback(id or ids, verdict, ...)`, `withdraw(id, reason)`, `pin(id, unpin=...)` | Write, rate, retract and pin. `write(..., check=True)` stores nothing and reports what a write would do. |
@@ -195,7 +199,7 @@ except HivemindError as error:
     print(error.code, error.message)
 ```
 
-Network and HTTP failures (an unreachable server, a 503 while the database is busy) raise the errors of `httpx2` and the MCP SDK unchanged, from the methods and from `run_tool()` alike.
+A call that still fails once its retries are used up (see Brief server errors) ends as it would without them: a refusal raises `HivemindError` from the methods and comes back as text from `run_tool()`, and a network or HTTP failure raises the error of `httpx2` or the MCP SDK unchanged, from the methods and from `run_tool()` alike.
 
 ## Troubleshooting
 
@@ -207,9 +211,9 @@ Network and HTTP failures (an unreachable server, a 503 while the database is bu
 | `whoami` shows `key_kind: "admin"` or `"legacy"` | Not an agent key: writes are not attributed to an agent. | Use an agent key. |
 | `whoami` shows `trust_level: 0` | The agent is demoted: searches return nothing and writes fail. | Ask the admin to raise its trust level. |
 | `can_write_scopes` is `["self"]`, and `permission_denied` on a `fleet` write | The agent is a lurker: it reads the fleet but writes only to `self`. | Leave `scope` out, or ask the admin to make it a contributor. |
-| `fleet_busy` or `store_unavailable` | A fleet merge or rename holds the data, or the database is slow. | Retry shortly. |
+| `fleet_busy` or `store_unavailable` | A fleet merge or rename holds the data, or the database is slow. The client already retried where that was safe. | Retry later, or raise `retries`. |
 | `embedding_unavailable` | The server's embedding provider is down. | Retry later; the operator checks the embedder. |
-| A network error or HTTP 503 | The server is unreachable or busy. | Retry with backoff. |
+| A network error or HTTP 503 | The server is unreachable or busy. | Retry later with backoff. |
 
 The agent reads the same advice in its instructions, so in a model loop it reacts to these itself; the table is for you.
 
