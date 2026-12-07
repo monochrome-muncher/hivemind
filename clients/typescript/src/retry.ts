@@ -1,7 +1,8 @@
 /** Which failed tool calls the client tries again, and how long it waits first (ADR 0180). */
 
+import { READ_TOOLS } from "./formats.js";
+
 export const DEFAULT_RETRIES = 2;
-export const READ_TOOLS = ["hive_search", "hive_get", "hive_list", "hive_pinned", "hive_whoami"] as const;
 
 const FIRST_WAIT_MS = 1_000;
 const LONGEST_WAIT_MS = 10_000;

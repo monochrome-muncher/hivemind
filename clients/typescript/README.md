@@ -64,10 +64,10 @@ The client tries a call again, up to twice by default, when the server says it i
 | `call(name, args)` | Any tool by name. Returns the reply object and throws `HivemindError` on a refusal. |
 | `runTool(name, args)` | For model loops. Returns the reply as text, with refusals as text too. |
 | `instructions()`, `INSTRUCTIONS` | The system prompt: the server instructions and the Hivemind skill. |
-| `tools`, `anthropicTools()`, `openaiTools()`, `openaiResponsesTools()` | The tool definitions: as the server sent them, then for each model API. |
+| `tools`, `anthropicTools()`, `openaiTools()`, `openaiResponsesTools()` | The tool definitions: as the server sent them, then for each model API. Each list takes `{ include, exclude }` (see Choosing the tools). |
 | `conversation({ minToolCalls })` | A `Conversation` with `runTool()`, `countToolCall(name, callId)`, `reminderDue()` and `toolCalls`. |
 | `reminder()`, `REMINDER`, `afterCompaction()`, `COMPACTED` | The end-of-task reminder and the post-compaction line, as text. |
-| `hivemind-memory/ai-sdk` | `aiSdkTools(hive)`, `systemPrompt(hive)`, `generateTextWithReminder(conversation, options)`. |
+| `hivemind-memory/ai-sdk` | `aiSdkTools(hive, { include, exclude, defer })`, `systemPrompt(hive)`, `generateTextWithReminder(conversation, options)`. |
 | Types | The reply types (`SearchReply`, `EntryDetail`, ...) and `EntryKind`, `Verdict`, `Recency`. |
 
 ## A loop with the Anthropic Messages API
@@ -112,6 +112,17 @@ await run("Find out when the staging database is reset.");
 
 `runTool` returns the reply as JSON text and never throws on an error reply, so the model sees the refusal and can react. `openaiTools()` gives the same tools in the OpenAI Chat Completions shape, and `openaiResponsesTools()` in the flat shape of the OpenAI Responses API. Neither needs the Anthropic or OpenAI package.
 
+## Choosing the tools
+
+Every tool list (`anthropicTools()`, `openaiTools()`, `openaiResponsesTools()`, `aiSdkTools(hive)`) takes `{ include, exclude }`, arrays of tool names, if the model should see fewer than all ten. `include` keeps only those, and `exclude` then removes some. A name the server does not have throws, so a typo never hides a tool. `READ_TOOLS` names the five read tools, for an agent that only reads. `hive.selectedTools(...)` gives the same selection as the server's definitions. The server still decides what a key may do. This only decides what the model is shown.
+
+```ts
+import { READ_TOOLS } from "hivemind-memory";
+
+const readOnly = hive.anthropicTools({ include: READ_TOOLS });
+const noRegister = hive.anthropicTools({ exclude: ["hive_register"] });
+```
+
 ## The end-of-task reminder
 
 The reminder asks the agent to write what others could reuse and to rate the entries its work tested. Send it as one more user turn when a task ends and let the agent answer, as the loop above does, but only when `reminderDue()` returns it. It follows the plugin's Stop hook: once per conversation, after at least 20 tool calls (set `HIVEMIND_STOP_MIN_TOOLS`, or `hive.conversation({ minToolCalls })`), and only if the agent rated nothing yet and either wrote nothing or read entries. So a short question costs no extra turn, and an agent that already rated is not asked again.
@@ -124,7 +135,7 @@ If your app compacts or summarizes a conversation's context, add `hive.afterComp
 
 ## Vercel AI SDK
 
-`hivemind-memory/ai-sdk` returns the tools as AI SDK tools. `ai` is an optional peer dependency, so install it yourself (version 7 or later), with the provider package for your model.
+`hivemind-memory/ai-sdk` returns the tools as AI SDK tools. `ai` is an optional peer dependency, so install it yourself (version 7.1 or later), with the provider package for your model.
 
 ```ts
 import { anthropic } from "@ai-sdk/anthropic";
@@ -144,6 +155,24 @@ console.log(text);
 ```
 
 Set `stopWhen`: by default `generateText` stops after one step, so the model would call a tool and never see the result. Errors reach the model as text, as with `runTool`.
+
+`aiSdkTools(hive, { defer: [...] })` marks tools with `deferLoading`, so the model sees them only after your `toolSearch()` tool finds them. That keeps rarely used tools out of every step's context:
+
+```ts
+import { generateText, stepCountIs, toolSearch } from "ai";
+
+const { text } = await generateText({
+  model: anthropic("claude-sonnet-5-5"),
+  tools: {
+    ...aiSdkTools(hive, { defer: ["hive_register", "hive_pin", "hive_withdraw", "hive_pinned"] }),
+    toolSearch: toolSearch(),
+  },
+  system: systemPrompt(hive),
+  prompt: "Find out when the staging database is reset.",
+  stopWhen: stepCountIs(20),
+});
+```
+
 
 For the end-of-task reminder, use `generateTextWithReminder` instead of `generateText`. It counts every tool call of every step once, by its id, and if the reminder is due, runs once more with it as the next user message. A run that stopped for a tool approval or a missing tool result gets no reminder, so the reminder stays due for the next call:
 

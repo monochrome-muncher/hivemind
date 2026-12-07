@@ -55,7 +55,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2"
   },
   "peerDependencies": {
-    "ai": ">=7"
+    "ai": ">=7.1"
   },
   "peerDependenciesMeta": {
     "ai": {

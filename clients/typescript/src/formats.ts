@@ -6,6 +6,26 @@ export interface ToolDefinition {
   inputSchema: InputSchema;
 }
 
+export const READ_TOOLS = ["hive_search", "hive_get", "hive_list", "hive_pinned", "hive_whoami"] as const;
+
+/** Which tools to give a model: `include` only those (all when absent), then `exclude` these. */
+export interface ToolSelection {
+  include?: readonly string[];
+  exclude?: readonly string[];
+}
+
+/** The selected tools in the server's order; a name the server does not have throws (ADR 0182). */
+export function selectTools(tools: readonly ToolDefinition[], selection: ToolSelection = {}): ToolDefinition[] {
+  const known = new Set(tools.map((t) => t.name));
+  const unknown = [...(selection.include ?? []), ...(selection.exclude ?? [])].filter((name) => !known.has(name));
+  if (unknown.length > 0) {
+    throw new Error(`no such Hivemind tool: ${[...new Set(unknown)].sort().join(", ")}`);
+  }
+  const included = new Set(selection.include ?? known);
+  const excluded = new Set(selection.exclude);
+  return tools.filter((t) => included.has(t.name) && !excluded.has(t.name));
+}
+
 export interface AnthropicTool {
   name: string;
   description: string;

@@ -6,8 +6,9 @@ import asyncio
 import random
 from dataclasses import dataclass
 
+from hivemind_memory.formats import READ_TOOLS
+
 DEFAULT_RETRIES = 2
-READ_TOOLS = ("hive_search", "hive_get", "hive_list", "hive_pinned", "hive_whoami")
 
 _FIRST_WAIT = 1.0
 _LONGEST_WAIT = 10.0

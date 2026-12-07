@@ -67,10 +67,10 @@ The client tries a call again, up to twice by default, when the server says it i
 | `call(name, arguments)` | Any tool by name. Returns the reply as a dict and raises `HivemindError` on a refusal. |
 | `run_tool(name, arguments)` | For model loops. Returns the reply as text, with refusals as text too. |
 | `instructions()`, `INSTRUCTIONS` | The system prompt: the server instructions and the Hivemind skill. |
-| `tools`, `anthropic_tools()`, `openai_tools()`, `openai_responses_tools()` | The tool definitions: as the server sent them, then for each model API. |
+| `tools`, `anthropic_tools()`, `openai_tools()`, `openai_responses_tools()` | The tool definitions: as the server sent them, then for each model API. Each list takes `include` and `exclude` (see Choosing the tools). |
 | `conversation(min_tool_calls=None)` | A `Conversation` with `run_tool()`, `count_tool_call(name, call_id)`, `reminder_due()` and `tool_calls`. |
 | `reminder()`, `REMINDER`, `after_compaction()`, `COMPACTED` | The end-of-task reminder and the post-compaction line, as text. |
-| `hivemind_memory.langchain` | `langchain_tools(hive)`, `system_message(hive)`, `ainvoke_with_reminder(conversation, agent, input)`. |
+| `hivemind_memory.langchain` | `langchain_tools(hive, include=None, exclude=None)`, `system_message(hive)`, `ainvoke_with_reminder(conversation, agent, input)`. |
 | `hivemind_memory.replies` | The reply types and the `EntryKind`, `Verdict` and `Recency` values. |
 
 ## A loop with the Anthropic Messages API
@@ -122,6 +122,17 @@ asyncio.run(run("Find out how the billing service deploys."))
 `run_tool()` (on the conversation or on `hive`) takes the arguments as the model wrote them, a dict or a JSON string, and returns the reply as text. A refusal comes back as text too, for example `{"error": {"code": "not_found", ...}}`, so the model sees the code and can react. An unknown tool name or unparseable arguments come back as an `invalid_input` error the same way.
 
 `openai_tools()` gives the same tools in the Chat Completions `{"type": "function", "function": {...}}` format, and `openai_responses_tools()` in the flat format of the OpenAI Responses API.
+
+## Choosing the tools
+
+Every tool list (`anthropic_tools()`, `openai_tools()`, `openai_responses_tools()`, `langchain_tools(hive)`) takes `include` and `exclude`, lists of tool names, if the model should see fewer than all ten. `include` keeps only those, and `exclude` then removes some. A name the server does not have raises `ValueError`, so a typo never hides a tool. `READ_TOOLS` names the five read tools, for an agent that only reads. `hive.selected_tools(...)` gives the same selection as the server's definitions. The server still decides what a key may do. This only decides what the model is shown.
+
+```python
+from hivemind_memory import READ_TOOLS
+
+tools = hive.anthropic_tools(include=READ_TOOLS)  # a read-only agent
+tools = hive.anthropic_tools(exclude=["hive_register"])  # an agent key never registers
+```
 
 ## The end-of-task reminder
 
