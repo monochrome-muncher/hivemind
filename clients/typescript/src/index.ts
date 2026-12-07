@@ -3,4 +3,5 @@ export { AuthenticationError, HivemindError } from "./errors.js";
 export type { AnthropicTool, OpenAIResponsesTool, OpenAITool, ToolDefinition } from "./formats.js";
 export { Conversation, type ConversationOptions } from "./conversation.js";
 export { COMPACTED, INSTRUCTIONS, REMINDER } from "./text.js";
+export type { OnCall, ToolCall } from "./tool-calls.js";
 export type * from "./types.js";

@@ -59,7 +59,7 @@ The client tries a call again, up to twice by default, when the server says it i
 
 | Call | What it does |
 |---|---|
-| `Hivemind.connect(url=None, api_key=None, *, retries=2)` | Opens a session as an async context manager. `retries` is for brief server errors. `await Hivemind.open(...)` and `await hive.close()` do the same without `async with`. |
+| `Hivemind.connect(url=None, api_key=None, *, retries=2, on_call=None)` | Opens a session as an async context manager. `retries` is for brief server errors, and `on_call` hears about every tool call (`ToolCall`). `await Hivemind.open(...)` and `await hive.close()` do the same without `async with`. |
 | `hive.whoami`, `await hive.refresh_whoami()` | The key's standing: `key_kind`, `name`, `trust_level`, `can_write_scopes` and more. |
 | `search(query, ...)`, `get(id or ids)`, `list(...)`, `pinned()` | Read memories. |
 | `write(kind, summary, ...)`, `feedback(id or ids, verdict, ...)`, `withdraw(id, reason)`, `pin(id, unpin=...)` | Write, rate, retract and pin. `write(..., check=True)` stores nothing and reports what a write would do. |
@@ -185,6 +185,22 @@ Most agent frameworks can use an MCP server directly. Point the framework at `/m
 ## One key is one agent
 
 A client acts as the agent its key belongs to, and the server records that agent as the author of what it writes. To act as another agent, make a new client with that agent's key and start a new conversation. Do not swap keys under a running conversation.
+
+## Metrics and tracing
+
+Pass `on_call` to hear about every tool call the client makes, for your own metrics or traces. It gets a `ToolCall` with the tool's `name`, the `seconds` it took, its `outcome` (`ok`, `refused` for an error reply, or `error` for a raised exception), the error `code` if there was one, and the `attempts` it took with retries. If the hook raises, the call goes on and Python shows a `RuntimeWarning`.
+
+```python
+from hivemind_memory import Hivemind, ToolCall
+
+
+def record(call: ToolCall) -> None:
+    print(call.name, call.outcome, call.code, f"{call.seconds:.2f}s")
+
+
+async with Hivemind.connect(on_call=record) as hive:
+    ...
+```
 
 ## Errors
 

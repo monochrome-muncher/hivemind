@@ -13,6 +13,7 @@ import {
 } from "./formats.js";
 import { checkedRetries, DEFAULT_RETRIES, timing, waitBefore, worthRetrying, type HttpFailure } from "./retry.js";
 import { COMPACTED, INSTRUCTIONS, REMINDER, VERSION } from "./text.js";
+import { report, type OnCall, type ToolCall } from "./tool-calls.js";
 import type {
   BatchFeedbackReply,
   CheckReply,
@@ -45,6 +46,8 @@ export interface ConnectOptions {
   apiKey?: string;
   /** How often a call that failed on a brief server error runs again (default 2, 0 for never). */
   retries?: number;
+  /** Hears about every tool call, for the app's own metrics or tracing. */
+  onCall?: OnCall;
 }
 
 const CONNECT_TIMEOUT_MS = 30_000;
@@ -140,6 +143,7 @@ export class Hivemind implements AsyncDisposable {
     private readonly client: Client,
     private readonly responses: FailedResponse,
     private readonly retries: number,
+    private readonly onCall: OnCall | undefined,
     readonly tools: readonly ToolDefinition[],
     private current: WhoAmI,
   ) {}
@@ -162,7 +166,7 @@ export class Hivemind implements AsyncDisposable {
     try {
       await client.connect(transport, { timeout: CONNECT_TIMEOUT_MS });
       const tools = await listAllTools(client);
-      const hive = new Hivemind(client, responses, retries, tools, {} as WhoAmI);
+      const hive = new Hivemind(client, responses, retries, options.onCall, tools, {} as WhoAmI);
       await hive.refreshWhoami();
       return hive;
     } catch (error) {
@@ -180,22 +184,43 @@ export class Hivemind implements AsyncDisposable {
     await this.close();
   }
 
-  /** The reply text, once a brief server error has had its retries (ADR 0180). */
+  /** The reply text, after its retries; the `onCall` hook hears how it went. */
   private async callText(name: string, args: Record<string, unknown>): Promise<string> {
-    for (let attempt = 1; ; attempt++) {
+    const started = performance.now();
+    const attempts = { made: 0 };
+    const tell = (outcome: ToolCall["outcome"], code: string | undefined) => {
+      const durationMs = performance.now() - started;
+      report(this.onCall, { name, durationMs, outcome, code, attempts: attempts.made });
+    };
+    let reply: string;
+    try {
+      reply = await this.retrying(name, args, attempts);
+    } catch (error) {
+      tell("error", error instanceof HivemindError ? error.code : undefined);
+      throw error;
+    }
+    const code = refusal(parsed(reply))?.code;
+    tell(code === undefined ? "ok" : "refused", code);
+    return reply;
+  }
+
+  /** The reply text, once a brief server error has had its retries (ADR 0180). */
+  private async retrying(name: string, args: Record<string, unknown>, attempts: { made: number }): Promise<string> {
+    for (;;) {
+      attempts.made++;
       let http: HttpFailure | undefined;
       try {
         const reply = await this.attempt(name, args);
         const code = refusal(parsed(reply))?.code;
-        if (attempt > this.retries || !worthRetrying(name, { code })) {
+        if (attempts.made > this.retries || !worthRetrying(name, { code })) {
           return reply;
         }
       } catch (error) {
         if (error instanceof AuthenticationError) throw error;
         http = await this.responses.failure();
-        if (attempt > this.retries || !worthRetrying(name, { http })) throw error;
+        if (attempts.made > this.retries || !worthRetrying(name, { http })) throw error;
       }
-      await timing.sleep(waitBefore(attempt, http));
+      await timing.sleep(waitBefore(attempts.made, http));
     }
   }
 

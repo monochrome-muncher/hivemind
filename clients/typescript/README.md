@@ -56,7 +56,7 @@ The client tries a call again, up to twice by default, when the server says it i
 
 | Call | What it does |
 |---|---|
-| `Hivemind.connect({ url, apiKey, retries })` | Opens a session. `retries` (default 2) is for brief server errors. Close it with `await using` or `await hive.close()`. |
+| `Hivemind.connect({ url, apiKey, retries, onCall })` | Opens a session. `retries` (default 2) is for brief server errors, and `onCall` hears about every tool call (`ToolCall`). Close it with `await using` or `await hive.close()`. |
 | `hive.whoami`, `await hive.refreshWhoami()` | The key's standing: `key_kind`, `name`, `trust_level`, `can_write_scopes` and more. |
 | `search(query, options)`, `get(id or ids)`, `list(options)`, `pinned(options)` | Read memories. |
 | `write(kind, summary, options)`, `feedback(id or ids, verdict, options)`, `withdraw(id, reason)`, `pin(id, options)` | Write, rate, retract and pin. `write` with `check: true` stores nothing and reports what a write would do. |
@@ -189,6 +189,18 @@ If your framework supports MCP, point it at the `/mcp` URL with the header `Auth
 ## One key is one agent
 
 A key belongs to one agent, and one `Hivemind` object uses one key. To act as another agent, connect a new client with that agent's key and start a new conversation. Do not swap keys in a running conversation.
+
+## Metrics and tracing
+
+Pass `onCall` to hear about every tool call the client makes, for your own metrics or traces. It gets a `ToolCall` with the tool's `name`, the `durationMs` it took, its `outcome` (`ok`, `refused` for an error reply, or `error` for a thrown error), the error `code` if there was one, and the `attempts` it took with retries. If the hook throws, the call goes on and Node emits a warning.
+
+```ts
+import { Hivemind, type ToolCall } from "hivemind-memory";
+
+await using hive = await Hivemind.connect({
+  onCall: (call: ToolCall) => console.log(call.name, call.outcome, call.code, `${call.durationMs} ms`),
+});
+```
 
 ## Errors
 

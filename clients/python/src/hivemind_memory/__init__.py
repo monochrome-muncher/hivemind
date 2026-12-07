@@ -6,6 +6,7 @@ from hivemind_memory.conversation import Conversation
 from hivemind_memory.errors import AuthenticationError, HivemindError
 from hivemind_memory.replies import EntryKind, Recency, Verdict
 from hivemind_memory.text import COMPACTED, INSTRUCTIONS, REMINDER
+from hivemind_memory.tool_calls import ToolCall
 
 __all__ = [
     "COMPACTED",
@@ -17,6 +18,7 @@ __all__ = [
     "Hivemind",
     "HivemindError",
     "Recency",
+    "ToolCall",
     "Verdict",
     "__version__",
 ]
