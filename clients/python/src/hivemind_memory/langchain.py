@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from typing import Any, Protocol
 
 try:
@@ -24,6 +24,12 @@ class MessagesAgent(Protocol):
     """An agent whose state carries ``messages``: LangChain's ``create_agent``, LangGraph's graphs."""
 
     async def ainvoke(self, input: AgentState, /, *args: Any, **kwargs: Any) -> AgentState: ...
+
+
+class StreamingAgent(Protocol):
+    """An agent that streams like LangGraph: ``(mode, chunk)`` pairs for a list ``stream_mode``."""
+
+    def astream(self, input: AgentState, /, *args: Any, **kwargs: Any) -> AsyncIterator[Any]: ...
 
 
 def langchain_tools(
@@ -64,6 +70,62 @@ async def ainvoke_with_reminder(
     )
     _count_tool_calls(conversation, reminded)
     return state, reminded
+
+
+async def astream_with_reminder(
+    conversation: Conversation,
+    agent: StreamingAgent,
+    input: AgentState,
+    *,
+    stream_mode: str | Sequence[str] = "values",
+    **kwargs: Any,
+) -> AsyncIterator[Any]:
+    """Stream the agent's run and then, if the end-of-task reminder is due, the reminder run.
+
+    Yields what ``agent.astream(input, stream_mode=stream_mode, ...)`` would, for both runs in
+    turn. The rules are :func:`ainvoke_with_reminder`'s: every tool call counted once by its id,
+    and no reminder after a run that paused for approval or ended on unanswered tool calls.
+    """
+    if kwargs.get("subgraphs"):
+        raise TypeError("astream_with_reminder does not stream subgraphs")
+    task = _Streamed(agent, stream_mode, kwargs)
+    async for chunk in task.run(input):
+        yield chunk
+    state = task.final_state
+    _count_tool_calls(conversation, state)
+    if _awaits_tool_results(state):
+        return
+    reminder = conversation.reminder_due()
+    if reminder is None:
+        return
+    reminded = _Streamed(agent, stream_mode, kwargs)
+    history: Sequence[BaseMessage] = state.get("messages", [])
+    async for chunk in reminded.run(
+        {**state, "messages": [*history, HumanMessage(content=reminder)]}
+    ):
+        yield chunk
+    _count_tool_calls(conversation, reminded.final_state)
+
+
+class _Streamed:
+    """One streamed run: asks for ``values`` too, to know the final state, and yields only the
+    modes the caller asked for, in the shape they asked for them."""
+
+    def __init__(
+        self, agent: StreamingAgent, stream_mode: str | Sequence[str], kwargs: dict[str, Any]
+    ) -> None:
+        self.agent, self.kwargs = agent, kwargs
+        self.single = isinstance(stream_mode, str)
+        self.asked = [stream_mode] if isinstance(stream_mode, str) else list(stream_mode)
+        self.final_state: AgentState = {}
+
+    async def run(self, input: AgentState) -> AsyncIterator[Any]:
+        modes = list(dict.fromkeys([*self.asked, "values"]))
+        async for mode, chunk in self.agent.astream(input, stream_mode=modes, **self.kwargs):
+            if mode == "values":
+                self.final_state = chunk
+            if mode in self.asked:
+                yield chunk if self.single else (mode, chunk)
 
 
 def _awaits_tool_results(state: Mapping[str, Any]) -> bool:

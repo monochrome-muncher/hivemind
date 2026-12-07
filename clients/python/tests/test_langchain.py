@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
+import pytest
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
-from hivemind_memory.langchain import ainvoke_with_reminder, langchain_tools, system_message
+from hivemind_memory import Conversation
+from hivemind_memory.langchain import (
+    ainvoke_with_reminder,
+    astream_with_reminder,
+    langchain_tools,
+    system_message,
+)
 from tests.conftest import Connected
 
 
@@ -115,3 +123,104 @@ async def test_ainvoke_with_reminder_skips_a_run_ending_on_unanswered_tool_calls
         assert reminded is None
         assert len(agent.inputs) == 1
         assert conversation.reminder_due() == hive.reminder()
+
+
+class _StreamingAgent:
+    """Streams like a LangGraph agent: one ``messages`` and one ``values`` pair per new message."""
+
+    def __init__(self, *runs: list[BaseMessage], interrupt: bool = False) -> None:
+        self.runs = list(runs)
+        self.interrupt = interrupt
+        self.inputs: list[dict[str, Any]] = []
+        self.modes: list[list[str]] = []
+
+    async def astream(
+        self, input: dict[str, Any], /, *, stream_mode: list[str], **kwargs: Any
+    ) -> AsyncIterator[tuple[str, Any]]:
+        self.inputs.append(input)
+        self.modes.append(stream_mode)
+        messages = list(input["messages"])
+        for message in self.runs.pop(0):
+            messages.append(message)
+            yield "messages", (message, {})
+            yield "values", {"messages": list(messages)}
+        if self.interrupt:
+            yield "values", {"messages": messages, "__interrupt__": ["approve?"]}
+
+
+async def _streamed(conversation: Conversation, agent: _StreamingAgent, **kwargs: Any) -> list[Any]:
+    task = {"messages": [HumanMessage(content="the task")]}
+    return [chunk async for chunk in astream_with_reminder(conversation, agent, task, **kwargs)]
+
+
+async def test_astream_with_reminder_streams_the_reminder_run_when_due(
+    connected: Connected,
+) -> None:
+    async with connected() as hive:
+        conversation = hive.conversation(min_tool_calls=2)
+        agent = _StreamingAgent(
+            [_calling("hive_search", "app_tool"), AIMessage(content="the answer")],
+            [AIMessage(content="nothing new")],
+        )
+        chunks = await _streamed(conversation, agent)
+        assert [chunk["messages"][-1].content for chunk in chunks] == [
+            "",
+            "the answer",
+            "nothing new",
+        ]
+        assert agent.inputs[1]["messages"][-1].content == hive.reminder()
+        assert conversation.tool_calls == 2
+
+
+async def test_astream_with_reminder_yields_only_the_modes_asked_for(
+    connected: Connected,
+) -> None:
+    async with connected() as hive:
+        conversation = hive.conversation(min_tool_calls=5)
+        agent = _StreamingAgent([AIMessage(content="the answer")])
+        single = await _streamed(conversation, agent, stream_mode="messages")
+        assert agent.modes[0] == ["messages", "values"]
+        assert [message.content for message, _metadata in single] == ["the answer"]
+
+        agent = _StreamingAgent([AIMessage(content="the answer")])
+        listed = await _streamed(conversation, agent, stream_mode=["messages"])
+        assert [mode for mode, _chunk in listed] == ["messages"]
+
+
+async def test_astream_with_reminder_stops_when_not_due(connected: Connected) -> None:
+    async with connected() as hive:
+        conversation = hive.conversation(min_tool_calls=5)
+        agent = _StreamingAgent([_calling("hive_search"), AIMessage(content="the answer")])
+        await _streamed(conversation, agent)
+        assert len(agent.inputs) == 1
+        assert conversation.tool_calls == 1
+
+
+async def test_astream_with_reminder_skips_a_run_paused_for_approval(
+    connected: Connected,
+) -> None:
+    async with connected() as hive:
+        conversation = hive.conversation(min_tool_calls=1)
+        agent = _StreamingAgent([_calling("hive_search")], interrupt=True)
+        await _streamed(conversation, agent)
+        assert len(agent.inputs) == 1
+        assert conversation.reminder_due() == hive.reminder()
+
+
+async def test_astream_with_reminder_counts_each_call_once_across_both_runs(
+    connected: Connected,
+) -> None:
+    async with connected() as hive:
+        conversation = hive.conversation(min_tool_calls=1)
+        agent = _StreamingAgent(
+            [_calling("app_tool"), AIMessage(content="the answer")],
+            [_calling("hive_write"), AIMessage(content="written")],
+        )
+        await _streamed(conversation, agent)
+        assert conversation.tool_calls == 2
+
+
+async def test_astream_with_reminder_refuses_subgraphs(connected: Connected) -> None:
+    async with connected() as hive:
+        with pytest.raises(TypeError, match="subgraphs"):
+            await _streamed(hive.conversation(), _StreamingAgent([]), subgraphs=True)

@@ -67,7 +67,7 @@ The client tries a call again, up to twice by default, when the server says it i
 | `tools`, `anthropicTools()`, `openaiTools()`, `openaiResponsesTools()` | The tool definitions: as the server sent them, then for each model API. Each list takes `{ include, exclude }` (see Choosing the tools). |
 | `conversation({ minToolCalls })` | A `Conversation` with `runTool()`, `countToolCall(name, callId)`, `reminderDue()` and `toolCalls`. |
 | `reminder()`, `REMINDER`, `afterCompaction()`, `COMPACTED` | The end-of-task reminder and the post-compaction line, as text. |
-| `hivemind-memory/ai-sdk` | `aiSdkTools(hive, { include, exclude, defer })`, `systemPrompt(hive)`, `generateTextWithReminder(conversation, options)`. |
+| `hivemind-memory/ai-sdk` | `aiSdkTools(hive, { include, exclude, defer })`, `systemPrompt(hive)`, `generateTextWithReminder(conversation, options)`, `streamTextWithReminder(conversation, options)`. |
 | Types | The reply types (`SearchReply`, `EntryDetail`, ...) and `EntryKind`, `Verdict`, `Recency`. |
 
 ## A loop with the Anthropic Messages API
@@ -191,7 +191,24 @@ const { result, reminderResult } = await generateTextWithReminder(conversation, 
 console.log(result.text); // reminderResult is undefined, or the run after the reminder
 ```
 
-If you build your own loop with `streamText`, count each step's tool calls with `conversation.countToolCall(call.toolName, call.toolCallId)`.
+To stream, use `streamTextWithReminder`. It returns the task's `result` at once, to stream as usual, and a `reminder()` function. Call `reminder()` once the task's stream is done. It counts the task's tool calls and, if the reminder is due, starts and returns one more `streamText` run with it. Otherwise it returns `undefined`.
+
+```ts
+import { streamTextWithReminder } from "hivemind-memory/ai-sdk";
+
+const { result, reminder } = streamTextWithReminder(hive.conversation(), {
+  model: anthropic("claude-sonnet-5-5"),
+  tools: aiSdkTools(hive),
+  system: systemPrompt(hive),
+  prompt: "Find out when the staging database is reset.",
+  stopWhen: stepCountIs(20),
+});
+for await (const text of result.textStream) process.stdout.write(text);
+const reminded = await reminder();
+if (reminded) for await (const text of reminded.textStream) process.stdout.write(text);
+```
+
+In a loop of your own, count each step's tool calls with `conversation.countToolCall(call.toolName, call.toolCallId)`.
 
 ## Claude Agent SDK
 

@@ -2,7 +2,7 @@
 
 Builds on [ADR 0162](0162-python-and-npm-client-packages.md) (`reminder()` is the Stop hook's text) and on the plugin's Stop hook and post-compaction line (`plugins/hivemind/DEVELOPING.md`, "The Stop hook and the post-compaction line").
 
-Status: Accepted. Asked for on 2026-11-27.
+Status: Accepted. Asked for on 2026-11-27. Extended to streaming runs by [ADR 0183](0183-client-packages-streaming-reminder-helpers.md).
 
 ## Context
 
