@@ -2,7 +2,7 @@
 # Hivemind Stop hook (Claude Code, Codex, GitHub Copilot CLI, Junie, Cursor,
 # Antigravity; Gemini CLI as an AfterAgent hook):
 # at most once per session, blocks the stop once with a short reminder to
-# write what another agent could reuse and to rate the entries the work
+# write what is specific to the organization or a model would get wrong, and to rate the entries the work
 # tested. Registered in hooks/hooks.json (Gemini CLI: the extension's AfterAgent
 # hook; Antigravity: plugins/antigravity/hooks.json; Cursor: a user stop hook in
 # ~/.cursor/hooks.json that the setup adds).
@@ -134,7 +134,7 @@ uses=$((uses + agy))
 
 private && (umask 077; : > "$dir/$sid") 2>/dev/null || exit 0
 
-text='HIVEMIND: before finishing, write to Hivemind (hive_write) what another agent could reuse from this task, and rate the entries your work tested (hive_feedback). If nothing is new, write nothing and just finish.'
+text='HIVEMIND: before finishing, write to Hivemind (hive_write) what this task taught you that is specific to your organization, or that a model without Hivemind would miss or get wrong, and rate the entries your work tested (hive_feedback). If nothing is new, write nothing and just finish.'
 if [ "$cursor" = 1 ]; then
   printf '{"followup_message":"%s"}\n' "$text"
 else

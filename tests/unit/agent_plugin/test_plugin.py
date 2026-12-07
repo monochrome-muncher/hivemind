@@ -78,8 +78,10 @@ def test_the_skill_carries_the_distillation_loop() -> None:
     flat = " ".join(SKILL.split())
     for rule in (
         "before an irreversible step",
-        "Write what another agent could reuse, above all when reality differed",
-        "from what Hivemind told you",
+        "a model without Hivemind would miss or get wrong",
+        "Above all when reality differed from what Hivemind told you",
+        "don't restate textbook knowledge",
+        "In `self`, note anything you may want again",
         "Write only the delta",
         "Check your draft first",
         "`check: true`",

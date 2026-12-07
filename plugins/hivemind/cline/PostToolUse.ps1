@@ -8,8 +8,8 @@
 # UserPromptSubmit hook's "full line already sent" flag, kept as is) and, once a task has made
 # HIVEMIND_STOP_MIN_TOOLS (default 20) calls without calling hive_feedback
 # and either without hive_write or after reading entries (hive_search,
-# hive_get), steers the agent once, via contextModification, to write what
-# another agent could reuse and rate what it tested; if nothing is new it
+# hive_get), steers the agent once, via contextModification, to write what is
+# specific to the organization or a model would get wrong, and rate what it tested; if nothing is new it
 # just finishes.
 #
 # Subagent tasks are never counted and never reminded (a non-empty string in
@@ -111,7 +111,7 @@ if ($calls -ge $threshold -and $reminded -eq 0 -and $rated -eq 0 -and ($contribu
 }
 
 if ($emitNudge) {
-    Write-Output '{"cancel":false,"contextModification":"HIVEMIND: before finishing, write to Hivemind (hive_write) what another agent could reuse from this task, and rate the entries your work tested (hive_feedback). If nothing is new, write nothing and just finish.","errorMessage":""}'
+    Write-Output '{"cancel":false,"contextModification":"HIVEMIND: before finishing, write to Hivemind (hive_write) what this task taught you that is specific to your organization, or that a model without Hivemind would miss or get wrong, and rate the entries your work tested (hive_feedback). If nothing is new, write nothing and just finish.","errorMessage":""}'
 } else {
     Write-Output '{"cancel":false}'
 }
