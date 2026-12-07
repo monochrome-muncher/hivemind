@@ -127,7 +127,7 @@ jobs:
 
   clients:
     # The hivemind-memory packages (ADR 0162): their unit tests on the oldest
-    # supported Python (3.10) and Node (22), then a live run of both against the real HTTP
+    # supported Python (3.11) and Node (22), then a live run of both against the real HTTP
     # MCP runner on the throwaway service database, then the unit tests again on the newest
     # Python and Node LTS.
     name: Client packages
@@ -149,7 +149,7 @@ jobs:
     env:
       HIVEMIND_DATABASE_URL: postgresql://hivemind:hivemind@localhost:5432/hivemind
       HIVEMIND_EMBEDDING_DIM: "512"
-      CLIENT_PYTHON: "3.10"
+      CLIENT_PYTHON: "3.11"
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

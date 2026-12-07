@@ -2,7 +2,7 @@
 
 Builds on [ADR 0010](0010-hostable-multi-agent-streamable-http-mcp-runner-with-per-request-credentials.md) (the hostable MCP endpoint), [ADR 0085](0085-the-mcp-package-splits-into-contract-server-and-runners.md) (the agent contract: server instructions and tool descriptions) and [ADR 0161](0161-mcp-tool-calls-carry-their-error-code.md) (error codes on tool replies). Contrasts with [ADR 0150](0150-key-profiles-on-the-client.md) (key profiles), which it does not use.
 
-Status: Accepted. Asked for on 2026-11-19, design agreed with the owner the same day. Decision 6 amended by [ADR 0163](0163-client-skill-copy-drops-plugin-only-lines.md): the skill copy drops its plugin-only lines. Decision 2 amended by [ADR 0168](0168-client-instructions-are-an-app-copy.md): `instructions()` is a shipped copy of the server text, without the setup skill.
+Status: Accepted. Asked for on 2026-11-19, design agreed with the owner the same day. Decision 6 amended by [ADR 0163](0163-client-skill-copy-drops-plugin-only-lines.md): the skill copy drops its plugin-only lines. Decision 2 amended by [ADR 0168](0168-client-instructions-are-an-app-copy.md): `instructions()` is a shipped copy of the server text, without the setup skill. Decision 7 amended by [ADR 0179](0179-client-packages-require-python-3-11.md): Python 3.11 or later.
 
 ## Context
 
@@ -24,7 +24,7 @@ The REST API under `/v1` is not that contract. It carries no tool descriptions, 
 4. **One adapter per language, as an optional extra**, for the most-used framework in November 2026: LangChain in Python (`hivemind-memory[langchain]`, whose tools LangGraph runs too) and the Vercel AI SDK on npm (`hivemind-memory/ai-sdk`, `ai` as an optional peer dependency). Each returns that framework's own tool objects and the instructions as a system message. Other frameworks connect to `/mcp` with their own MCP support and take `instructions()` from the package; the READMEs show how.
 5. **Keys come from arguments or the environment**, `HIVEMIND_MCP_URL` and `HIVEMIND_API_KEY` as the plugin uses them; an argument wins. No key profile files: profiles are for a person switching harnesses, and an app runs where its operator puts its secrets. One client object is one agent; acting as another agent means a new client and a new conversation (the reason is ADR 0150 decision 3).
 6. The skill and the reminder are **copies made at build time** from `plugins/hivemind/` (`make sync-client-text`), and a unit test keeps them byte-identical.
-7. **Supported runtimes:** Python 3.10 and later; Node 22 and later (Node 20 is past its end of life, and the AI SDK needs 22), ESM only, written in TypeScript with its types shipped.
+7. **Supported runtimes:** Python 3.10 and later (3.11 since [ADR 0179](0179-client-packages-require-python-3-11.md)); Node 22 and later (Node 20 is past its end of life, and the AI SDK needs 22), ESM only, written in TypeScript with its types shipped.
 8. **Versions move in lockstep with the server.** `clients/python/pyproject.toml`, `clients/typescript/package.json` and its lockfile join the release's version files, and the plugin tests pin them.
 9. **Publishing** runs on the `vX.Y.Z` tag push, like the image and the MCP Registry, through PyPI and npm trusted publishing (GitHub OIDC, no stored token). Nothing is published from a pull request.
 10. **Tests:** unit tests in each language against a fake MCP server; one CI job starts the real HTTP runner on the Postgres service and runs a write, search, rate and withdraw from both packages. Neither joins the server's pytest suite.

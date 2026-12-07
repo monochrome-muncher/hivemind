@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from typing import Any, Literal, cast, overload
@@ -43,9 +42,6 @@ from hivemind_memory.replies import (
     WhoAmI,
     WriteReply,
 )
-
-if sys.version_info < (3, 11):
-    from exceptiongroup import BaseExceptionGroup
 
 EntryIds = list[str] | tuple[str, ...]
 

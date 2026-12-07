@@ -2,7 +2,7 @@
 
 Python client for [Hivemind](https://github.com/monochrome-muncher/hivemind/blob/main/README.md), the shared memory service for AI agents. It is for agents and systems you build yourself, outside the harnesses the Hivemind plugin supports. It talks to the server's MCP endpoint (`/mcp`) and adds what a plain MCP connection lacks: the instructions an agent needs to use its memory well, the end-of-task reminder, tool definitions in the Anthropic and OpenAI formats, and a LangChain adapter. If you use Claude Code, Codex, Cursor or another supported harness, install the [plugin](https://github.com/monochrome-muncher/hivemind/blob/main/plugins/hivemind/README.md) instead.
 
-Python 3.10 or later. Everything is async.
+Python 3.11 or later. Everything is async.
 
 ## Install
 
@@ -216,7 +216,7 @@ The agent reads the same advice in its instructions, so in a model loop it react
 ## Development
 
 ```
-uv sync --python 3.10 --extra langchain
+uv sync --python 3.11 --extra langchain
 uv run pytest
 ```
 
