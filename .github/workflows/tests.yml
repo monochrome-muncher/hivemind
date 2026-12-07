@@ -166,9 +166,7 @@ jobs:
       - name: Install the server and the packages
         run: |
           uv sync --locked
-          (cd clients/python \
-            && uv venv --python "${CLIENT_PYTHON}" .venv \
-            && uv pip install --python .venv/bin/python -e ".[langchain]" --group test mypy)
+          uv sync --locked --directory clients/python --python "${CLIENT_PYTHON}" --extra langchain
           npm ci --prefix clients/typescript
 
       - name: Type-check
