@@ -216,9 +216,8 @@ The agent reads the same advice in its instructions, so in a model loop it react
 ## Development
 
 ```
-uv venv --python 3.10 .venv
-uv pip install -e ".[langchain]" --group test
-.venv/bin/python -m pytest
+uv sync --python 3.10 --extra langchain
+uv run pytest
 ```
 
 `tests/test_live.py` runs against a real server when `HIVEMIND_LIVE=1`, `HIVEMIND_MCP_URL` and `HIVEMIND_API_KEY` are set. The instructions, skill and reminder under `src/hivemind_memory/text/` are generated from the plugin's files by `make sync-client-text`; do not edit them here.
