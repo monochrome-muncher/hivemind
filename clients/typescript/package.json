@@ -5,10 +5,15 @@
   "license": "MIT",
   "keywords": [
     "agents",
+    "ai-agents",
+    "agent-memory",
     "memory",
+    "llm",
     "mcp",
-    "hivemind",
-    "ai-sdk"
+    "model-context-protocol",
+    "ai-sdk",
+    "vercel-ai-sdk",
+    "hivemind"
   ],
   "repository": {
     "type": "git",

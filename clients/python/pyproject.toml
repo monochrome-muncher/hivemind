@@ -9,16 +9,30 @@ description = "Async client for Hivemind, the shared memory service for AI agent
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
-keywords = ["agents", "memory", "mcp", "hivemind"]
+keywords = [
+    "agents",
+    "ai-agents",
+    "agent-memory",
+    "memory",
+    "llm",
+    "mcp",
+    "model-context-protocol",
+    "langchain",
+    "hivemind",
+]
 classifiers = [
+    "Development Status :: 5 - Production/Stable",
     "Framework :: AsyncIO",
     "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries :: Python Modules",
     "Typing :: Typed",
 ]
 dependencies = [
