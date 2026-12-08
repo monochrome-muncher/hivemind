@@ -2,7 +2,7 @@
 
 Amends decision 5 of [ADR 0150](0150-key-profiles-on-the-client.md), as [ADR 0176](0176-junie-key-profiles.md) did for Junie.
 
-Status: Accepted.
+Status: Accepted; decision amended by [ADR 0185](0185-key-profiles-read-the-hivemind-entry.md), which parses the config and reads only the `hivemind` entry instead of matching the whole text.
 
 ## Context
 
