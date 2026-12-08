@@ -837,7 +837,8 @@ running, which keeps the key it started with; the launcher refuses then
 and says how to stop the server or run without it (`--standalone` for
 OpenCode, `--no-daemon` for Codex). OpenCode and KiloCode also refuse
 while one of their config files has a `hivemind` server with a key of
-its own, which would keep the session on that key's agent; point its
+its own, which would keep the session on that key's agent (a plain text
+check: a file that says `{env:HIVEMIND_API_KEY}` anywhere passes); point its
 `Authorization` header at `Bearer {env:HIVEMIND_API_KEY}` or remove it.
 Antigravity, and Junie before 26.11.4, keep the key in their own
 settings, so there a switch lasts until you switch back (the skill has
@@ -1043,7 +1044,7 @@ First uninstall the plugin, in a terminal:
 Then delete the block between `<!-- hivemind:begin -->` and
 `<!-- hivemind:end -->` from the instructions file the setup added it to.
 Depending on the agent, that is `CLAUDE.md`, `AGENTS.md`,
-`~/.copilot/copilot-instructions.md`, `~/.dsh/AGENTS.md`,
+`~/.codex/AGENTS.md`, `~/.copilot/copilot-instructions.md`, `~/.dsh/AGENTS.md`,
 `~/.gemini/GEMINI.md`, `~/.hermes/SOUL.md`,
 `~/.config/opencode/AGENTS.md`, `~/.config/kilo/AGENTS.md`,
 `~/.pi/agent/AGENTS.md` or

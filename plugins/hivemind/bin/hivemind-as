@@ -17,7 +17,7 @@
 #   Junie is refused when a Junie MCP file names its own "hivemind" server,
 #   which would replace the plugin's and keep the session on that agent.
 #   So are OpenCode and KiloCode when a config file of theirs has a
-#   "hivemind" server whose key is not {env:HIVEMIND_API_KEY}.
+#   "hivemind" server and never says {env:HIVEMIND_API_KEY} (a text check).
 # "default" is what you have today: <harness>.env if it exists, else your
 # usual setup unchanged. `auto` reads ~/.config/hivemind/profiles, lines of
 # "<folder> <profile>"; the longest folder that holds the current one wins,

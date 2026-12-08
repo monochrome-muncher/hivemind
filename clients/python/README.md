@@ -53,7 +53,7 @@ There is one method per tool: `whoami` (as `refresh_whoami`), `search`, `get`, `
 
 ### Brief server errors
 
-The client tries a call again, up to twice by default, when the server says it is briefly busy. It waits for the server's `Retry-After`, or for 1 second and then 2, with some jitter. Any call runs again after `fleet_busy` (a fleet merge or rename held the write, and nothing was stored) and after an HTTP 503 from the key check (no tool ran). A read (`search`, `get`, `list`, `pinned`, `whoami`) also runs again after `store_unavailable` and after an HTTP 502, 503 or 504. A write does not, because it may have been stored. `Hivemind.connect(retries=0)` turns this off, and `retries=5` allows more.
+The client tries a call again, up to twice by default, when the server says it is briefly busy. It waits for the server's `Retry-After`, or for 1 second and then 2, with some jitter, and never more than 10 seconds. Any call runs again after `fleet_busy` (a fleet merge or rename held the write, and nothing was stored) and after an HTTP 503 from the key check (no tool ran). A read (`search`, `get`, `list`, `pinned`, `whoami`) also runs again after `store_unavailable` and after an HTTP 502, 503 or 504. A write does not, because it may have been stored. `Hivemind.connect(retries=0)` turns this off, and `retries=5` allows more.
 
 ## API at a glance
 
@@ -70,7 +70,7 @@ The client tries a call again, up to twice by default, when the server says it i
 | `tools`, `anthropic_tools()`, `openai_tools()`, `openai_responses_tools()` | The tool definitions: as the server sent them, then for each model API. Each list takes `include` and `exclude` (see Choosing the tools). |
 | `conversation(min_tool_calls=None)` | A `Conversation` with `run_tool()`, `count_tool_call(name, call_id)`, `reminder_due()` and `tool_calls`. |
 | `reminder()`, `REMINDER`, `after_compaction()`, `COMPACTED` | The end-of-task reminder and the post-compaction line, as text. |
-| `hivemind_memory.langchain` | `langchain_tools(hive, include=None, exclude=None)`, `system_message(hive)`, `ainvoke_with_reminder(conversation, agent, input)`, `astream_with_reminder(conversation, agent, input, stream_mode=...)`. |
+| `hivemind_memory.langchain` | `langchain_tools(hive, *, include=None, exclude=None)`, `system_message(hive)`, `ainvoke_with_reminder(conversation, agent, input)`, `astream_with_reminder(conversation, agent, input, stream_mode=...)`. |
 | `hivemind_memory.replies` | The reply types and the `EntryKind`, `Verdict` and `Recency` values. |
 
 ## A loop with the Anthropic Messages API

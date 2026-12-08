@@ -50,7 +50,7 @@ const found = await hive.search("when is staging reset?", { limit: 5 });
 
 ### Brief server errors
 
-The client tries a call again, up to twice by default, when the server says it is briefly busy. It waits for the server's `Retry-After`, or for 1 second and then 2, with some jitter. Any call runs again after `fleet_busy` (a fleet merge or rename held the write, and nothing was stored) and after an HTTP 503 from the key check (no tool ran). A read (`search`, `get`, `list`, `pinned`, `whoami`) also runs again after `store_unavailable` and after an HTTP 502, 503 or 504. A write does not, because it may have been stored. `Hivemind.connect({ retries: 0 })` turns this off, and `retries: 5` allows more.
+The client tries a call again, up to twice by default, when the server says it is briefly busy. It waits for the server's `Retry-After`, or for 1 second and then 2, with some jitter, and never more than 10 seconds. Any call runs again after `fleet_busy` (a fleet merge or rename held the write, and nothing was stored) and after an HTTP 503 from the key check (no tool ran). A read (`search`, `get`, `list`, `pinned`, `whoami`) also runs again after `store_unavailable` and after an HTTP 502, 503 or 504. A write does not, because it may have been stored. `Hivemind.connect({ retries: 0 })` turns this off, and `retries: 5` allows more.
 
 ## API at a glance
 
