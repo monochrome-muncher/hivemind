@@ -51,8 +51,12 @@ in the hivemind-setup skill.
   copy the four skill folders into `~/.hermes/skills/` (in addition to, or
   instead of, the namespaced plugin skills).
 - After editing the MCP config or the env file, `/reload-mcp` reloads the
-  servers without a full restart; if `hive_whoami` still shows the old
-  key, restart Hermes.
+  servers without a full restart. If `hive_whoami` still shows the old
+  key, run `hermes gateway stop` and start Hermes again: sessions run in a
+  gateway that keeps the key it connected with (checked with v0.23.6), so
+  restarting the chat alone is not enough. Don't use
+  `hermes -p <name> gateway stop`, which parks that profile in the gateway
+  instead (`hermes -p <name> gateway start` undoes it).
 - Hermes needs its `mcp` Python package for any MCP server. If
   `hermes mcp test hivemind` says the `mcp` Python SDK is not installed,
   the user runs `hermes setup` to add MCP support (checked with v0.23.3
