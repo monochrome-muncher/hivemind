@@ -209,20 +209,23 @@ def test_launcher_refuses_hermes_while_a_gateway_is_running(tmp_path: Path) -> N
     assert "hermes gateway stop" in out.stderr
 
 
-def test_launcher_refuses_hermes_for_the_named_profiles_gateway(tmp_path: Path) -> None:
-    env = _fake_harness(tmp_path, "hermes")
-    _gateway_state(tmp_path / ".hermes" / "profiles" / "work", os.getpid())
-    assert _run_launcher(tmp_path, env, "hermes", "-p", "Work").returncode == 1
-    # the root's gateway is another home: a different profile is not blocked
-    assert _run_launcher(tmp_path, env, "hermes", "-p", "other").returncode == 0
-    assert _run_launcher(tmp_path, env, "hermes").returncode == 0
-
-
-def test_launcher_refuses_hermes_for_the_root_gateway(tmp_path: Path) -> None:
+def test_launcher_refuses_hermes_for_the_root_gateway_with_default_named(tmp_path: Path) -> None:
     env = _fake_harness(tmp_path, "hermes")
     _gateway_state(tmp_path / ".hermes", os.getpid())
-    assert _run_launcher(tmp_path, env, "hermes", "-p", "work").returncode == 0
-    assert _run_launcher(tmp_path, env, "hermes", "-p", "default").returncode == 1
+    out = _run_launcher(tmp_path, env, "hermes", "-p", "default")
+    assert out.returncode == 1
+    assert "a Hermes gateway is running" in out.stderr
+
+
+def test_launcher_refuses_a_named_hermes_profile_before_looking_for_a_gateway(
+    tmp_path: Path,
+) -> None:
+    env = _fake_harness(tmp_path, "hermes")
+    _gateway_state(tmp_path / ".hermes", os.getpid())
+    out = _run_launcher(tmp_path, env, "hermes", "-p", "work")
+    assert out.returncode == 1
+    assert "would run on a named profile" in out.stderr
+    assert "gateway is running" not in out.stderr
 
 
 @pytest.mark.parametrize("state", ["starting", "running", "degraded", "draining"])
@@ -269,12 +272,10 @@ def _lock_dir_env(tmp_path: Path, env: dict[str, str], where: str) -> Path:
 
 
 @pytest.mark.parametrize("where", ["override", "xdg", "home"])
-def test_launcher_refuses_hermes_for_the_host_gateway_even_for_another_profile(
-    tmp_path: Path, where: str
-) -> None:
+def test_launcher_refuses_hermes_for_the_host_gateway(tmp_path: Path, where: str) -> None:
     env = _fake_harness(tmp_path, "hermes")
     _host_gateway(_lock_dir_env(tmp_path, env, where), os.getpid())
-    out = _run_launcher(tmp_path, env, "hermes", "-p", "other")
+    out = _run_launcher(tmp_path, env, "hermes")
     assert out.returncode == 1
     assert f"the host-wide Hermes gateway is running (pid {os.getpid()})" in out.stderr
     assert "hermes gateway stop" in out.stderr
@@ -293,7 +294,7 @@ def test_launcher_ignores_a_relative_xdg_state_home(tmp_path: Path) -> None:
 def test_launcher_runs_hermes_when_the_host_gateway_is_dead(tmp_path: Path, where: str) -> None:
     env = _fake_harness(tmp_path, "hermes")
     _host_gateway(_lock_dir_env(tmp_path, env, where), _dead_pid())
-    assert "ENABLED=false" in _launch(tmp_path, env, "hermes", "-p", "other")
+    assert "ENABLED=false" in _launch(tmp_path, env, "hermes")
 
 
 @pytest.mark.parametrize("case", ["no file", "dead pid", "not running", "bad file"])

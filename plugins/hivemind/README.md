@@ -752,14 +752,16 @@ How well it works depends on the agent:
   incognito text as extra guidelines.
 - **Hermes**: the tools aren't loaded once you add
   `enabled: ${HIVEMIND_ENABLED}` to the `hivemind` entry in
-  `~/.hermes/config.yaml` (or a profile's own `config.yaml`). Don't set
-  `HIVEMIND_ENABLED` in `~/.hermes/.env` or a profile's `.env`, because
-  that file overrides the launcher. Hermes runs sessions inside a
-  gateway daemon that keeps the environment it started with (one per
-  profile, plus one host-wide gateway that serves every profile), so the
-  launcher refuses to run while either is up: run
-  `hermes gateway stop` first. The gateway an incognito launch starts is
-  reused by later normal sessions until it exits when idle; run
+  `~/.hermes/config.yaml`. Don't set `HIVEMIND_ENABLED` in
+  `~/.hermes/.env`, because that file overrides the launcher. Incognito
+  works on the default profile only: Hermes runs every profile's sessions
+  in one host-wide gateway, which reads a named profile's settings from
+  that profile's own `.env` and never from the launch, so the launcher
+  refuses `-p <name>` (or a saved `hermes profile use`); use
+  `-p default`. The gateway keeps the environment it started with, so the
+  launcher also refuses while one is up: run `hermes gateway stop` first.
+  The gateway an incognito launch starts is reused by later normal
+  sessions on the default profile until it exits when idle; run
   `hermes gateway stop` afterwards to get Hivemind back at once.
 - **OpenCode v2**: OpenCode can run a background service (`opencode
   service start`) that sessions attach to with the environment it started
