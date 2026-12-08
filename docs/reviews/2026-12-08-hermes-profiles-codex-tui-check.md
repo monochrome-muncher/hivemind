@@ -7,12 +7,12 @@ Two items left open by the 2026-12-06 full review: Hermes's host gateway with `h
 | Item | Result | Fix |
 |---|---|---|
 | `hivemind-as <profile> hermes` under the host gateway | Works: each profile runs with the key from its own `.env`, whichever profile started the gateway | none |
-| `hivemind-incognito hermes -p <name>` | **HIGH: not incognito.** Connected with the profile's key and ran `hive_whoami` (v0.23.6 and v1.0.0) | PR #642, ADR 0185 |
+| `hivemind-incognito hermes -p <name>` | **HIGH: not incognito.** Connected with the profile's key and ran `hive_whoami` (v0.23.6 and v1.0.0) | PR #642, ADR 0186 |
 | Hermes key change in a profile's `.env` | The running gateway keeps the old key; restarting the chat is not enough | docs, this PR |
 | `hivemind-as <profile> codex` with a live daemon | ADR 0177 confirmed: the TUI joins the daemon and runs as the daemon's agent; the launcher refuses | none |
 | `--no-daemon`, `exec` | Run as the profile's agent | none |
 | `hivemind-incognito codex` with a live daemon | Holds: no hive tools, no server contact; the key is not in the agent's shell | none |
-| Codex `--remote <ADDR>` | **MEDIUM: gets past both launchers** (wrong agent; incognito loads the hive tools) | PR #643, ADR 0186 |
+| Codex `--remote <ADDR>` | **MEDIUM: gets past both launchers** (wrong agent; incognito loads the hive tools) | PR #643, ADR 0187 |
 
 ## Hermes
 
