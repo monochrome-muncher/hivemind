@@ -116,4 +116,7 @@ apply.)
 and removes `HIVEMIND_API_KEY` from the session's environment. It needs
 the `mcp_servers.hivemind` entry in `~/.codex/config.toml` (Connect,
 above) or in the project's `.codex/config.toml`; without one it only
-prints a note and the session is incognito by restraint.
+prints a note and the session is incognito by restraint. The override
+stays in this client, so the launcher refuses `--remote` (a remote app
+server runs the session with its own config and key; checked live with
+0.174.0). The local app-server daemon does honour it per session.

@@ -837,7 +837,8 @@ would replace the plugin's; the launcher checks and refuses otherwise.
 OpenCode, KiloCode and Codex sessions can join a server that is already
 running, which keeps the key it started with; the launcher refuses then
 and says how to stop the server or run without it (`--standalone` for
-OpenCode, `--no-daemon` for Codex). OpenCode and KiloCode also refuse
+OpenCode, `--no-daemon` for Codex), and when OpenCode or KiloCode is
+told to attach to a server or Codex is given `--remote`. OpenCode and KiloCode also refuse
 while one of their config files has a `hivemind` server with a key of
 its own, which would keep the session on that key's agent; point its
 `Authorization` header at `Bearer {env:HIVEMIND_API_KEY}` or remove it.

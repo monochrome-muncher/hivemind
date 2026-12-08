@@ -162,6 +162,21 @@ def test_launcher_disables_codex_only_when_configured(tmp_path: Path) -> None:
     assert lines[lines.index("-c") + 1] == "mcp_servers.hivemind.enabled=false"
 
 
+@pytest.mark.parametrize(
+    "args", [("--remote", "ws://x"), ("--remote=ws://x",), ("exec", "--remote", "ws://x", "hi")]
+)
+def test_launcher_refuses_a_codex_remote_app_server(tmp_path: Path, args: tuple[str, ...]) -> None:
+    """The -c override stays in the client: live on 0.174.0 a --remote
+    session loaded the hive tools and called hive_whoami."""
+    env = _fake_harness(tmp_path, "codex")
+    (tmp_path / "codex").mkdir()
+    (tmp_path / "codex" / "config.toml").write_text('[mcp_servers.hivemind]\nurl = "x"\n')
+    out = _run_launcher(tmp_path, env, "codex", *args)
+    assert out.returncode == 1
+    assert out.stdout == ""
+    assert "would not be incognito" in out.stderr
+
+
 def test_launcher_unsets_the_codex_key_even_without_a_hivemind_entry(tmp_path: Path) -> None:
     """A trusted project's .codex/config.toml can name another server that
     reads HIVEMIND_API_KEY; an incognito session never needs the key."""

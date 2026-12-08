@@ -143,6 +143,16 @@ refuse_attach() {
   done
 }
 
+# A Codex session given --remote runs on that app server, with the
+# environment and config it started with, whatever this launch sets.
+refuse_remote() {
+  for arg in "$@"; do
+    case "$arg" in
+      --remote|--remote=*) refuse_attach_note ;;
+    esac
+  done
+}
+
 refuse_attach_note() {
   note "this would attach to another server, and the session would run inside it with the environment that server started with, so it would not be incognito. Start the session without attaching, or start that server itself through hivemind-incognito."
   exit 1
@@ -198,6 +208,8 @@ PY
     exec "$harness" --settings "{\"deniedMcpServers\":[$denied]}" "$@"
     ;;
   codex)
+    # The -c override below stays in this client; a remote server never sees it.
+    refuse_remote "$@"
     # -c on a server that is not configured creates an invalid entry, so
     # only add it when a config.toml defines mcp_servers.hivemind: the user
     # one, or the project's .codex/config.toml. Both the table form and
