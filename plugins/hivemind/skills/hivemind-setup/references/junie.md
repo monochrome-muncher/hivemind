@@ -54,7 +54,9 @@ for the repository, not for secrets.
 `chmod 700 ~/.junie/mcp` (and `~/.junie`). On Junie 26.11.4 and later,
 prefer the plugin's own server and a private key file loaded only for
 Junie (`~/.config/hivemind/junie.env`, mode 600, with a shell function as
-for the other harnesses), so no Junie file holds the key. Otherwise this
+for the other harnesses:
+`junie() { ( . ~/.config/hivemind/junie.env; command junie "$@" ); }`),
+so no Junie file holds the key. Otherwise this
 is the one file that holds it. Show the
 user the change first, and prefer that they write the key into it
 themselves, without it passing through this chat. If they keep the key in

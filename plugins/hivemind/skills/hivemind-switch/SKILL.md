@@ -103,7 +103,9 @@ not on `PATH`, give its full path, or suggest
      refuses OpenCode and KiloCode while one of their config files (or
      `OPENCODE_CONFIG_CONTENT` / `KILO_CONFIG_CONTENT`) has a `hivemind`
      server with a key of its own, which the plugin yields to and which
-     would keep the session on that key's agent. The user removes that
+     would keep the session on that key's agent (a text check: a file
+     that reads `HIVEMIND_API_KEY` for any server passes, so check the
+     entry itself). The user removes that
      entry, or makes its `Authorization` header read the key from
      `HIVEMIND_API_KEY` as hivemind-setup's `references/opencode.md` and
      `kilocode.md` show (then it takes the profile's key).
