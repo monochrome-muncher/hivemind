@@ -99,7 +99,8 @@ not on `PATH`, give its full path, or suggest
      (`kilo daemon stop`) or, for an interactive Codex session, a Codex
      app-server daemon (add `--no-daemon`, or `codex app-server daemon
      stop`) is running, and
-     when OpenCode or KiloCode is told to attach to a server. It also
+     when OpenCode or KiloCode is told to attach to a server, or Codex
+     to use a `--remote` app server. It also
      refuses OpenCode and KiloCode while one of their config files (or
      `OPENCODE_CONFIG_CONTENT` / `KILO_CONFIG_CONTENT`) has a `hivemind`
      server with a key of its own, which the plugin yields to and which

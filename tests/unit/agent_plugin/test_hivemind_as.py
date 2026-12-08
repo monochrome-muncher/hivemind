@@ -533,6 +533,33 @@ def test_hivemind_as_lets_codex_run_without_its_daemon(
     assert _switch(env, tmp_path, "client", "codex", *args).stdout.startswith("KEY=hm_client")
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--remote", "ws://127.0.0.1:1"),
+        ("--remote=unix:///s",),
+        ("exec", "--remote", "ws://x", "hi"),
+        ("resume", "--last", "--remote", "ws://x"),
+        ("--no-daemon", "--remote", "ws://x"),
+    ],
+)
+def test_hivemind_as_refuses_a_codex_remote_app_server(
+    tmp_path: Path, args: tuple[str, ...]
+) -> None:
+    """A remote app server runs the session with the key it started with
+    (checked live with 0.174.0), so no daemon record is needed."""
+    env, _ = _server_env(tmp_path, "codex", "codex")
+    out = _switch(env, tmp_path, "client", "codex", *args, check=False)
+    assert out.returncode == 2 and out.stdout == ""
+    assert "the agent that server was started with" in out.stderr
+
+
+def test_hivemind_as_lets_codex_name_a_remote_token_variable(tmp_path: Path) -> None:
+    env, _ = _server_env(tmp_path, "codex", "codex")
+    out = _switch(env, tmp_path, "client", "codex", "--remote-auth-token-env", "T")
+    assert out.stdout.startswith("KEY=hm_client")
+
+
 def test_hivemind_as_finds_the_codex_daemon_under_codex_home(tmp_path: Path) -> None:
     env, _ = _server_env(tmp_path, "codex", "codex")
     env["CODEX_HOME"] = str(tmp_path / "ch")
@@ -786,7 +813,13 @@ def _function(script: str, name: str) -> str:
 def test_hivemind_as_copies_the_incognito_server_helpers_exactly() -> None:
     incognito = (PLUGIN / "bin" / "hivemind-incognito").read_text()
     switcher = SWITCHER.read_text()
-    for name in ("live_record_pid", "opencode_service", "kilo_daemon", "refuse_attach"):
+    for name in (
+        "live_record_pid",
+        "opencode_service",
+        "kilo_daemon",
+        "refuse_attach",
+        "refuse_remote",
+    ):
         assert _function(switcher, name) == _function(incognito, name)
 
 

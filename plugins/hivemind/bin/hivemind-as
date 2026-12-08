@@ -259,6 +259,16 @@ refuse_attach() {
   done
 }
 
+# A Codex session given --remote runs on that app server, with the
+# environment and config it started with, whatever this launch sets.
+refuse_remote() {
+  for arg in "$@"; do
+    case "$arg" in
+      --remote|--remote=*) refuse_attach_note ;;
+    esac
+  done
+}
+
 refuse_attach_note() {
   die "this would attach to another server, and the session would run as the agent that server was started with, not as profile $profile: start it without attaching"
 }
@@ -285,6 +295,7 @@ refuse_shared_server() {
       [ -z "$pid" ] || die "a KiloCode daemon is running (pid $pid), so this session would run as the agent it was started with (another profile's agent), not as profile $profile: stop it with \`kilo daemon stop\`"
       ;;
     codex)
+      refuse_remote "$@"
       pid=$(codex_daemon "$@")
       [ -z "$pid" ] || die "a Codex app-server daemon is running (pid $pid), so this session would run as the agent it was started with (another profile's agent), not as profile $profile: add \`--no-daemon\`, or stop it with \`codex app-server daemon stop\`"
       ;;
