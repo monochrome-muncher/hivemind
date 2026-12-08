@@ -81,10 +81,12 @@ other harnesses.
 
 `hivemind-incognito hermes` sets `HIVEMIND_ENABLED=false`. It needs
 `enabled: ${HIVEMIND_ENABLED}` in the hivemind entry of
-`~/.hermes/config.yaml` (or of the profile's own `config.yaml`; the
-launcher checks the profile named by `-p`, else the one `hermes profile
-use` saved). **Never put `HIVEMIND_ENABLED` in the Hermes env
-file** (`~/.hermes/.env` or a profile's `.env`): Hermes loads that file
+`~/.hermes/config.yaml`. It works on the **default profile only**: the
+host-wide gateway (below) resolves a named profile's `${VAR}` from that
+profile's own `.env`, never from the launch, so the launcher refuses a
+session whose profile is a named one (`-p <name>`, or the one `hermes
+profile use` saved) and says to use `-p default`. **Never put
+`HIVEMIND_ENABLED` in the Hermes env file** (`~/.hermes/.env`): Hermes loads that file
 over the environment, so a value there overrides the launcher and the
 server stays on in incognito sessions. For normal sessions leave it unset
 (Hermes then keeps the server on, logging a warning about the unexpanded
@@ -95,12 +97,13 @@ being disabled, and the key is still in the environment.
 
 Hermes runs chat sessions inside a gateway daemon, one per Hermes home
 (per profile), and one host-wide gateway per OS user that serves every
-profile. The first session starts it, later sessions reuse it, and
+profile (each profile with the key from its own `.env`). The first session starts it, later sessions reuse it, and
 it keeps the environment of the launch that started it until it exits
 after being idle (10 minutes by default). So the launcher refuses to start
 while a gateway is running for the profile or for the host, because that session would not
 be incognito: run `hermes gateway stop` (or wait for the gateway to exit)
 and start it again. The reverse holds too: the gateway an incognito launch
-starts is reused by later normal sessions, which then stay incognito. Run
+starts is reused by later normal sessions on the default profile, which
+then stay incognito. Run
 `hermes gateway stop` after an incognito session to get Hivemind back at
 once.

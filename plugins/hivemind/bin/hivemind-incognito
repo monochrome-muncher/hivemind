@@ -39,29 +39,34 @@ note() { echo "hivemind-incognito: $*" >&2; }
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 home_dir=${HOME:-}
 
-# The folder Hermes runs from: the profile named by -p/--profile, else the
-# one `hermes profile use` saved, else the root. Profile names are
-# case-insensitive, and "default" is the root.
-hermes_profile_dir() {
-  root=$1
-  shift
-  case "$(basename "$(dirname "$root")")" in profiles) echo "$root"; return ;; esac
+# The Hermes root (~/.hermes or $HERMES_HOME) when the session runs on the
+# default profile, else nothing. The profile is the one named by
+# -p/--profile, else the one `hermes profile use` saved; names are
+# case-insensitive, and "default" is the root. A HERMES_HOME inside
+# profiles/ is that profile unless -p names another, and a `~` or `$` in it
+# (Hermes expands both) counts as named, so anything unclear fails closed.
+hermes_default_root() {
+  root=${HERMES_HOME:-${home_dir:-.}/.hermes}
+  case "$root" in *'~'*|*'$'*) return 0 ;; esac
   profile=
+  given=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --) break ;;
-      -p|--profile) profile=${2:-}; break ;;
-      --profile=*) profile=${1#--profile=}; break ;;
+      -p|--profile) profile=${2:-}; given=1; break ;;
+      --profile=*) profile=${1#--profile=}; given=1; break ;;
     esac
     shift
   done
-  if [ -z "$profile" ] && [ -r "$root/active_profile" ]; then
+  if [ "$(basename "$(dirname "$root")")" = profiles ]; then
+    [ "$given" = 1 ] || return 0
+    root=$(dirname "$(dirname "$root")")
+  fi
+  if [ "$given" = 0 ] && [ -r "$root/active_profile" ]; then
     profile=$(tr -d '[:space:]' < "$root/active_profile")
   fi
-  profile=$(printf '%s' "$profile" | tr '[:upper:]' '[:lower:]')
-  case "$profile" in
+  case "$(printf '%s' "$profile" | tr '[:upper:]' '[:lower:]')" in
     ''|default) echo "$root" ;;
-    *) echo "$root/profiles/$profile" ;;
   esac
 }
 
@@ -271,15 +276,19 @@ PY
     # Hermes interpolates ${VAR} into the server config before reading
     # `enabled`, so a config with `enabled: ${HIVEMIND_ENABLED}` is off here.
     export HIVEMIND_ENABLED=false
-    # The server entry may sit in the root config (all profiles) or in the
-    # profile's own; both are checked.
-    root="${HERMES_HOME:-${home_dir:-.}/.hermes}"
-    profile_dir=$(hermes_profile_dir "$root" "$@")
+    # The host gateway serves every profile from one process and resolves a
+    # named profile's ${VAR} from that profile's own .env only, never from
+    # the launch environment, so the `false` above cannot reach it.
+    root=$(hermes_default_root "$@")
+    if [ -z "$root" ]; then
+      note "this Hermes session would run on a named profile, which reads its settings from its own .env inside the Hermes gateway, never from this launch, so it would not be incognito. Run it on the default profile: \`hivemind-incognito hermes -p default\`."
+      exit 1
+    fi
     # Hermes sessions run inside a gateway daemon (one per home, and one
     # host-wide) with the environment of the launch that started it, so a
     # live one would keep Hivemind on. A gateway started here stays up until
     # it is idle.
-    gateway=$(hermes_gateway "$profile_dir")
+    gateway=$(hermes_gateway "$root")
     if [ -n "$gateway" ]; then
       gateway_pid=${gateway#* }
       case "${gateway%% *}" in
@@ -289,16 +298,14 @@ PY
       note "$found (pid $gateway_pid); Hermes sessions run inside it with the environment it started with, so this session would not be incognito. Stop it with \`hermes gateway stop\` (or wait until it exits when idle) and run this again. A gateway started by an incognito session is reused by later normal sessions until it exits; \`hermes gateway stop\` brings Hivemind back at once."
       exit 1
     fi
-    if ! grep -qs 'HIVEMIND_ENABLED' "$root/config.yaml" "$profile_dir/config.yaml"; then
-      note "$profile_dir/config.yaml does not gate the hivemind server on \${HIVEMIND_ENABLED}; the tools may still load (see the plugin README, Incognito sessions)"
+    if ! grep -qs 'HIVEMIND_ENABLED' "$root/config.yaml"; then
+      note "$root/config.yaml does not gate the hivemind server on \${HIVEMIND_ENABLED}; the tools may still load (see the plugin README, Incognito sessions)"
     fi
     # Hermes loads its .env over the environment, so a HIVEMIND_ENABLED
     # there would override the `false` above.
-    for envfile in "$root/.env" "$profile_dir/.env"; do
-      if grep -Eq '^[[:space:]]*(export[[:space:]]+)?HIVEMIND_ENABLED[[:space:]]*=' "$envfile" 2>/dev/null; then
-        note "$envfile sets HIVEMIND_ENABLED, which overrides this launcher: remove that line, or the tools will load (see the plugin README, Incognito sessions)"
-      fi
-    done
+    if grep -Eq '^[[:space:]]*(export[[:space:]]+)?HIVEMIND_ENABLED[[:space:]]*=' "$root/.env" 2>/dev/null; then
+      note "$root/.env sets HIVEMIND_ENABLED, which overrides this launcher: remove that line, or the tools will load (see the plugin README, Incognito sessions)"
+    fi
     exec "$harness" "$@"
     ;;
   junie)

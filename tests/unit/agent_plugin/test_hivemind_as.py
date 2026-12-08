@@ -1195,26 +1195,105 @@ def test_the_switch_skill_keeps_keys_and_fleets_apart() -> None:
     assert "never open a profile file" in flat
 
 
-@pytest.mark.parametrize(
-    ("args", "active", "checked"),
-    [
-        ((), None, ".hermes"),
-        (("-p", "Work"), None, ".hermes/profiles/work"),
-        (("chat", "--profile=ops"), None, ".hermes/profiles/ops"),
-        ((), "ops", ".hermes/profiles/ops"),
-        (("-p", "default"), "ops", ".hermes"),
-    ],
-)
-def test_launcher_checks_the_hermes_profile_the_session_runs_in(
-    tmp_path: Path, args: tuple[str, ...], active: str | None, checked: str
-) -> None:
-    """Hermes runs from the profile named by -p/--profile, else the one
-    `hermes profile use` saved; its config and .env are checked there."""
-    env = _fake_harness(tmp_path, "hermes")
+def _hermes_root(tmp_path: Path, active: str | None) -> Path:
     root = tmp_path / ".hermes"
     root.mkdir()
     if active:
         (root / "active_profile").write_text(f"{active}\n")
+    return root
+
+
+@pytest.mark.parametrize(
+    ("args", "active"),
+    [
+        (("-p", "Work"), None),
+        (("chat", "--profile=ops"), None),
+        ((), "ops"),
+        (("-p", "work"), "default"),
+    ],
+)
+def test_launcher_refuses_a_named_hermes_profile(
+    tmp_path: Path, args: tuple[str, ...], active: str | None
+) -> None:
+    """The Hermes gateway resolves a named profile's variables from that
+    profile's own .env, so the launch's HIVEMIND_ENABLED=false never reaches
+    it (checked live on v0.23.6 and v1.0.0)."""
+    env = _fake_harness(tmp_path, "hermes")
+    _hermes_root(tmp_path, active)
+    out = subprocess.run(
+        ["sh", str(LAUNCHER), "hermes", *args],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 1
+    assert out.stdout == ""
+    assert "would not be incognito" in out.stderr
+    assert "hivemind-incognito hermes -p default" in out.stderr
+
+
+def test_launcher_refuses_a_hermes_home_that_is_a_named_profile(tmp_path: Path) -> None:
+    env = _fake_harness(tmp_path, "hermes")
+    profile = tmp_path / ".hermes" / "profiles" / "ops"
+    profile.mkdir(parents=True)
+    env["HERMES_HOME"] = str(profile)
+    out = subprocess.run(
+        ["sh", str(LAUNCHER), "hermes"], env=env, cwd=tmp_path, capture_output=True, text=True
+    )
+    assert out.returncode == 1
+    assert "would run on a named profile" in out.stderr
+
+
+def test_launcher_runs_a_profile_hermes_home_with_default_named(tmp_path: Path) -> None:
+    """Hermes trusts a HERMES_HOME inside profiles/ only without -p; with
+    -p default it runs on the root two levels up."""
+    env = _fake_harness(tmp_path, "hermes")
+    profile = tmp_path / ".hermes" / "profiles" / "ops"
+    profile.mkdir(parents=True)
+    env["HERMES_HOME"] = str(profile)
+    out = subprocess.run(
+        ["sh", str(LAUNCHER), "hermes", "-p", "default"],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert f"{tmp_path}/.hermes/config.yaml does not gate" in out.stderr
+
+
+@pytest.mark.parametrize(
+    ("hermes_home", "args"),
+    [("~/.hermes", ()), ("$HOME/.hermes", ()), (None, ("-p", "a/b")), (None, ("-p", "./x"))],
+)
+def test_launcher_fails_closed_on_an_unclear_hermes_profile(
+    tmp_path: Path, hermes_home: str | None, args: tuple[str, ...]
+) -> None:
+    env = _fake_harness(tmp_path, "hermes")
+    _hermes_root(tmp_path, None)
+    if hermes_home:
+        env["HERMES_HOME"] = hermes_home
+    out = subprocess.run(
+        ["sh", str(LAUNCHER), "hermes", *args],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 1
+    assert "would run on a named profile" in out.stderr
+
+
+@pytest.mark.parametrize(
+    ("args", "active"),
+    [((), None), (("-p", "default"), "ops"), (("--profile=Default",), None), ((), "default")],
+)
+def test_launcher_runs_the_default_hermes_profile(
+    tmp_path: Path, args: tuple[str, ...], active: str | None
+) -> None:
+    env = _fake_harness(tmp_path, "hermes")
+    root = _hermes_root(tmp_path, active)
     out = subprocess.run(
         ["sh", str(LAUNCHER), "hermes", *args],
         env=env,
@@ -1223,27 +1302,9 @@ def test_launcher_checks_the_hermes_profile_the_session_runs_in(
         text=True,
         check=True,
     )
-    assert f"{tmp_path}/{checked}/config.yaml does not gate" in out.stderr
+    assert f"{root}/config.yaml does not gate" in out.stderr
     lines = out.stdout.splitlines()
     assert lines[len(lines) - len(args) :] == list(args)  # passed through unchanged
-
-
-def test_launcher_accepts_a_gate_in_the_root_hermes_config_for_a_profile(tmp_path: Path) -> None:
-    env = _fake_harness(tmp_path, "hermes")
-    profile = tmp_path / ".hermes" / "profiles" / "ops"
-    profile.mkdir(parents=True)
-    (tmp_path / ".hermes" / "config.yaml").write_text("enabled: ${HIVEMIND_ENABLED}\n")
-    (profile / ".env").write_text("HIVEMIND_ENABLED=true\n")
-    out = subprocess.run(
-        ["sh", str(LAUNCHER), "hermes", "-p", "ops"],
-        env=env,
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert "does not gate" not in out.stderr
-    assert f"{profile}/.env sets HIVEMIND_ENABLED" in out.stderr
 
 
 @pytest.mark.parametrize("editor", ["code", "codium"])
