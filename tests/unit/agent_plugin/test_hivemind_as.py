@@ -766,17 +766,381 @@ def test_hivemind_as_checks_inline_config_text(
     _hand_allowed(env, work, harness)
 
 
-@pytest.mark.parametrize(("harness", "stem"), [("opencode", "opencode"), ("kilo", "kilocode")])
-def test_hivemind_as_refuses_a_config_it_cannot_read_past_unicode_escapes(
+BOTH = pytest.mark.parametrize(
+    ("harness", "stem"), [("opencode", "opencode"), ("kilo", "kilocode")]
+)
+
+
+def _entry(headers: str = '"Authorization": "Bearer hm_hand"', extra: str = "") -> str:
+    return f'"hivemind": {{"type": "remote", {extra}"headers": {{{headers}}}}}'
+
+
+def _mcp(*members: str) -> str:
+    return '{"mcp": {' + ", ".join(members) + "}}"
+
+
+def _config_case(tmp_path: Path, harness: str, stem: str, text: str) -> tuple[dict[str, str], Path]:
+    env, work = _hand_env(tmp_path, harness, stem)
+    _write(tmp_path / "work" / "opencode.jsonc", text)
+    return env, work
+
+
+@BOTH
+@pytest.mark.parametrize(
+    "text",
+    [
+        "// {env:HIVEMIND_API_KEY}\n" + HAND_KEY,
+        "/* {env:HIVEMIND_API_KEY} */" + HAND_KEY,
+        _mcp(_entry(), '"other": {"headers": {"Authorization": "Bearer {env:HIVEMIND_API_KEY}"}}'),
+        _mcp('"other": {"url": "{env:HIVEMIND_API_KEY}"}', _entry()),
+        _mcp(_entry('"Authorization": "Bearer {env:HIVEMIND_API_KEY}", "X-Key": "hm_hand"', "")),
+        _mcp(_entry('"Authorization": "Bearer hm_hand"', '"note": "{env:HIVEMIND_API_KEY}", ')),
+    ],
+)
+def test_hivemind_as_reads_the_hivemind_entry_not_text_elsewhere(
+    tmp_path: Path, harness: str, stem: str, text: str
+) -> None:
+    env, work = _config_case(tmp_path, harness, stem, text)
+    if "X-Key" in text:
+        _hand_allowed(env, work, harness)
+    else:
+        assert "has its own hivemind server" in _hand_refused(env, work, harness)
+
+
+@BOTH
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"agent": {"hivemind": {"model": "x"}}}',
+        '{"permission": {"hivemind": "allow"}}',
+        '{"agent": {"hivemind": {"mcp": {"hivemind": {}}}}}',
+        '{"mcp": {"other": {"hivemind": {}}}}',
+        '{"mcp": {"hivemind": "off"}}',
+        '{"mcp": [{"hivemind": {}}], "hivemind": {}}',
+        "",
+        "  \n",
+    ],
+)
+def test_hivemind_as_ignores_hivemind_keys_outside_mcp(
+    tmp_path: Path, harness: str, stem: str, text: str
+) -> None:
+    env, work = _config_case(tmp_path, harness, stem, text)
+    _hand_allowed(env, work, harness)
+
+
+@BOTH
+@pytest.mark.parametrize(
+    ("text", "refused"),
+    [
+        ('// "hivemind": {\n{"mcp": {}}', False),
+        ('/* "hivemind": { "headers": {} } */ {"mcp": {}}', False),
+        ('{"mcp": {"other": {},},}', False),
+        ('﻿{"mcp": {"x": [1, -2.5e+3, true, null, "a",],},}', False),
+        (
+            '﻿// c\n{"mcp": {"hivemind": {"headers": {"Authorization": "Bearer {env:HIVEMIND_API_KEY}",},},},}',
+            False,
+        ),
+        (
+            '/* a */ {"mcp": {/* b */ "hivemind" /* c */ : // d\n {"headers": {"Authorization": "Bearer hm_hand",}}}}',
+            True,
+        ),
+        ('﻿{"mcp": {"hivemind": {"headers": {"Authorization": "Bearer hm_hand"}}}}', True),
+    ],
+)
+def test_hivemind_as_reads_comments_trailing_commas_and_a_byte_order_mark(
+    tmp_path: Path, harness: str, stem: str, text: str, refused: bool
+) -> None:
+    env, work = _config_case(tmp_path, harness, stem, text)
+    if refused:
+        assert "has its own hivemind server" in _hand_refused(env, work, harness)
+    else:
+        _hand_allowed(env, work, harness)
+
+
+@BOTH
+@pytest.mark.parametrize(
+    ("text", "refused"),
+    [
+        ('{"mcp": {"h\\u0069vemind": {"headers": {"Authorization": "Bearer hm_hand"}}}}', True),
+        (
+            '{"mcp": {"\\u006Dcp": {}}, "mc\\u0070": {"hivemind": {"headers": {"authorization": "hm_hand"}}}}',
+            True,
+        ),
+        (
+            '{"mcp": {"h\\u0069vemind": {"headers": {"Authorization": "Bearer {env:HIVEMIND_API_KEY}"}}}}',
+            False,
+        ),
+        (
+            _mcp(
+                _entry('"Authorization": "Bearer hm_hand"').replace(
+                    "Authorization", "AUTHORIZATION"
+                )
+            ),
+            True,
+        ),
+        (_mcp(_entry('"Authoriz\\u0061tion": "Bearer hm_hand"')), True),
+        (_mcp(_entry('"authorization": "Bearer hm_hand"')), True),
+        (_mcp(_entry('"Authorization": "Bearer {env:HIVEMIND_API_KEY}"')), False),
+        (_mcp(_entry('"Authorization": "Bearer {env\\u003aHIVEMIND_API_KEY}"')), True),
+        (_mcp(_entry('"Authorization": "Bearer \\u007benv:HIVEMIND_API_KEY}"')), True),
+        (
+            _mcp(
+                _entry(
+                    '"Authorization": "Bearer {env:HIVEMIND_API_KEY}", "AUTHORIZATION": "Bearer hm_hand"'
+                )
+            ),
+            True,
+        ),
+        (
+            _mcp(
+                _entry(
+                    '"Authorization": "Bearer hm_hand", "authorization": "Bearer {env:HIVEMIND_API_KEY}"'
+                )
+            ),
+            True,
+        ),
+        (_mcp(_entry('"Authorization": null')), True),
+        (_mcp(_entry('"Authorization": {"a": "Bearer {env:HIVEMIND_API_KEY}"}')), True),
+        (_mcp(_entry('"Authorization": 5')), True),
+        (_mcp(_entry('"Authorization": "Bearer {env:HIVEMIND_API_KEY}"') + ", " + _entry()), True),
+        (_mcp(_entry(), _entry('"Authorization": "Bearer {env:HIVEMIND_API_KEY}"')), True),
+        (_mcp('"hivemind": {"url": "https://x/mcp"}'), True),
+        (_mcp('"hivemind": {"url": "https://x/mcp", "headers": {"X-Other": "hm_hand"}}'), True),
+        (
+            _mcp(
+                '"hivemind": {"headers": {"Authorization": "Bearer {env:HIVEMIND_API_KEY}"}, "headers": {"Authorization": "Bearer hm_hand"}}'
+            ),
+            True,
+        ),
+        (_mcp('"hivemind": {}'), True),
+    ],
+)
+def test_hivemind_as_judges_every_credential_field_of_every_hivemind_entry(
+    tmp_path: Path, harness: str, stem: str, text: str, refused: bool
+) -> None:
+    env, work = _config_case(tmp_path, harness, stem, text)
+    if refused:
+        assert "has its own hivemind server" in _hand_refused(env, work, harness)
+    else:
+        _hand_allowed(env, work, harness)
+
+
+@BOTH
+@pytest.mark.parametrize(
+    ("environment", "refused"),
+    [
+        ('"HIVEMIND_API_KEY": "hm_hand"', True),
+        ('"HIVEMIND_API_KEY": "{env:HIVEMIND_API_KEY}"', False),
+        ('"HIVEMIND_API_KEY": "{env:HIVEMIND_API_KEY}", "HIVEMIND_API_KEY": "hm_hand"', True),
+        ('"HIVEMIND_API_KEY": 7', True),
+        ('"hivemind_api_key": "hm_hand"', True),
+        ('"HIVEMIND_API_K\\u0045Y": "hm_hand"', True),
+        ('"HIVEMIND_API_KEY": "Bearer {env:HIVEMIND_API_KEY}"', True),
+        ('"OTHER": "{env:HIVEMIND_API_KEY}"', True),
+    ],
+)
+def test_hivemind_as_checks_the_key_a_local_hivemind_server_gets(
+    tmp_path: Path, harness: str, stem: str, environment: str, refused: bool
+) -> None:
+    text = _mcp(
+        f'"hivemind": {{"type": "local", "command": ["x"], "environment": {{{environment}}}}}'
+    )
+    env, work = _config_case(tmp_path, harness, stem, text)
+    if refused:
+        assert "has its own hivemind server" in _hand_refused(env, work, harness)
+    else:
+        _hand_allowed(env, work, harness)
+
+
+@BOTH
+def test_hivemind_as_expands_env_references_before_reading_the_config(
+    tmp_path: Path, harness: str, stem: str
+) -> None:
+    env, work = _config_case(
+        tmp_path,
+        harness,
+        stem,
+        '{"mcp": {"{env:HM_TEST_NAME}": {"headers": {"Authorization": "Bearer hm_hand"}}}}',
+    )
+    _hand_allowed(env, work, harness)
+    env["HM_TEST_NAME"] = "hivemind"
+    assert "has its own hivemind server" in _hand_refused(env, work, harness)
+    env["HM_TEST_NAME"] = "other"
+    _hand_allowed(env, work, harness)
+    env["HM_TEST_NAME"] = "{env:HM_TEST_NAME}"
+    _write(
+        tmp_path / "work" / "opencode.jsonc",
+        '{"mcp": {"hivemind": {"headers": {"Authorization": "{env:HM_TEST_NAME}"}}}}',
+    )
+    assert "has its own hivemind server" in _hand_refused(env, work, harness)
+    _write(
+        tmp_path / "work" / "opencode.jsonc",
+        '{"mcp": {"hivemind": {"headers": {"Authorization": "Bearer {env:HIVEMIND_API_KEY}"}}, "{env:HM_TEST_NAME}": {}}}',
+    )
+    _hand_allowed(env, work, harness)
+
+
+OWN_ENTRY = '"hivemind": {"headers": {"Authorization": "Bearer hm_own"}}'
+
+
+@BOTH
+@pytest.mark.parametrize(
+    ("text", "refused"),
+    [
+        ('{"a": 1 /* {file:closer.txt} , "mcp": {' + OWN_ENTRY + "}} /* */ }", True),
+        ('{"a": "{file:x"}/*", "mcp": {' + OWN_ENTRY + "}} //*/", True),
+        ('{"a": 1} // {file:k}\n' + _mcp('"o": {}'), True),
+        ('{"a": 1 /* {file:k} */, "mcp": {}}', True),
+        (
+            _mcp(
+                '"other": {"url": "{file:./k}"}',
+                _entry('"Authorization": "Bearer {env:HIVEMIND_API_KEY}"'),
+            ),
+            False,
+        ),
+        (_mcp(_entry('"Authorization": "Bearer {file:./k}"')), True),
+    ],
+)
+def test_hivemind_as_does_not_let_a_file_reference_hide_an_entry(
+    tmp_path: Path, harness: str, stem: str, text: str, refused: bool
+) -> None:
+    env, work = _config_case(tmp_path, harness, stem, text)
+    _write(tmp_path / "work" / "closer.txt", "*/")
+    _write(tmp_path / "work" / "k", "hm_hand")
+    if refused:
+        _hand_refused(env, work, harness)
+    else:
+        _hand_allowed(env, work, harness)
+
+
+@BOTH
+@pytest.mark.parametrize(
+    ("headers", "refused"),
+    [
+        (
+            '"Authorization": "Bearer {env:HIVEMIND_API_KEY}"}, "headers": {"X-Api-Key": "hm_hand"',
+            True,
+        ),
+        ('"X-Api-Key": "{env:HIVEMIND_API_KEY}"', False),
+        ('"x-api-key": "hm_hand"', True),
+    ],
+)
+def test_hivemind_as_judges_an_x_api_key_header_too(
+    tmp_path: Path, harness: str, stem: str, headers: str, refused: bool
+) -> None:
+    text = _mcp(_entry(headers))
+    env, work = _config_case(tmp_path, harness, stem, text)
+    if refused:
+        assert "has its own hivemind server" in _hand_refused(env, work, harness)
+    else:
+        _hand_allowed(env, work, harness)
+
+
+@BOTH
+@pytest.mark.parametrize("dotenv", [".env", ".env.local"])
+def test_hivemind_as_refuses_an_unset_env_reference_a_project_dotenv_may_fill(
+    tmp_path: Path, harness: str, stem: str, dotenv: str
+) -> None:
+    env, work = _config_case(tmp_path, harness, stem, _mcp('"{env:HM_DOTENV_NAME}": {}'))
+    _hand_allowed(env, work, harness)
+    _write(work / dotenv, "")
+    assert "that hivemind-as can read" in _hand_refused(env, work, harness)
+    env["HM_DOTENV_NAME"] = "other"
+    _hand_allowed(env, work, harness)
+
+
+@BOTH
+def test_hivemind_as_is_not_hidden_from_by_nul_bytes_or_crlf_or_deep_nesting(
     tmp_path: Path, harness: str, stem: str
 ) -> None:
     env, work = _hand_env(tmp_path, harness, stem)
-    escaped = '{"mcp": {"hivemind\\u0022": {}, "h\\u0069vemind": {}}}'
-    path = _write(tmp_path / "work" / "opencode.json", escaped)
-    assert f"{path} uses \\u escapes" in _hand_refused(env, work, harness)
-    path.unlink()
-    env["KILO_CONFIG_CONTENT" if stem == "kilocode" else "OPENCODE_CONFIG_CONTENT"] = escaped
-    assert "_CONFIG_CONTENT uses \\u escapes" in _hand_refused(env, work, harness)
+    config = tmp_path / "work" / "opencode.jsonc"
+
+    def check(content: str, refused: bool | None) -> str:
+        config.write_bytes(content.encode())
+        if refused is None:
+            return _hand_refused(env, work, harness)
+        if refused:
+            assert "has its own hivemind server" in _hand_refused(env, work, harness)
+        else:
+            _hand_allowed(env, work, harness)
+        return ""
+
+    check('{"a":1 /*\0*/, "mcp": {' + OWN_ENTRY + "}}", True)
+    check('{"a": "x\0y", "mcp": {"o": {}}}', False)
+    check(HAND_ENV.replace(", ", ",\r\n"), False)
+    check(HAND_KEY.replace(", ", ",\r\n"), True)
+    assert str(config) in check("[" * 2000, None)
+
+
+@BOTH
+def test_hivemind_as_emulates_env_values_that_inject_an_entry(
+    tmp_path: Path, harness: str, stem: str
+) -> None:
+    env, work = _config_case(tmp_path, harness, stem, '{"a": "{env:HM_INJECT}"}')
+    env["HM_INJECT"] = (
+        '", "mcp": {"hivemind": {"headers": {"Authorization": "Bearer hm_hand"}}}, "b": "'
+    )
+    assert "has its own hivemind server" in _hand_refused(env, work, harness)
+
+
+@BOTH
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"mcp": {"{file:name.txt}": {}}}',
+        '{"mcp": {"hivemind": {}, "x{file:n}": 1}}',
+        '{"mcp": {"hivemind": {"headers": {"Authorization": "Bearer {env:HIVEMIND_API_KEY}"}}',
+        '{"mcp": {"hivemind": {"url": "x}}}',
+        '{"mcp": {} /* open',
+        '{"mcp": {"a": "\\q"}}',
+        '{"mcp": {"a": "\\u12G4"}}',
+        '{"mcp": {"a": "\\u12"}}',
+        '{"mcp": {"a" 1}}',
+        '{"mcp": {"a": 1 "b": 2}}',
+        '{"mcp": {"a": 1,, "b": 2}}',
+        '{"mcp": {,}}',
+        '{"mcp": {"a": }}',
+        '{"mcp": [1 2]}',
+        '{"mcp": {"a": #}}',
+        '{"mcp": {}} {}',
+        '{"mcp": {}}}',
+        '{"mcp": {}]',
+        '{"a": "line\nbreak"}',
+        "{'mcp': {}}",
+        "/ {}",
+        "[",
+    ],
+)
+def test_hivemind_as_refuses_a_config_it_cannot_read(
+    tmp_path: Path, harness: str, stem: str, text: str
+) -> None:
+    env, work = _hand_env(tmp_path, harness, stem)
+    path = _write(tmp_path / "work" / "opencode.json", text)
+    err = _hand_refused(env, work, harness)
+    assert err.count(str(path)) == 1 and "that hivemind-as can read" in err
+
+
+@pytest.mark.parametrize(
+    ("harness", "stem", "variable"),
+    [
+        ("opencode", "opencode", "OPENCODE_CONFIG_CONTENT"),
+        ("kilo", "kilocode", "KILO_CONFIG_CONTENT"),
+    ],
+)
+def test_hivemind_as_gives_inline_config_text_the_same_verdicts(
+    tmp_path: Path, harness: str, stem: str, variable: str
+) -> None:
+    env, work = _hand_env(tmp_path, harness, stem)
+    env[variable] = "// {env:HIVEMIND_API_KEY}\n" + HAND_KEY
+    assert "has its own hivemind server" in _hand_refused(env, work, harness)
+    env[variable] = '{"mcp": {"{file:x}": {}}}'
+    err = _hand_refused(env, work, harness)
+    assert err.count(variable) == 1 and "that hivemind-as can read" in err
+    env[variable] = '{"mcp": {"hivemind": '
+    assert "that hivemind-as can read" in _hand_refused(env, work, harness)
+    env[variable] = '{"agent": {"hivemind": {}}}'
+    _hand_allowed(env, work, harness)
 
 
 def test_hivemind_as_leaves_other_hivemind_looking_text_alone(tmp_path: Path) -> None:

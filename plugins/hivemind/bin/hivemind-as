@@ -16,8 +16,9 @@
 #   Hermes uses its own profiles (hermes -p <profile>).
 #   Junie is refused when a Junie MCP file names its own "hivemind" server,
 #   which would replace the plugin's and keep the session on that agent.
-#   So are OpenCode and KiloCode when a config file of theirs has a
-#   "hivemind" server and never says {env:HIVEMIND_API_KEY} (a text check).
+#   So are OpenCode and KiloCode when a config file of theirs has an
+#   mcp.hivemind entry whose key is not {env:HIVEMIND_API_KEY} (the file is
+#   parsed, so comments and other "hivemind" keys do not count).
 # "default" is what you have today: <harness>.env if it exists, else your
 # usual setup unchanged. `auto` reads ~/.config/hivemind/profiles, lines of
 # "<folder> <profile>"; the longest folder that holds the current one wins,
@@ -163,16 +164,186 @@ junie_check_folder() {
   done
 }
 
+# Reads a config's text on stdin the way OpenCode and KiloCode do ({env:NAME}
+# replaced first, then JSONC) and prints, for the mcp.hivemind entries:
+#   unreadable  the text is not JSONC this can read, a key uses {file:...}, a
+#               {file:... starts in a comment or ends outside its string (it
+#               could hide an entry from this reader), or a project .env may
+#               feed an {env:NAME} that is unset here
+#   own         an entry whose Authorization or X-Api-Key header (remote) or
+#               HIVEMIND_API_KEY (local) is missing or is not the profile's key
+#               from {env:...}
+#   env         entries, all taking the profile's key
+#   none        no entry
+# The two variables hivemind-as sets stay unexpanded; values compare undecoded.
+hivemind_entry_verdict() {
+  e_dotenv=0
+  for e_file in .env .env.local .env.development .env.production .env.test; do
+    [ ! -e "$e_file" ] || e_dotenv=1
+  done
+  LC_ALL=C tr '\000' '\001' | LC_ALL=C awk -v dotenv="$e_dotenv" '
+function fail() { print "unreadable"; exit }
+function skip(   c, q) {
+  while (p <= n) {
+    c = substr(t, p, 1)
+    if (c == " " || c == "\t" || c == "\r" || c == "\n") p++
+    else if (substr(t, p, 2) == "//") {
+      q = p
+      p += 2
+      while (p <= n && (c = substr(t, p, 1)) != "\n" && c != "\r") p++
+      if (index(substr(t, q, p - q), "{file:") > 0) fail()
+    } else if (substr(t, p, 2) == "/*") {
+      c = index(substr(t, p + 2), "*/")
+      if (c == 0 || index(substr(t, p, c + 3), "{file:") > 0) fail()
+      p += c + 3
+    } else break
+  }
+}
+function expand_env(   out, rest, i, tail, j, name) {
+  rest = t
+  while ((i = index(rest, "{env:")) > 0) {
+    tail = substr(rest, i + 5)
+    j = index(tail, "}")
+    if (j == 0) break
+    name = substr(tail, 1, j - 1)
+    if (j == 1 || name == "HIVEMIND_API_KEY" || name == "HIVEMIND_MCP_URL")
+      out = out substr(rest, 1, i + 4 + j)
+    else {
+      if (dotenv && !(name in ENVIRON)) fail()
+      out = out substr(rest, 1, i - 1) ENVIRON[name]
+    }
+    rest = substr(tail, j + 1)
+  }
+  t = out rest
+}
+function check_file_refs(   rest, i) {
+  rest = sraw
+  while ((i = index(rest, "{file:")) > 0) {
+    rest = substr(rest, i + 6)
+    if (index(rest, "}") == 0) fail()
+  }
+}
+function read_string(   c, e, h, k, v, code) {
+  p++
+  sraw = ""
+  sdec = ""
+  while (1) {
+    if (p > n) fail()
+    c = substr(t, p, 1)
+    if (c == "\"") { p++; check_file_refs(); return }
+    if (c == "\n" || c == "\r") fail()
+    if (c != "\\") { sraw = sraw c; sdec = sdec c; p++; continue }
+    e = substr(t, p + 1, 1)
+    if (e == "\"" || e == "\\" || e == "/") {
+      sraw = sraw c e; sdec = sdec e
+    } else if (e != "" && index("bfnrt", e) > 0) {
+      sraw = sraw c e; sdec = sdec "\001"
+    } else if (e == "u") {
+      h = substr(t, p + 2, 4)
+      if (length(h) != 4) fail()
+      code = 0
+      for (k = 1; k <= 4; k++) {
+        v = index("0123456789abcdef", tolower(substr(h, k, 1)))
+        if (v == 0) fail()
+        code = code * 16 + v - 1
+      }
+      sraw = sraw c e h
+      sdec = sdec (code >= 1 && code < 128 ? asc[code] : "\001")
+      p += 4
+    } else fail()
+    p += 2
+  }
+}
+function child_role(role, key) {
+  if (role == "root" && key == "mcp") return "mcp"
+  if (role == "mcp" && key == "hivemind") return "entry"
+  if (role == "entry" && key == "headers") return "headers"
+  if (role == "entry" && key == "environment") return "env"
+  if (role == "headers" && tolower(key) == "authorization") return "credH"
+  if (role == "headers" && tolower(key) == "x-api-key") return "credE"
+  if (role == "env" && key == "HIVEMIND_API_KEY") return "credE"
+  return ""
+}
+function read_object(role,   key, child, want) {
+  if (role == "entry") { creds = 0; bad = 0 }
+  p++
+  skip()
+  while (1) {
+    if (substr(t, p, 1) == "}") { p++; break }
+    if (substr(t, p, 1) != "\"") fail()
+    read_string()
+    if (index(sraw, "{file:") > 0) fail()
+    key = sdec
+    skip()
+    if (substr(t, p, 1) != ":") fail()
+    p++
+    skip()
+    child = child_role(role, key)
+    read_value(child)
+    if (child == "credH" || child == "credE") {
+      creds++
+      want = child == "credH" ? "Bearer {env:HIVEMIND_API_KEY}" : "{env:HIVEMIND_API_KEY}"
+      if (vtype != "string" || sraw != want) bad = 1
+    }
+    skip()
+    if (substr(t, p, 1) == ",") { p++; skip(); continue }
+    if (substr(t, p, 1) == "}") { p++; break }
+    fail()
+  }
+  if (role == "entry") { entries++; if (creds == 0 || bad) own = 1 }
+}
+function read_array() {
+  p++
+  skip()
+  while (1) {
+    if (substr(t, p, 1) == "]") { p++; return }
+    read_value("")
+    skip()
+    if (substr(t, p, 1) == ",") { p++; skip(); continue }
+    if (substr(t, p, 1) == "]") { p++; return }
+    fail()
+  }
+}
+function read_value(role,   c, q) {
+  c = substr(t, p, 1)
+  if (c == "\"") { read_string(); vtype = "string"; return }
+  if (c == "{") read_object(role)
+  else if (c == "[") read_array()
+  else {
+    q = p
+    while (p <= n && index("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.+-", substr(t, p, 1)) > 0) p++
+    if (p == q) fail()
+  }
+  vtype = "other"
+}
+BEGIN { for (i = 1; i < 128; i++) asc[i] = sprintf("%c", i) }
+{ t = t $0 "\n" }
+END {
+  bom = "\357\273\277"
+  if (index(t, bom) == 1) t = substr(t, 1 + length(bom))
+  expand_env()
+  n = length(t)
+  p = 1
+  skip()
+  if (p <= n) {
+    read_value("root")
+    skip()
+    if (p <= n) fail()
+  }
+  print (entries == 0 ? "none" : (own ? "own" : "env"))
+}' 2>/dev/null
+}
+
 # OpenCode and KiloCode yield to a "hivemind" server in their own config, so
-# one with a key of its own keeps the session on that key's agent. One whose
-# header reads {env:HIVEMIND_API_KEY} takes the profile's key and is fine.
+# one with a key of its own keeps the session on that key's agent. One that
+# takes the profile's key from {env:HIVEMIND_API_KEY} is fine.
 check_config() {
-  c_text=$(config_text "$2" "${3-}")
-  if printf '%s\n' "$c_text" | has_hivemind_server - &&
-    ! printf '%s\n' "$c_text" | grep -Fqs -- '{env:HIVEMIND_API_KEY}'; then
-    die "$1 has its own hivemind server with a key of its own, so the session would run as that key's agent instead of profile $profile: make its Authorization header \`Bearer {env:HIVEMIND_API_KEY}\`, or remove the entry"
-  fi
-  check_escapes "$1" "$2" "${3-}"
+  c_verdict=$(config_text "$2" "${3-}" | hivemind_entry_verdict) || c_verdict=unreadable
+  case "$c_verdict" in
+    none|env) ;;
+    own) die "$1 has its own hivemind server with a key of its own, so the session would run as that key's agent instead of profile $profile: make its Authorization header \`Bearer {env:HIVEMIND_API_KEY}\` (a local server: its environment HIVEMIND_API_KEY \`{env:HIVEMIND_API_KEY}\`), or remove the entry" ;;
+    *) die "$1 is not JSON with comments that hivemind-as can read (or it names a key with {file:...}), so it cannot tell whether a hivemind server there would keep the session on another agent: fix it, or move it aside" ;;
+  esac
 }
 
 check_config_files() {
