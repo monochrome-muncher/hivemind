@@ -353,7 +353,7 @@ Explore search is opt-in per search (ADR 0078). Results are in
   `make measure-tags` measures it). Embedding tags is still open.
 
   **(b) HOW MUCH, and in what unit: settled by ADR 0021.** The budget
-  is **2000 whitespace-delimited words** (`EMBEDDING_PREFIX_TOKENS`),
+  is **2000 whitespace-delimited words** (`HIVEMIND_EMBEDDING_PREFIX_TOKENS`),
   replacing the 2048-character bound. The unit question is closed; the
   *value* stays tunable as ordinary config.
 
