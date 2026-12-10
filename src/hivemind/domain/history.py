@@ -229,6 +229,10 @@ def _summary(
                 text = f"Revoked when it was retired in favour of {ctx.agent(d.get('successor'))}"
             else:
                 text = "Revoked"
+        case AuditAction.AGENT_REJECT:
+            text = (
+                "The registration was rejected"  # an earlier holder of the name, if it was reused
+            )
         case AuditAction.AGENT_RETIRE:
             text = f"Retired; its memories now belong to {ctx.agent(d.get('successor'))}"
         case AuditAction.AGENT_RETIRE_UNDO:

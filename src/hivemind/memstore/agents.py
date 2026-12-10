@@ -7,6 +7,7 @@ from datetime import datetime
 
 from hivemind.domain.access import (
     ACTIVATABLE,
+    REJECTABLE,
     REVOCABLE,
     Agent,
     AgentStatus,
@@ -20,7 +21,9 @@ from hivemind.memstore.state import MemoryState
 
 
 class AgentStore(MemoryState):
-    async def register_agent(self, name: str, owner_alias: str | None = None) -> Agent:
+    async def register_agent(
+        self, name: str, owner_alias: str | None = None, note: str | None = None
+    ) -> Agent:
         with self._lock:
             existing = self._agents.get(name)
             if existing is not None:
@@ -38,6 +41,7 @@ class AgentStore(MemoryState):
                 trust_level=TrustLevel.UNTRUSTED,
                 owner_alias=owner_alias,
                 created_at=self._clock(),
+                note=note,
             )
             self._agents[name] = agent
             return agent
@@ -107,8 +111,8 @@ class AgentStore(MemoryState):
             return activated
 
     async def revoke_agent(self, name: str) -> Agent:
-        """Flip a pending or active agent to ``revoked`` (ADR 0028).
-        ``UnknownAgent`` if unknown; ``InvalidAgentStatus`` if already revoked."""
+        """Flip an active agent to ``revoked`` (ADR 0028). ``UnknownAgent`` if unknown;
+        ``InvalidAgentStatus`` if pending (rejected instead, ADR 0188) or already revoked."""
         with self._lock:
             agent = self._agents.get(name)
             if agent is None:
@@ -119,6 +123,17 @@ class AgentStore(MemoryState):
             self._drop_key_facts(name)  # the key is deleted
             self._agents[name] = revoked
             return revoked
+
+    async def reject_agent(self, name: str) -> Agent:
+        """Delete a pending agent and the names it left, freeing them (ADR 0188).
+        ``UnknownAgent`` if unknown; ``InvalidAgentStatus`` if not pending."""
+        with self._lock:
+            agent = self._agents.get(name)
+            if agent is None:
+                raise UnknownAgent(f"unknown agent: {name}")
+            if agent.status not in REJECTABLE:
+                raise InvalidAgentStatus(name, agent.status, "reject")
+            return self._delete_pending(name)
 
     async def set_agent_trust_level(self, name: str, level: TrustLevel) -> Agent:
         """Set the trust level (ADR 0011); level 0 is dormant: still active, no access."""

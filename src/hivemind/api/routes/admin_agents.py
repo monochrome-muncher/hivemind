@@ -1,4 +1,5 @@
-"""Admin agent management: create, activate, rekey, update, rename, set the role, revoke, retire."""
+"""Admin agent management: create, activate, reject, rekey, update, rename, set the role, revoke,
+retire."""
 
 from __future__ import annotations
 
@@ -170,12 +171,21 @@ async def clear_agent_role(
 
 @router.post("/admin/agents/{name}/revoke")
 async def revoke_agent(name: NameParam, credential: CredentialDep, app: AppDep) -> None:
-    """Revoke an agent (admin-gated, ADRs 0012, 0028 — SPEC §5.1
+    """Revoke an active agent (admin-gated, ADRs 0012, 0028 — SPEC §5.1
     ``POST /v1/admin/agents/{name}/revoke``): the key is dead and the
-    status is ``revoked``; on a pending agent this rejects the
-    registration. The record + name stay reserved. 404 for an
-    unknown name, 409 if already revoked."""
+    status is ``revoked``. The record + name stay reserved. 404 for an
+    unknown name, 409 ``invalid_status`` if the agent is already revoked
+    or still pending (reject it instead, ADR 0188)."""
     await app.services.access_service.revoke(name, credential)
+
+
+@router.post("/admin/agents/{name}/reject")
+async def reject_agent(name: NameParam, credential: CredentialDep, app: AppDep) -> None:
+    """Reject a pending registration (admin-gated, audited ``agent.reject``,
+    ADR 0188): the record is deleted, so the name can be registered
+    again. 404 for an unknown name, 409 ``invalid_status`` unless the
+    agent is pending (an activation that won the race stands)."""
+    await app.services.access_service.reject(name, credential)
 
 
 @router.post(

@@ -1061,7 +1061,7 @@ async def test_rolling_back_0037_rebuilds_the_index_without_tags() -> None:
     async with connected(dsn) as conn:
         await conn.execute(_TAGGED_ROWS)
 
-    assert await _guarded_rollback(dsn, dim, count=2) == [HEAD, ID[37]]
+    assert await _guarded_rollback(dsn, dim, count=3) == [HEAD, ID[38], ID[37]]
     assert await current_schema_version(dsn) == ID[36]
     tsv = (await _tsv_terms(dsn))["the pooler runs in transaction mode"]
     assert tsv is not None and "pgbouncer" not in tsv and "'pooler'" in tsv
@@ -1149,7 +1149,7 @@ async def test_rolling_back_0038_restores_the_0037_function_and_keeps_the_tags()
     async with connected(dsn) as conn:
         await _insert_tagged(conn, "stored", "Open-Question", "Postgres")
 
-    assert await _guarded_rollback(dsn, dim, count=1) == [HEAD]
+    assert await _guarded_rollback(dsn, dim, count=2) == [HEAD, ID[38]]
     assert await current_schema_version(dsn) == ID[37]
     async with connected(dsn) as conn:
         await _insert_tagged(conn, "raw", "Open-Question", "unverified", "Postgres")
@@ -1157,4 +1157,77 @@ async def test_rolling_back_0038_restores_the_0037_function_and_keeps_the_tags()
     assert rows["stored"]["tags"] == ["open-question", "Postgres"]
     assert rows["raw"]["tags"] == ["Open-Question", "unverified", "Postgres"]
     assert "unverifi" not in rows["raw"]["tsv"]
+    await migrate(dsn, dim)
+
+
+# ADR 0188: 0039 adds the request note, the `agent.reject` action and the `portal` actor kind.
+
+
+async def test_0039_adds_the_note_the_reject_action_and_the_portal_actor_kind() -> None:
+    dsn, dim = database_url(), Settings().embedding_dim
+    await start_at_head(dsn, dim)
+    async with connected(dsn) as conn:
+        await conn.execute(
+            "INSERT INTO agents (name, status, trust_level, note) "
+            "VALUES ('bot', 'pending', 0, 'for the payments team')"
+        )
+        await conn.execute(
+            "INSERT INTO agents (name, status, trust_level) VALUES ('old', 'pending', 0)"
+        )
+        assert await conn.fetchval("SELECT note FROM agents WHERE name = 'old'") is None
+        for action, kind in (("agent.reject", "admin_key"), ("agent.register", "portal")):
+            await conn.execute(
+                "INSERT INTO audit_log (actor_kind, actor, action, target) "
+                "VALUES ($1, 'x', $2, 'bot')",
+                kind,
+                action,
+            )
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "INSERT INTO audit_log (actor_kind, actor, action) VALUES ('anonymous', 'x', 'agent.register')"
+            )
+
+
+async def test_rolling_back_0039_is_guarded_by_its_own_rows() -> None:
+    """The rollback drops the note column and the `agent.reject` and `portal` rows the restored
+    0036 CHECKs cannot hold, so it needs `--discard-audit-rows`; every other agent row stays."""
+    dsn, dim = database_url(), Settings().embedding_dim
+    await start_at_head(dsn, dim)
+    async with connected(dsn) as conn:
+        await conn.execute(
+            "INSERT INTO agents (name, status, trust_level, note) VALUES ('bot', 'pending', 0, 'n')"
+        )
+    await insert_audit(dsn, "agent.reject", "fleet.merge")
+    async with connected(dsn) as conn:
+        await conn.execute(
+            "INSERT INTO audit_log (actor_kind, actor, action) VALUES ('portal', 'portal', 'agent.register')"
+        )
+
+    with pytest.raises(RollbackRefused, match=r"agent\.reject"):
+        await _guarded_rollback(dsn, dim, count=1)
+    assert await current_schema_version(dsn) == HEAD
+
+    assert await _guarded_rollback(dsn, dim, count=1, discard_audit_rows=True) == [HEAD]
+    assert await current_schema_version(dsn) == ID[38]
+    async with connected(dsn) as conn:
+        assert await conn.fetchval("SELECT count(*) FROM agents WHERE name = 'bot'") == 1
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM information_schema.columns WHERE table_name = 'agents' AND column_name = 'note'"
+            )
+            == 0
+        )
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM audit_log WHERE action = 'agent.reject' OR actor_kind = 'portal'"
+            )
+            == 0
+        )
+        assert (
+            await conn.fetchval("SELECT count(*) FROM audit_log WHERE action = 'fleet.merge'") == 1
+        )
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "INSERT INTO audit_log (actor_kind, actor, action) VALUES ('portal', 'x', 'agent.register')"
+            )
     await migrate(dsn, dim)

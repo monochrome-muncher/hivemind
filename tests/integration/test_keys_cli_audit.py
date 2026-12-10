@@ -33,10 +33,12 @@ from hivemind.store import keys as keys_cli
 from hivemind.store.credential_sql import key_hash
 from hivemind.store.keys import (
     AgentAlreadyRevoked,
+    AgentNotPending,
     AgentNotRegistered,
     _issue_admin,
     _issue_agent,
     _list,
+    _reject,
     _revoke,
     _revoke_admin,
     _rotate_org,
@@ -140,6 +142,53 @@ def test_revoke_cli_reports_unknown_and_already_revoked(
     keys_cli.main()  # again: exit 0, said plainly, no second row
     assert "already revoked" in capsys.readouterr().out
     assert [r["action"] for r in asyncio.run(_audit_rows(dsn))] == ["agent.revoke"]
+
+
+async def _register_pending(dsn: str, name: str) -> None:
+    await exec_sql(
+        dsn,
+        f"INSERT INTO agents (name, owner_alias, status, trust_level) "
+        f"VALUES ('{name}', 'dana', 'pending', 0)",
+    )
+
+
+def test_reject_cli_deletes_a_pending_agent_and_revoke_points_at_it(
+    monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    dsn = database_dsn()
+    asyncio.run(_prepare(dsn))
+    asyncio.run(_register_pending(dsn, "bot"))
+
+    monkeypatch.setattr(sys, "argv", ["hivemind-keys", "revoke", "--name", "bot"])
+    with pytest.raises(SystemExit) as exit_info:
+        keys_cli.main()
+    assert exit_info.value.code == 1
+    assert "hivemind-keys reject --name bot" in capsys.readouterr().err
+
+    monkeypatch.setattr(sys, "argv", ["hivemind-keys", "--actor", "ops", "reject", "--name", "bot"])
+    keys_cli.main()
+    assert "rejected agent bot" in capsys.readouterr().out
+    [row] = asyncio.run(_audit_rows(dsn))
+    assert (row["actor_kind"], row["actor"], row["action"], row["target"]) == (
+        "cli",
+        "ops",
+        "agent.reject",
+        "bot",
+    )
+    assert json.loads(row["detail"]) == {"owner_alias": "dana"}
+
+    with pytest.raises(SystemExit) as exit_info:
+        keys_cli.main()
+    assert exit_info.value.code == 1
+    assert "no agent registered as 'bot'" in capsys.readouterr().err
+
+
+async def test_reject_refuses_a_non_pending_agent_and_records_nothing(dsn: str) -> None:
+    await _register_agent(dsn, "alice")
+    with pytest.raises(AgentNotPending):
+        await _reject(dsn, "alice", actor="ops")
+    assert await _audit_rows(dsn) == []
+    assert len(await fetch_rows(dsn, "SELECT 1 FROM agents")) == 1
 
 
 def test_issue_agent_on_a_keyed_agent_points_at_rotate_agent(

@@ -153,3 +153,12 @@ class TestEntryDraftNormalisesEnums:
             [0.1, 0.1, 0.1, 0.1],
         )
         assert await store.count_entries(EntryFilters(kind=Kind.FACT, include_inactive=True)) == 1
+
+
+async def test_rejecting_a_pending_agent_drops_the_key_facts_left_under_its_name() -> None:
+    store = MemoryStore()
+    await store.register_agent("bot", "dana")
+    store._key_created["bot"] = store._clock()
+    await store.reject_agent("bot")
+    assert "bot" not in store._key_created
+    assert (await store.register_agent("bot", "mallory")).key_created_at is None

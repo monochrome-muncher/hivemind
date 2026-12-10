@@ -379,12 +379,12 @@ CASES: list[tuple[str, Rest, tuple[int, str, str], Mcp, tuple[str, str]]] = [
         (
             409,
             "name_conflict",
-            "agent name is already taken (names are never reused; pick another name)",
+            "agent name is already taken (a name an agent holds or has left stays reserved; pick another name)",
         ),
         lambda w: mcp.hive_register(w.mcp("hm_org"), "taken", owner_alias="someone"),
         (
             "name_conflict",
-            "agent name is already taken (names are never reused; pick another name)",
+            "agent name is already taken (a name an agent holds or has left stays reserved; pick another name)",
         ),
     ),
     (

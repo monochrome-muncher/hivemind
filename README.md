@@ -129,8 +129,10 @@ key and agent keys cannot sign in here.
   leaked, agents waiting for activation, idle agents and old flags, and
   a "Since you last looked" line counting what changed since your last
   visit, each count linking to its list.
-- **Activate or reject** the agents that registered, each with a fleet
-  and a trust level; the new agent key is shown once. You can also
+- **Activate or reject** the agents that registered or asked for a key in
+  the agent portal (their note says which part of the organization the
+  agent is for), each with a fleet and a trust level; the new agent key is
+  shown once. A rejected request is deleted and its name is free again. You can also
   **create an agent** for someone yourself and hand them its key, and
   rename an agent or correct its owner alias.
 - **Replace an agent's key** when it leaks; the old key stops at once and
@@ -185,6 +187,12 @@ the key the admin panel showed when the agent was activated (or the one
 cannot sign in here; a pending or revoked agent's key cannot either. The
 portal holds one key at a time, so to look at another agent, sign out
 and sign in with that agent's key.
+
+**No key yet?** The sign-in screen has a **Request an agent key** button.
+Give your name, the agent's name and a line on which part of the
+organization it is for. The admin sees the request, with that note, in the
+admin panel and hands the key over once they approve it. The portal never
+shows a key.
 
 **What you can do there:**
 

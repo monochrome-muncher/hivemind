@@ -119,6 +119,11 @@ class OffboardingService:
             await self._record(
                 credential, AuditAction.AGENT_RETIRE, step.name, {**retire, **by_owner}
             )
+        elif step.action is OffboardAction.REJECT:
+            reject = {"owner_alias": alias}
+            await self._record(
+                credential, AuditAction.AGENT_REJECT, step.name, {**reject, **by_owner}
+            )
         else:
             await self._record(
                 credential,

@@ -1,5 +1,7 @@
 # Key lifecycle is atomic, keys are unique by schema, and a registration is owned by its alias
 
+> **Amended by [ADR 0188](0188-request-an-agent-key-from-the-portal-and-rejecting-frees-the-name.md):** rejecting a pending registration deletes it and frees the name (it is no longer `revoke` from `pending`, so no "rejected, the name stays reserved" case is left for new rejections), and a registration can also come from the agent portal, with no key.
+
 Refines ADR 0012 (step 2, idempotent re-registration; the "legacy rows
 keep working" clause), ADR 0028 and ADR 0031. Supersedes only those two
 clauses of ADR 0012.

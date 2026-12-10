@@ -40,8 +40,8 @@ _RELAYED_RESPONSE_HEADERS = (
     "x-hivemind-degraded",
     "x-hivemind-recency",
 )
-# The one allowlisted call the API answers without a key (SPEC §5.1).
-_PUBLIC_PATHS = frozenset({"health"})
+# The allowlisted calls the API answers without a key (SPEC §5.1, ADR 0188).
+_PUBLIC_PATHS = frozenset({"health", "portal/register"})
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "

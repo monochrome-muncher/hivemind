@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -20,6 +21,15 @@ class RegisterAgentRequest(BaseModel):
 
     name: str
     owner_alias: str | None = None
+
+
+class PortalRegisterRequest(BaseModel):
+    """A key request from the agent portal (ADR 0188): no key goes with it. The owner alias is
+    the requester's name; ``note`` says which part of the organization the agent is for."""
+
+    name: str
+    owner_alias: str
+    note: str | None = None
 
 
 class ActivateAgentRequest(BaseModel):
@@ -106,6 +116,7 @@ class AdminAgentOut(AgentWithRoleOut):
     worked and whether that makes it idle (ADR 0110). ``idle_after_days``
     is ``HIVEMIND_IDLE_AGENT_DAYS``, repeated so a panel can say it."""
 
+    note: str | None = None  # what the requester wrote in the portal (ADR 0188)
     last_used_at: str | None = None
     key_locked: bool = False  # locked from the portal; replace the key
     key_locked_at: str | None = None
@@ -116,6 +127,7 @@ class AdminAgentOut(AgentWithRoleOut):
     def from_admin_agent(cls, agent: Agent, *, now: datetime, idle_days: int) -> AdminAgentOut:
         return cls(
             **AgentWithRoleOut.from_agent(agent).model_dump(),
+            note=agent.note,
             last_used_at=agent.last_used_at.isoformat() if agent.last_used_at else None,
             key_locked=agent.key_locked_at is not None,
             key_locked_at=agent.key_locked_at.isoformat() if agent.key_locked_at else None,
@@ -132,6 +144,15 @@ class RegisteredAgentOut(AgentOut):
 
     already_registered: bool
     message: str
+
+
+class PortalRegisteredOut(BaseModel):
+    """The answer to ``POST /v1/portal/register``: the request's status, never a key. The admin
+    hands the key over outside the API."""
+
+    name: str
+    status: Literal["pending", "active", "revoked"]
+    already_registered: bool
 
 
 class CreatedAgentOut(AgentWithRoleOut):

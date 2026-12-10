@@ -306,6 +306,8 @@ async def test_rest_errors_for_unknown_revoked_and_unauthorised() -> None:
 
 async def _activated_revoked(store: MemoryStore) -> None:
     await store.register_agent("gone", "owner")
+    fleet = await store.create_fleet("gone-fleet")
+    await store.activate_agent("gone", trust_level=TrustLevel.LURKER, home_fleet_id=fleet.id)
     await store.revoke_agent("gone")
 
 

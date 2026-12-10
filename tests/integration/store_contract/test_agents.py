@@ -94,7 +94,8 @@ async def test_agent_lifecycle(adapter: Adapter) -> None:
         "Scout", trust_level=TrustLevel.PRIVILEGED, home_fleet_id=fleet.id
     )
     assert (again.status, again.trust_level) == (AgentStatus.ACTIVE, TrustLevel.PRIVILEGED)
-    assert (await store.revoke_agent("Bare")).status is AgentStatus.REVOKED  # even while pending
+    with pytest.raises(InvalidAgentStatus):
+        await store.revoke_agent("Bare")  # a pending agent is rejected, not revoked (ADR 0188)
     for call in (
         store.revoke_agent("ghost"),
         store.set_agent_trust_level("ghost", TrustLevel.LURKER),
@@ -104,6 +105,68 @@ async def test_agent_lifecycle(adapter: Adapter) -> None:
         with pytest.raises(UnknownAgent, match="unknown agent: ghost"):
             await call
     assert await store.get_agent("ghost") is None
+
+
+async def test_a_registration_keeps_its_note_and_never_overwrites_it(adapter: Adapter) -> None:
+    store = adapter.store
+    agent = await store.register_agent("bot", "dana", "for the payments team")
+    assert agent.note == "for the payments team"
+    assert (await store.get_agent("bot")).note == "for the payments team"  # type: ignore[union-attr]
+    assert (await store.register_agent("bot", "dana", "something else")).note == agent.note
+    assert (await store.register_agent("plain", "dana")).note is None
+    assert {a.name: a.note for a in await store.list_agents()} == {
+        "bot": "for the payments team",
+        "plain": None,
+    }
+
+
+async def test_the_note_stays_after_activation(adapter: Adapter) -> None:
+    store = adapter.store
+    fleet = await store.create_fleet("blue")
+    await store.register_agent("bot", "dana", "for the payments team")
+    active = await store.activate_agent(
+        "bot", trust_level=TrustLevel.LURKER, home_fleet_id=fleet.id
+    )
+    assert active.note == "for the payments team"
+
+
+async def test_reject_deletes_a_pending_agent_and_frees_its_name(adapter: Adapter) -> None:
+    store = adapter.store
+    await store.register_agent("bot", "dana", "n")
+    rejected = await store.reject_agent("bot")
+    assert (rejected.name, rejected.status, rejected.note) == ("bot", AgentStatus.PENDING, "n")
+    assert await store.get_agent("bot") is None
+    assert await store.list_agents() == []
+    again = await store.register_agent("BOT", "mallory")
+    assert (again.name, again.owner_alias, again.note) == ("BOT", "mallory", None)
+
+
+async def test_reject_frees_the_names_the_agent_left_in_a_rename(adapter: Adapter) -> None:
+    store = adapter.store
+    await store.register_agent("alice", "dana")
+    await store.register_agent("other", "dana")
+    await store.rename_agent("alice", "alice-2")
+    await store.rename_agent("other", "other-2")
+    await store.reject_agent("alice-2")
+    assert (await store.register_agent("alice", "mallory")).name == "alice"
+    assert (await store.register_agent("other", "mallory")).name == "other-2"  # still reserved
+    assert await store.former_agent_names(["other-2"]) == {"other-2": ("other",)}
+
+
+async def test_reject_refuses_an_active_or_revoked_agent_and_an_unknown_name(
+    adapter: Adapter,
+) -> None:
+    store = adapter.store
+    fleet = await store.create_fleet("blue")
+    await _agent_in(adapter, "live", fleet.id)
+    await _agent_in(adapter, "gone", fleet.id)
+    await store.revoke_agent("gone")
+    for name in ("live", "gone"):
+        with pytest.raises(InvalidAgentStatus, match="reject"):
+            await store.reject_agent(name)
+        assert await store.get_agent(name) is not None
+    with pytest.raises(UnknownAgent, match="unknown agent: ghost"):
+        await store.reject_agent("ghost")
 
 
 async def test_set_agent_owner_alias_returns_before_and_after(adapter: Adapter) -> None:

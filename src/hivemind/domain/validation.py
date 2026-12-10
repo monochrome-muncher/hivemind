@@ -51,6 +51,7 @@ MAX_FILTER_VALUES = 32
 MAX_NOTE_CHARS = 2_000
 MAX_REASON_CHARS = 2_000
 MAX_ALIAS_CHARS = 128
+MAX_AGENT_REQUEST_NOTE_CHARS = 500  # what a key request says about the agent (ADR 0188)
 
 # -- names (ADR 0040) ---------------------------------------------------------
 MAX_AGENT_NAME_CHARS = 63
@@ -283,3 +284,14 @@ def validate_owner_alias(alias: str | None) -> str | None:
     if _has_hidden_chars(alias):
         raise InvalidInput("owner_alias must not contain control or zero-width characters")
     return alias
+
+
+def validate_agent_request_note(note: str | None) -> str | None:
+    """The note of a key request (ADR 0188): free text, line breaks and tabs allowed, trimmed; blank
+    is no note."""
+    if note is None:
+        return None
+    check_text(note, "note", MAX_AGENT_REQUEST_NOTE_CHARS)
+    if _has_hidden_chars(note.replace("\n", "").replace("\r", "").replace("\t", "")):
+        raise InvalidInput("note must not contain control or zero-width characters")
+    return note.strip() or None

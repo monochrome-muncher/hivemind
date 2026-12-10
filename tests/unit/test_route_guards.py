@@ -37,10 +37,10 @@ def test_the_metrics_route_requires_an_admin_key() -> None:
     assert unguarded == []
 
 
-def test_every_portal_route_requires_an_agent_key() -> None:
+def test_every_portal_route_requires_an_agent_key_but_the_key_request() -> None:
     paths, unguarded = _paths_guarded_by("/v1/portal/", require_agent_key)
     assert paths
-    assert unguarded == []
+    assert unguarded == ["/v1/portal/register"]
 
 
 async def test_a_non_admin_key_with_a_malformed_body_is_403_not_422() -> None:

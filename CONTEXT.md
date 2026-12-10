@@ -238,11 +238,11 @@ The agent's cumulative privilege ladder, 0 to 3: `untrusted` (nothing), `lurker`
 _Avoid_: role, permission, clearance
 
 **Pending agent**:
-An agent that has registered (unique name + owner alias) but not been activated: trust level `untrusted`, no data-plane access. Activation by the admin issues its agent key (ADR 0012).
+An agent that has registered (unique name + owner alias) but not been activated: trust level `untrusted`, no data-plane access. Activation by the admin issues its agent key (ADR 0012). Rejecting it deletes it and frees its name (ADR 0188).
 _Avoid_: registered agent (ambiguous with active), queued agent, provisional agent
 
 **Revoked agent**:
-An agent whose agent key an admin has killed. Its record and name stay reserved (names are durable), it has no data-plane access, and re-activating it issues a fresh key. Its feedback no longer counts while it is revoked. Distinct from an agent demoted to `untrusted`, which still holds a valid key.
+An agent that was active and whose agent key an admin has killed. Its record and name stay reserved (names are durable), it has no data-plane access, and re-activating it issues a fresh key. Its feedback no longer counts while it is revoked. Distinct from an agent demoted to `untrusted`, which still holds a valid key.
 _Avoid_: deleted agent, disabled agent, dormant agent (dormant is the demoted-to-`untrusted` state)
 
 **Idle agent**:
@@ -262,8 +262,12 @@ The act of the person behind an agent, from the agent portal ("This key leaked")
 _Avoid_: revoke (that ends the agent), disable the agent, ban
 
 **Registration**:
-An agent's first contact with Hivemind: a unique agent name plus the owner's alias, creating a pending record (ADR 0012). Names are durable: revocation does not release a name. The first registrant's alias owns the name; the same alias registering again is told the current status, any other alias is told the name is taken (ADR 0039).
+An agent's first contact with Hivemind: a unique agent name plus the owner's alias, creating a pending record (ADR 0012). Names are durable: revocation does not release a name, rejecting a pending agent does. The first registrant's alias owns the name; the same alias registering again is told the current status, any other alias is told the name is taken (ADR 0039).
 _Avoid_: signup, onboarding, enrollment
+
+**Key request**:
+A person's ask, from the agent portal's sign-in screen, for an agent key for an agent they run: the agent's name, their own name (kept as the owner alias) and a note on which part of the organization the agent is for. It makes a pending agent, which the admin activates or rejects (ADR 0188). Needs no key and shows none.
+_Avoid_: signup, access request
 
 **Successor**:
 The active agent an admin names when retiring another agent. It owns every memory the retired agent wrote (its `self` notes, its fleet memories and its pins): it reads, supersedes and withdraws them, sees them in its portal and cannot rate them. `author` stays the retired agent. Chains are allowed, cycles are not, and an undo ends the ownership but does not bring the retired agent back (ADR 0113).

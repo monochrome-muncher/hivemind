@@ -56,11 +56,25 @@ async def test_offboard_owner_retires_every_agent_in_one_step(adapter: Adapter) 
         "jane-prior",
         "old",
     ]
-    assert set((await _states(adapter, "jane-2", "jane-wait", "old")).values()) == {
-        AgentStatus.REVOKED
-    }
+    assert set((await _states(adapter, "jane-2", "old")).values()) == {AgentStatus.REVOKED}
+    assert await store.get_agent("jane-wait") is None  # rejected: deleted, the name is free
     assert (await store.get_agent("heir")).status is AgentStatus.ACTIVE  # type: ignore[union-attr]
     assert {s.by for s in await store.list_successions()} == {"admin:1", "x"}
+
+
+@pytest.mark.parametrize("mode", [OffboardMode.REVOKE, OffboardMode.RETIRE])
+async def test_offboarding_a_pending_agent_frees_the_names_it_left_in_a_rename(
+    adapter: Adapter, mode: OffboardMode
+) -> None:
+    store = adapter.store
+    await _offboarding_world(adapter)
+    await store.rename_agent("jane-wait", "jane-wait-2")
+    heir = "heir" if mode is OffboardMode.RETIRE else None
+    await store.offboard_owner("jane", mode, heir, "admin:1")
+    assert await store.get_agent("jane-wait-2") is None
+    assert await store.former_agent_names(["jane-wait-2"]) == {"jane-wait-2": ()}
+    assert (await store.register_agent("jane-wait", "mallory")).owner_alias == "mallory"
+    assert (await store.register_agent("jane-wait-2", "mallory")).owner_alias == "mallory"
 
 
 async def test_offboard_owner_revoke_revokes_active_and_rejects_pending(
@@ -76,8 +90,9 @@ async def test_offboard_owner_revoke_revokes_active_and_rejects_pending(
         "jane-gone": OffboardAction.SKIP,
         "jane-prior": OffboardAction.SKIP,
     }
-    states = await _states(adapter, "jane-2", "old", "jane-wait")
+    states = await _states(adapter, "jane-2", "old")
     assert set(states.values()) == {AgentStatus.REVOKED}
+    assert await store.get_agent("jane-wait") is None
     assert [s.retired_agent for s in await store.list_successions()] == ["jane-prior"]
 
 

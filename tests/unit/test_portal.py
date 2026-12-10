@@ -86,6 +86,7 @@ def _portal(transport: httpx.AsyncBaseTransport) -> httpx.AsyncClient:
         ("GET", "portal/relied-on"),
         ("GET", "portal/fleet-activity"),
         ("GET", "portal/tags"),
+        ("POST", "portal/register"),
     ],
 )
 def test_the_portal_routes_are_forwarded(method: str, path: str) -> None:
@@ -106,6 +107,13 @@ def test_the_portal_routes_are_forwarded(method: str, path: str) -> None:
         ("PUT", "entries/x/pin"),
         ("DELETE", "entries/x/pin"),
         ("POST", "agents"),
+        # The key request takes one method and no more path; the admin's routes are not its own.
+        ("GET", "portal/register"),
+        ("PUT", "portal/register"),
+        ("DELETE", "portal/register"),
+        ("POST", "portal/register/x"),
+        ("POST", "portal/registers"),
+        ("POST", "admin/agents/x/reject"),
         # The admin surface and the counters.
         ("GET", "metrics"),
         ("GET", "admin/entries"),
@@ -350,6 +358,48 @@ async def test_the_portal_pin_cap_is_three_per_agent_with_a_plain_message() -> N
         over = await portal.put(f"/v1/portal/entries/{ids[3]}/pin", headers=_key("dev"))
     assert over.status_code == 422
     assert "unpin one first" in over.json()["error"]["message"]
+
+
+def test_the_sign_in_screen_offers_the_key_request_and_the_form_posts_to_the_register_route() -> (
+    None
+):
+    index = (STATIC_DIR / "index.html").read_text()
+    assert 'id="request-key"' in index and "Request an agent key" in index
+    portal = (STATIC_DIR / "portal.js").read_text()
+    assert '$("request-key").addEventListener("click", openKeyRequest)' in portal
+    request = (STATIC_DIR / "request.js").read_text()
+    assert 'api("POST", "portal/register"' in request
+    assert "maxlength: String(NOTE_LIMIT)" in request and "NOTE_LIMIT = 500" in request
+    assert "setKey" not in request  # the request never touches the key session
+
+
+# -- the key request needs no key ---------------------------------------------------
+
+
+async def test_a_key_request_goes_through_the_portal_without_a_key() -> None:
+    hivemind, api_app = _api()
+    async with _portal(httpx.ASGITransport(app=api_app)) as portal:
+        sent = await portal.post(
+            "/v1/portal/register",
+            json={"name": "billing-bot", "owner_alias": "Dana", "note": "payments team"},
+        )
+        entries = await portal.get("/v1/portal/entries")
+    assert sent.status_code == 201, sent.text
+    assert sent.json() == {"name": "billing-bot", "status": "pending", "already_registered": False}
+    assert sent.headers["cache-control"] == "no-store"
+    assert entries.status_code == 401  # every other portal call still needs a key
+    agent = await hivemind.store.get_agent("billing-bot")
+    assert agent is not None and agent.note == "payments team"
+
+
+async def test_a_key_request_over_the_portal_carries_no_key_back() -> None:
+    _, api_app = _api()
+    async with _portal(httpx.ASGITransport(app=api_app)) as portal:
+        first = await portal.post("/v1/portal/register", json={"name": "a1", "owner_alias": "Dana"})
+        again = await portal.post("/v1/portal/register", json={"name": "a1", "owner_alias": "Dana"})
+    assert again.status_code == 200
+    for answer in (first, again):
+        assert set(answer.json()) == {"name", "status", "already_registered"}
 
 
 # -- the static bundle --------------------------------------------------------------

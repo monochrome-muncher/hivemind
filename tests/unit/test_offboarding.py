@@ -106,8 +106,9 @@ async def test_retire_hands_every_agents_memories_to_the_successor(w: World) -> 
     assert "already retired" in skipped["reason"]
     assert await w.get("heir", note.id) == 200
     assert await w.get("jane-twin", note.id) == 404
-    for name in ("jane-a", "jane-b", "jane-gone", "jane-wait"):
+    for name in ("jane-a", "jane-b", "jane-gone"):
         assert await status_of(w, name) is AgentStatus.REVOKED
+    assert await w.store.get_agent("jane-wait") is None  # rejected: deleted, the name is free
     retired = {s.retired_agent: s.successor for s in await w.store.list_successions()}
     assert retired == {
         "jane-a": "heir",
@@ -132,8 +133,10 @@ async def test_retire_audits_each_agent_with_the_owner_alias(w: World) -> None:
         "successor": "heir",
         "offboarded_owner": ALIAS,
     }
-    assert revokes["jane-wait"] == {"from": "pending", "offboarded_owner": ALIAS}
+    assert "jane-wait" not in revokes  # a pending agent is rejected, not revoked
     assert "jane-gone" not in revokes  # already revoked: no second revoke row
+    rejects = {r.target: r.detail for r in await w.audit(AuditAction.AGENT_REJECT)}
+    assert rejects == {"jane-wait": {"owner_alias": ALIAS, "offboarded_owner": ALIAS}}
 
 
 async def test_each_retirement_stays_individually_undoable(w: World) -> None:
@@ -155,14 +158,16 @@ async def test_revoke_revokes_active_agents_and_rejects_pending_ones(w: World) -
         "jane-gone": "skip",
         "jane-wait": "reject",
     }
-    assert {
-        n: await status_of(w, n) for n in ("jane-a", "jane-b", "jane-c", "jane-wait")
-    } == dict.fromkeys(("jane-a", "jane-b", "jane-c", "jane-wait"), AgentStatus.REVOKED)
+    assert {n: await status_of(w, n) for n in ("jane-a", "jane-b", "jane-c")} == dict.fromkeys(
+        ("jane-a", "jane-b", "jane-c"), AgentStatus.REVOKED
+    )
+    assert await w.store.get_agent("jane-wait") is None
     assert await w.store.list_successions() == []
     assert await w.audit(AuditAction.AGENT_RETIRE) == []
     revokes = await w.audit(AuditAction.AGENT_REVOKE)
-    assert {r.target for r in revokes} == {"jane-a", "jane-b", "jane-c", "jane-wait"}
+    assert {r.target for r in revokes} == {"jane-a", "jane-b", "jane-c"}
     assert all(r.detail["offboarded_owner"] == ALIAS for r in revokes)
+    assert {r.target for r in await w.audit(AuditAction.AGENT_REJECT)} == {"jane-wait"}
     assert (await w.client.get("/v1/entries/x", headers=w.h("jane-a"))).status_code == 401
 
 

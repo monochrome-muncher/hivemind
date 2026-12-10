@@ -6,6 +6,7 @@
 //   views.js    the pages
 //   fleetchart.js  the home page's fleet activity chart (ADR 0165)
 //   cleanup.js  the clean-up page (ADR 0118)
+//   request.js  the sign-in screen's "Request an agent key" form (ADR 0188)
 // and the admin panel's shared modules, served as they are (ADR 0091):
 //   ui.js client.js lists.js memfilters.js csv.js drawer.js charts.js
 //   cleanupblocks.js explain.js since.js tagdir.js
@@ -18,6 +19,7 @@ import { $, h, api, hooks, hasKey, setKey, clearKey, closeModal, openModal, guar
 import { closeDrawer, configureDrawer, initDrawer } from "./drawer.js";
 import { viewMemories, viewAttention, viewGiven, viewReceived, viewFleet, viewSearch, viewHistory, viewRelied, viewTags } from "./views.js";
 import { viewCleanup } from "./cleanup.js";
+import { openKeyRequest } from "./request.js";
 
 const VIEWS = new Map(Object.entries({ memories: viewMemories, attention: viewAttention, relied: viewRelied, given: viewGiven, received: viewReceived, fleet: viewFleet, search: viewSearch, tags: viewTags, history: viewHistory, cleanup: viewCleanup }));
 
@@ -172,6 +174,7 @@ hooks.signOut = signOut;
 
 document.addEventListener("DOMContentLoaded", () => {
   $("login-form").addEventListener("submit", signIn);
+  $("request-key").addEventListener("click", openKeyRequest);
   $("logout").addEventListener("click", () => signOut());
   $("leaked").addEventListener("click", leakedDialog);
   $("modal").addEventListener("close", () => $("modal-body").replaceChildren());

@@ -13,8 +13,9 @@ import json
 from fastapi import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-# Public probes (SPEC §5.1, ADR 0019): no credential by design.
-_PUBLIC_PATHS = frozenset({"/v1/health", "/v1/liveness"})
+# Public probes (SPEC §5.1, ADR 0019) and the portal's key request (ADR 0188): no credential by
+# design.
+_PUBLIC_PATHS = frozenset({"/v1/health", "/v1/liveness", "/v1/portal/register"})
 
 
 class BodyTooLarge(HTTPException):

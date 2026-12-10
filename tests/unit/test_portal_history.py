@@ -571,6 +571,21 @@ async def test_an_owner_change_shows_no_alias() -> None:
     assert "jane.doe" not in json.dumps(row) and "secret-owner" not in json.dumps(row)
 
 
+async def test_a_rejected_registration_shows_in_the_history_of_the_name_without_the_alias() -> None:
+    app, _blue, _red = await _seed()
+    await _row(
+        app,
+        ActorKind.ADMIN_KEY,
+        ADMIN_ACTOR,
+        AuditAction.AGENT_REJECT,
+        "carol",
+        {"owner_alias": "secret-owner"},
+    )
+    (row,) = await _history(app)
+    assert row["summary"] == "The registration was rejected"
+    assert "secret-owner" not in json.dumps(row)
+
+
 async def test_a_role_change_shows_in_the_agents_history() -> None:
     app, _blue, _red = await _seed()
     for action in (AuditAction.AGENT_ROLE_SET, AuditAction.AGENT_ROLE_CLEAR):

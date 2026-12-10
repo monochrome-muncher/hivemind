@@ -12,6 +12,7 @@ Usage:
     hivemind-keys rotate-org
     hivemind-keys bootstrap-secret [--secret hivemind-keys]   (in-cluster, ADR 0044)
     hivemind-keys revoke --name alice
+    hivemind-keys reject --name alice   (delete a pending agent, freeing its name, ADR 0188)
     hivemind-keys revoke-admin --key hm_xxx   (or --hash <sha256 from list>)
     hivemind-keys list
 """
@@ -72,6 +73,9 @@ _ACTIVATE = (
 )
 _SUCCESSOR_OF = "SELECT successor FROM successions WHERE retired_agent = $1"
 _SET_REVOKED = "UPDATE agents SET status = 'revoked' WHERE name = $1"
+_LOCK_AGENT_FOR_REJECT = "SELECT status, owner_alias FROM agents WHERE name = $1 FOR NO KEY UPDATE"
+_DELETE_PENDING_AGENT = "DELETE FROM agents WHERE name = $1 AND status = 'pending'"
+_DELETE_FORMER_NAMES_OF = "DELETE FROM agent_former_names WHERE agent = $1"
 
 
 class AgentKeyExists(Exception):
@@ -117,6 +121,19 @@ class AgentNotActiveForRotation(Exception):
 
 class AgentNotRegistered(Exception):
     """``issue-agent`` or ``revoke`` refused: keys bind to registered names (ADR 0012)."""
+
+
+class AgentPending(Exception):
+    """``revoke`` refused: a pending agent has no key to revoke; ``reject`` deletes it (ADR 0188)."""
+
+
+class AgentNotPending(Exception):
+    """``reject`` refused: only a ``pending`` agent is rejected (ADR 0188)."""
+
+    def __init__(self, name: str, status: str) -> None:
+        super().__init__(f"agent {name!r} is {status}, not pending")
+        self.name = name
+        self.status = status
 
 
 class AgentAlreadyRevoked(Exception):
@@ -359,18 +376,36 @@ async def _list(dsn: str) -> None:
 
 
 async def _revoke(dsn: str, name: str, *, actor: str | None = None) -> None:
-    """Retire an agent's key and set it ``revoked``; the name stays
-    reserved (ADRs 0012, 0028)."""
+    """Retire an active agent's key and set it ``revoked``; the name stays reserved (ADRs 0012,
+    0028). A pending agent is refused: it is rejected in the admin panel (ADR 0188)."""
     async with _transaction(dsn) as conn:
         prior = await conn.fetchval(LOCK_AGENT_STATUS, name)
         if prior is None:
             raise AgentNotRegistered(name)
         if prior == AgentStatus.REVOKED:
             raise AgentAlreadyRevoked(name)
+        if prior == AgentStatus.PENDING:
+            raise AgentPending(name)
         await conn.execute(DELETE_AGENT_KEYS, name)
         await conn.execute(_SET_REVOKED, name)
         detail = {"from": prior}
         await _audit(conn, actor or default_actor(), AuditAction.AGENT_REVOKE, name, detail)
+
+
+async def _reject(dsn: str, name: str, *, actor: str | None = None) -> None:
+    """Delete a pending agent, its stale key rows and the names it left, freeing them (ADR 0188)."""
+    async with _transaction(dsn) as conn:
+        row = await conn.fetchrow(_LOCK_AGENT_FOR_REJECT, name)
+        if row is None:
+            raise AgentNotRegistered(name)
+        if row["status"] != AgentStatus.PENDING:
+            raise AgentNotPending(name, row["status"])
+        await conn.execute(DELETE_AGENT_KEYS, name)
+        await conn.execute(_DELETE_FORMER_NAMES_OF, name)
+        await conn.execute(_DELETE_PENDING_AGENT, name)
+        alias = row["owner_alias"]
+        detail = {"owner_alias": alias} if alias is not None else None
+        await _audit(conn, actor or default_actor(), AuditAction.AGENT_REJECT, name, detail)
 
 
 async def _revoke_admin(
@@ -486,8 +521,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="the stored SHA-256 hex, or its unique fingerprint prefix (>= 12 hex) from `hivemind-keys list`",
     )
 
-    revoke = sub.add_parser("revoke", help="revoke an agent's key (name stays reserved)")
+    revoke = sub.add_parser("revoke", help="revoke an active agent's key (name stays reserved)")
     revoke.add_argument("--name", required=True)
+
+    reject = sub.add_parser(
+        "reject", help="reject a pending agent: delete it, so its name can be registered again"
+    )
+    reject.add_argument("--name", required=True)
     return parser
 
 
@@ -650,10 +690,25 @@ def _run_revoke(args: argparse.Namespace, dsn: str, actor: str) -> None:
         asyncio.run(_revoke(dsn, args.name, actor=actor))
     except AgentNotRegistered:
         _fail(f"no agent registered as {args.name!r}; nothing revoked")
+    except AgentPending:
+        _fail(
+            f"agent {args.name!r} is pending and has no key; "
+            f"`hivemind-keys reject --name {args.name}` deletes it and frees the name"
+        )
     except AgentAlreadyRevoked:
         print(f"agent {args.name} is already revoked; nothing to do")
         return
     print(f"revoked the key for agent {args.name} (name stays reserved)")
+
+
+def _run_reject(args: argparse.Namespace, dsn: str, actor: str) -> None:
+    try:
+        asyncio.run(_reject(dsn, args.name, actor=actor))
+    except AgentNotRegistered:
+        _fail(f"no agent registered as {args.name!r}; nothing rejected")
+    except AgentNotPending as exc:
+        _fail(f"agent {args.name!r} is {exc.status}, not pending; only a pending agent is rejected")
+    print(f"rejected agent {args.name} (deleted; the name is free again)")
 
 
 _COMMANDS: dict[str, Callable[[argparse.Namespace, str, str], None]] = {
@@ -666,6 +721,7 @@ _COMMANDS: dict[str, Callable[[argparse.Namespace, str, str], None]] = {
     "list": _run_list,
     "revoke-admin": _run_revoke_admin,
     "revoke": _run_revoke,
+    "reject": _run_reject,
 }
 
 

@@ -58,6 +58,8 @@ class OffboardingStore(SuccessionStore):
             )
             if agent.status is AgentStatus.ACTIVE:
                 self._agents[step.name] = replace(agent, status=AgentStatus.REVOKED)
-        elif step.action in (OffboardAction.REVOKE, OffboardAction.REJECT):
+        elif step.action is OffboardAction.REVOKE:
             self._agents[step.name] = replace(agent, status=AgentStatus.REVOKED)
             self._drop_key_facts(step.name)
+        elif step.action is OffboardAction.REJECT:
+            self._delete_pending(step.name)
