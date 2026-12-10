@@ -72,6 +72,12 @@ class Registration:
     message: str
 
 
+def _refuse_to_revoke_pending(agent: Agent) -> None:
+    """A pending agent never had a key: it is rejected, not revoked (ADR 0188)."""
+    if agent.status in REJECTABLE:
+        raise InvalidAgentStatus(agent.name, agent.status, "revoke", "reject it instead")
+
+
 def _same_owner(stored: str | None, given: str | None) -> bool:
     """Alias equality: trimmed, case-insensitive; a missing alias equals only a missing alias."""
 
@@ -467,9 +473,9 @@ class AccessService:
         before = await self._store.get_agent(name)
         if before is None:
             raise UnknownAgent(f"unknown agent: {name}")
+        _refuse_to_revoke_pending(before)
         if before.status not in REVOCABLE:
-            hint = "reject it instead" if before.status in REJECTABLE else None
-            raise InvalidAgentStatus(name, before.status, "revoke", hint)
+            raise InvalidAgentStatus(name, before.status, "revoke")
         authenticator = self.require_authenticator()
         await self._store.revoke_agent(name)
         await authenticator.revoke_agent_key(name)
@@ -485,12 +491,14 @@ class AccessService:
         await self._audit(credential, AuditAction.AGENT_REJECT, name, detail)
 
     async def revocable(self, name: str, credential: Credential) -> bool:
-        """Whether ``revoke`` would revoke ``name`` now. Changes nothing, so a caller can refuse
-        before changing anything else."""
+        """Whether ``revoke`` would revoke ``name`` now: ``False`` if it is already revoked,
+        ``InvalidAgentStatus`` if it is pending, as ``revoke`` refuses it. Changes nothing, so a
+        caller can refuse before changing anything else."""
         require_admin(credential)
         agent = await self._store.get_agent(name)
         if agent is None:
             raise UnknownAgent(f"unknown agent: {name}")
+        _refuse_to_revoke_pending(agent)
         if agent.status not in REVOCABLE:
             return False
         self.require_authenticator()
