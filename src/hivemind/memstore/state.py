@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import datetime
 
 from hivemind.domain.access import (
@@ -72,9 +73,15 @@ class MemoryState:
         self._key_locked.pop(name, None)
 
     def _delete_pending(self, name: str) -> Agent:
-        """Rejection (ADR 0188): the pending record goes, with its key facts and the names it left
-        in a rename."""
+        """Rejection (ADRs 0188, 0189): the pending record goes, with its key facts, the names it
+        left in a rename and its place in fleet merge records."""
         self._drop_key_facts(name)
+        self._merges = [
+            replace(m, moved_agents=tuple(a for a in m.moved_agents if a != name))
+            if name in m.moved_agents
+            else m
+            for m in self._merges
+        ]
         self._former_names = {n: h for n, h in self._former_names.items() if h != name}
         return self._agents.pop(name)
 

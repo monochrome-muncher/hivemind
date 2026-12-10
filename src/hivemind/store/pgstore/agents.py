@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from datetime import datetime
+from functools import partial
 
 import asyncpg
 
-from hivemind.domain.access import Agent, AgentStatus, InvalidAgentStatus, TrustLevel, UnknownAgent
+from hivemind.domain.access import (
+    Agent,
+    AgentStatus,
+    FleetBusy,
+    InvalidAgentStatus,
+    TrustLevel,
+    UnknownAgent,
+)
 from hivemind.domain.agent_role import AgentRole
 from hivemind.domain.succession import AgentRetired
 from hivemind.store.credential_sql import DELETE_AGENT_KEYS
-from hivemind.store.pgstore.connection import PgConnections
+from hivemind.store.pgstore.connection import PgConnections, refuse_on_contention
 from hivemind.store.pgstore.fleet_guards import refuse_merged
 from hivemind.store.pgstore.rows import row_to_agent
 from hivemind.store.pgstore.successions import GET_SUCCESSION, LOCK_AGENT_ROWS
@@ -66,10 +75,16 @@ REVOKE_AGENT = (
 )
 
 # ADR 0188: the status guard is in the WHERE, so a racing activation wins cleanly. A pending agent
-# has no key, no memories and no succession; the names it left in a rename go with it.
+# has no key, no memories and no succession; `reject_pending` clears what else names it.
 REJECT_AGENT = "DELETE FROM agents WHERE name = $1 AND status = 'pending' RETURNING *"
 
 FORGET_FORMER_NAMES_OF = "DELETE FROM agent_former_names WHERE agent = $1"
+
+# A merge or move record names the agents it moved, and its undo moves them back by name.
+FORGET_MOVED_AGENT = (
+    "UPDATE fleet_merges SET moved_agents = array_remove(moved_agents, $1) "
+    "WHERE $1 = ANY(moved_agents)"
+)
 
 SET_AGENT_LEVEL = "UPDATE agents SET trust_level = $2 WHERE name = $1 RETURNING *"
 
@@ -80,13 +95,27 @@ SET_AGENT_ROLE = "UPDATE agents SET role = $2 WHERE name = $1"
 SET_AGENT_FLEET = "UPDATE agents SET home_fleet_id = $2 WHERE name = $1 RETURNING *"
 
 
+def _reject_contention() -> AbstractContextManager[None]:
+    """A lock timeout or a deadlock with a rename, another rejection or an offboarding (all update
+    merge records) is the retryable ``FleetBusy`` (ADR 0189)."""
+    return refuse_on_contention(
+        partial(FleetBusy, ""),
+        "the rejection waited too long for a lock; retry in a few seconds",
+        "the rejection deadlocked with a concurrent change; retry in a few seconds",
+    )
+
+
 async def reject_pending(conn: asyncpg.Connection, name: str) -> asyncpg.Record | None:
-    """Delete a pending agent with any stale key row and the names it left (ADR 0188), so a freed
-    name never inherits a credential. ``None`` when ``name`` is not pending."""
-    row = await conn.fetchrow(REJECT_AGENT, name)
-    if row is not None:
-        await conn.execute(DELETE_AGENT_KEYS, name)
-        await conn.execute(FORGET_FORMER_NAMES_OF, name)
+    """Delete a pending agent with any stale key row, the names it left and its place in fleet
+    merge records (ADRs 0188, 0189), so a freed name never inherits a credential or a merge's undo.
+    ``None`` when ``name`` is not pending; ``FleetBusy`` on lock contention. The caller holds the
+    agent's row or its name lock."""
+    with _reject_contention():
+        row = await conn.fetchrow(REJECT_AGENT, name)
+        if row is not None:
+            await conn.execute(DELETE_AGENT_KEYS, name)
+            await conn.execute(FORGET_FORMER_NAMES_OF, name)
+            await conn.execute(FORGET_MOVED_AGENT, name)
     return row
 
 
