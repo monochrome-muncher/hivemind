@@ -684,3 +684,15 @@ def test_the_bar_chart_axis_ticks_whole_counts_and_labels_days_without_crowding(
     assert got["week"] == [0, 1, 2, 3, 4, 5, 6]
     assert got["none"] == []
     assert got["one"] == [0]
+
+
+def test_a_pending_agent_is_rejected_through_the_reject_route_and_shows_its_note() -> None:
+    agents = (STATIC_DIR / "agents.js").read_text()
+    reject_dialog = agents.split("function rejectDialog", 1)[1].split("\nfunction ", 1)[0]
+    revoke_dialog = agents.split("function revokeDialog", 1)[1].split("\nfunction ", 1)[0]
+    assert "/reject`" in reject_dialog and "/revoke`" not in reject_dialog
+    assert "/revoke`" in revoke_dialog and "/reject`" not in revoke_dialog
+    assert "the name becomes free" in agents
+    assert "stays reserved — it cannot be registered again" not in agents
+    assert "agent.note" in agents.split("export function pendingQueue", 1)[1]
+    assert "agent.note" in (STATIC_DIR / "agent.js").read_text()

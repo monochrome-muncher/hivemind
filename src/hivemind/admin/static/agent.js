@@ -31,6 +31,7 @@ function profile(agent) {
     ["Trust level", agent.status === "pending" ? h("span", { class: "muted", text: "—" }) : levelBadge(agent.trust_level)],
     ["Home fleet", agent.home_fleet_id ? link(fleetName(agent.home_fleet_id), fleetHref(agent.home_fleet_id)) : "—"],
     ["Owner", agent.owner_alias ? link(agent.owner_alias, ownerHref(agent.owner_alias)) : "—"],
+    ...(agent.note ? [["Note", h("span", { class: "plain", text: agent.note })]] : []),
     ["Registered", h("span", { title: fmtTime(agent.created_at), text: agent.created_at ? fmtAgo(agent.created_at) : "—" })],
     ["Activated", h("span", { title: fmtTime(agent.activated_at), text: agent.activated_at ? fmtAgo(agent.activated_at) : "—" })],
   ];

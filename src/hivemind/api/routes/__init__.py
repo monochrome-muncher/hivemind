@@ -23,6 +23,7 @@ from hivemind.api.routes import (
     health,
     pins,
     portal,
+    portal_register,
 )
 from hivemind.api.routes.params import API_PREFIX
 
@@ -33,6 +34,7 @@ _AREAS_IN_ROUTE_ORDER = (
     feedback,
     agents,
     portal,
+    portal_register,
     admin_entries,
     admin_fleets,
     admin_cleanups,

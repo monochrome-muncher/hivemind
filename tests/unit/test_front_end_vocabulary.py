@@ -14,7 +14,7 @@ import pytest
 
 from hivemind.admin.app import STATIC_DIR as ADMIN_STATIC
 from hivemind.domain.access import SCOPE_FLEET, SCOPE_ORG, SCOPE_SELF, AgentStatus, TrustLevel
-from hivemind.domain.audit import AuditAction
+from hivemind.domain.audit import ActorKind, AuditAction
 from hivemind.domain.entry import EntryState, Kind
 from hivemind.domain.feedback import Verdict
 from hivemind.domain.fleet_phase import PhaseName
@@ -51,6 +51,10 @@ def test_the_audit_actions_are_the_audit_action_enum() -> None:
     assert isinstance(audit_actions, list)
     assert len(audit_actions) == len(set(audit_actions))
     assert set(audit_actions) == set(_values(AuditAction))
+
+
+def test_every_actor_kind_has_a_badge() -> None:
+    assert set(_admin("audit.js", "ACTOR_BADGES")) == set(_values(ActorKind))
 
 
 @pytest.mark.parametrize(

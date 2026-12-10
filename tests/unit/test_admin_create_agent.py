@@ -102,6 +102,7 @@ async def test_an_existing_name_is_refused_and_left_alone(status) -> None:
     if status == "active":
         await service.activate("jane-laptop", TrustLevel.LURKER, fleet_id, admin())
     elif status == "revoked":
+        await service.activate("jane-laptop", TrustLevel.LURKER, fleet_id, admin())
         await service.revoke("jane-laptop", admin())
     before = await store.get_agent("jane-laptop")
     with pytest.raises(NameTaken) as excinfo:

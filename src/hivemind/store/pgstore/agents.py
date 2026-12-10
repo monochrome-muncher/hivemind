@@ -9,6 +9,7 @@ import asyncpg
 from hivemind.domain.access import Agent, AgentStatus, InvalidAgentStatus, TrustLevel, UnknownAgent
 from hivemind.domain.agent_role import AgentRole
 from hivemind.domain.succession import AgentRetired
+from hivemind.store.credential_sql import DELETE_AGENT_KEYS
 from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.fleet_guards import refuse_merged
 from hivemind.store.pgstore.rows import row_to_agent
@@ -36,8 +37,8 @@ AGENT_NAME_LOCK = "SELECT pg_advisory_xact_lock(hashtext('hivemind:agent-name:' 
 
 # Never inserts a name an agent has left (ADR 0159), whatever the reads before it saw.
 INSERT_AGENT = (
-    "INSERT INTO agents (name, owner_alias, status, trust_level) "
-    "SELECT $1::text, $2::text, 'pending', 0 WHERE NOT EXISTS "
+    "INSERT INTO agents (name, owner_alias, status, trust_level, note) "
+    "SELECT $1::text, $2::text, 'pending', 0, $3::text WHERE NOT EXISTS "
     "(SELECT 1 FROM agent_former_names WHERE lower(name) = lower($1::text)) "
     "ON CONFLICT (name) DO NOTHING RETURNING *"
 )
@@ -61,9 +62,14 @@ ACTIVATE_AGENT = (
 )
 
 REVOKE_AGENT = (
-    "UPDATE agents SET status = 'revoked' "
-    "WHERE name = $1 AND status IN ('pending', 'active') RETURNING *"
+    "UPDATE agents SET status = 'revoked' WHERE name = $1 AND status = 'active' RETURNING *"
 )
+
+# ADR 0188: the status guard is in the WHERE, so a racing activation wins cleanly. A pending agent
+# has no key, no memories and no succession; the names it left in a rename go with it.
+REJECT_AGENT = "DELETE FROM agents WHERE name = $1 AND status = 'pending' RETURNING *"
+
+FORGET_FORMER_NAMES_OF = "DELETE FROM agent_former_names WHERE agent = $1"
 
 SET_AGENT_LEVEL = "UPDATE agents SET trust_level = $2 WHERE name = $1 RETURNING *"
 
@@ -74,8 +80,20 @@ SET_AGENT_ROLE = "UPDATE agents SET role = $2 WHERE name = $1"
 SET_AGENT_FLEET = "UPDATE agents SET home_fleet_id = $2 WHERE name = $1 RETURNING *"
 
 
+async def reject_pending(conn: asyncpg.Connection, name: str) -> asyncpg.Record | None:
+    """Delete a pending agent with any stale key row and the names it left (ADR 0188), so a freed
+    name never inherits a credential. ``None`` when ``name`` is not pending."""
+    row = await conn.fetchrow(REJECT_AGENT, name)
+    if row is not None:
+        await conn.execute(DELETE_AGENT_KEYS, name)
+        await conn.execute(FORGET_FORMER_NAMES_OF, name)
+    return row
+
+
 class AgentStore(PgConnections):
-    async def register_agent(self, name: str, owner_alias: str | None = None) -> Agent:
+    async def register_agent(
+        self, name: str, owner_alias: str | None = None, note: str | None = None
+    ) -> Agent:
         """Register an agent idempotently (SPEC §12.3): an existing record, a racing duplicate
         or a case-only variant comes back unchanged (ADRs 0039, 0045), as does the agent that
         left the name behind in a rename (ADR 0159); a new one is ``pending``."""
@@ -88,7 +106,7 @@ class AgentStore(PgConnections):
                     if row is None:
                         row = await conn.fetchrow(FORMER_NAME_HOLDER, name)
                     if row is None:
-                        row = await conn.fetchrow(INSERT_AGENT, name, owner_alias)
+                        row = await conn.fetchrow(INSERT_AGENT, name, owner_alias, note)
                     if row is None:
                         # A concurrent registration won: return its record.
                         row = await conn.fetchrow(GET_AGENT, name)
@@ -132,14 +150,26 @@ class AgentStore(PgConnections):
         return row_to_agent(row)
 
     async def revoke_agent(self, name: str) -> Agent:
-        """Flip a pending or active agent to ``revoked``; ``InvalidAgentStatus`` if already
-        revoked."""
+        """Flip an active agent to ``revoked``; ``InvalidAgentStatus`` if it is pending (rejected
+        instead, ADR 0188) or already revoked."""
         async with self._connection() as conn:
             row = await conn.fetchrow(REVOKE_AGENT, name)
             if row is None:
                 await self._raise_for_status(conn, name, "revoke")
         if row is None:
             raise RuntimeError(f"agent {name!r} vanished between flip and read")
+        return row_to_agent(row)
+
+    async def reject_agent(self, name: str) -> Agent:
+        """Delete a pending agent and the names it left, freeing them (ADR 0188);
+        ``InvalidAgentStatus`` if it is not pending."""
+        async with self._transaction() as conn:
+            await conn.execute(AGENT_NAME_LOCK, name)
+            row = await reject_pending(conn, name)
+            if row is None:
+                await self._raise_for_status(conn, name, "reject")
+        if row is None:
+            raise RuntimeError(f"agent {name!r} vanished between delete and read")
         return row_to_agent(row)
 
     @staticmethod

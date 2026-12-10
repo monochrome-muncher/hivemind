@@ -170,7 +170,8 @@ to 8 are optional:
    Ingress, `hivemind-admin-api`. It keeps three things off the internet:
    the admin REST surface (`/v1/admin/*` and the admin-only
    `/v1/metrics`), the agent portal's routes (`/v1/portal/*`, which the
-   portal calls in-cluster, §9) and the unauthenticated Prometheus target
+   portal calls in-cluster, §9, and which include the one route that takes
+   no key) and the unauthenticated Prometheus target
    (`/metrics`; scrape the pods directly). It answers 403 to every source
    outside its `allowlist-source-range` (default `127.0.0.1/32`, which
    admits nobody). Operators use the admin panel (§8) or
@@ -345,6 +346,9 @@ SPEC §12.5.)
   `POST /v1/admin/agents/{name}/activate` (or the admin panel).
   Activating an agent that is still `active` is refused (409), because
   each agent has one key, so revoke first. (ADRs 0012 and 0028)
+- **A pending agent you will not activate:** run `hivemind-keys reject
+  --name <agent>`. It deletes the registration and frees the name; a
+  pending agent has no key to revoke. (ADR 0188)
 - **Blast radius:** only that agent's verbs (its writes, reads and
   feedback).
 - **Verify:** the agent's next request gets a 401 with the old key and
@@ -685,8 +689,9 @@ The admin panel is a browser front end for the admin surface. With it you
 can do the following.
 
 - See a "Needs you" row on the Overview. (ADR 0121)
-- Work the pending-agent queue, and activate an agent with its key shown
-  once.
+- Work the pending-agent queue (registrations and the portal's key
+  requests, with their notes), and activate an agent with its key shown
+  once, or reject it, which deletes it and frees the name. (ADR 0188)
 - Create an agent for its owner. (ADR 0120)
 - Manage agents:
   - replace a key (ADR 0108);
@@ -792,6 +797,19 @@ They can also:
 - lock a leaked key;
 - clean up the agent's own work over a time window, with undo (ADR 0118).
 
+The sign-in screen also has a **Request an agent key** button for someone
+who has no key yet (ADR 0188). The form takes their name (kept as the owner
+alias), the agent's name and a note on which part of the organization the
+agent is for. It calls `POST /v1/portal/register`, which needs **no key**
+and makes the same `pending` agent an org-key registration makes. The admin
+sees the request, with its note, under "Waiting for activation" in the
+admin panel and either activates it (and hands the key over as in §8) or
+rejects it, which deletes the request and frees the name. The portal never
+shows a key. There is no setting and no request cap: the route is on
+whenever the portal is. Because it takes no key, `/v1/portal/*` must stay
+off the public Ingress; the example `hivemind-admin-api` Ingress already
+keeps it behind its source ranges.
+
 All of it is audited with `via: "portal"`. Admin and org keys are turned
 away (§8 is for the admin key), and portal searches are left out of the
 search counters. The root [README](README.md) describes it from a user's
@@ -856,13 +874,15 @@ portal's own routes: `GET /v1/portal/entries`, `POST /v1/portal/search`,
 `PUT`/`DELETE /v1/portal/entries/{id}/pin`, `POST /v1/portal/cleanup`,
 `GET /v1/portal/cleanups`, `POST /v1/portal/cleanups/{id}/undo`,
 `GET /v1/portal/history`, `GET /v1/portal/fleet-activity` (the home
-page's chart), `GET /v1/portal/tags` (the Tags page) and
-`POST /v1/portal/key/lock`. Anything else is a 404 from the portal itself,
-including the data plane's writes and its counted search. Headers,
-caching and logging are as for the panel: `X-API-Key`, `Content-Type`
-and `Accept` only, `Cache-Control: no-store`, no header or body logged,
-and `GET /healthz` as its own probe. The portal serves the panel's shared
-front-end modules by exact name and none of its other files. (ADR 0091)
+page's chart), `GET /v1/portal/tags` (the Tags page),
+`POST /v1/portal/key/lock` and `POST /v1/portal/register` (the key
+request, the one call that needs no key). Anything else is a 404 from the
+portal itself, including the data plane's writes and its counted search.
+Headers, caching and logging are as for the panel: `X-API-Key`,
+`Content-Type` and `Accept` only, `Cache-Control: no-store`, no header or
+body logged, and `GET /healthz` as its own probe. The portal serves the
+panel's shared front-end modules by exact name and none of its other
+files. (ADR 0091)
 
 ## 10. Monitoring
 

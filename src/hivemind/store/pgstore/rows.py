@@ -217,6 +217,7 @@ def row_to_agent(row: asyncpg.Record) -> Agent:
         key_created_at=row.get("key_created_at"),
         key_locked_at=row.get("key_locked_at"),
         role=AgentRole(role) if (role := row.get("role")) is not None else None,
+        note=row.get("note"),
     )
 
 

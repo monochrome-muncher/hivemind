@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any
 
 from hivemind.domain.access import (
+    REJECTABLE,
     REVOCABLE,
     SCOPE_FLEET,
     SCOPE_RANK,
@@ -34,7 +35,7 @@ from hivemind.domain.access import (
     writable_scopes,
 )
 from hivemind.domain.agent_role import AgentRole
-from hivemind.domain.audit import AuditAction, AuditFilters, AuditRecord
+from hivemind.domain.audit import ActorKind, AuditAction, AuditEvent, AuditFilters, AuditRecord
 from hivemind.domain.fleet_phase import FleetPhase, PhaseName
 from hivemind.domain.validation import (
     RESERVED_AGENT_NAMES,  # noqa: F401  (re-exported: ADR 0033 names, ADR 0040 rules)
@@ -42,6 +43,7 @@ from hivemind.domain.validation import (
     canonical_uuid,
     utcnow,
     validate_agent_name,
+    validate_agent_request_note,
     validate_fleet_name,
     validate_owner_alias,
 )
@@ -50,7 +52,15 @@ from hivemind.services.audit import actor_kind_of, record_admin_action, with_for
 from hivemind.services.errors import NameTaken, PermissionDenied
 from hivemind.services.guards import require_admin, require_own_agent
 
-_NAME_TAKEN = "agent name is already taken (names are never reused; pick another name)"
+_NAME_TAKEN = (
+    "agent name is already taken (a name an agent holds or has left stays reserved; "
+    "pick another name)"
+)
+
+
+def _require_owner_alias(owner_alias: str) -> None:
+    if not owner_alias.strip():
+        raise InvalidInput("owner_alias is required")
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +99,7 @@ def _status_message(status: AgentStatus, *, new: bool = False) -> str:
             "(it is issued once, at activation). Registering again does nothing."
         )
     return (
-        "this registration was revoked (rejected) by an admin. The name stays reserved: "
+        "this agent was revoked by an admin. The name stays reserved: "
         "ask your admin, or register under a different name."
     )
 
@@ -138,6 +148,33 @@ class AccessService:
             self._require_org(credential)
         else:
             self._require_org_or_admin(credential)
+        registration = await self._register(name, owner_alias, note=None)
+        if not registration.already_registered:
+            # Only new registrations are audited (ADR 0046); the alias is a claim, not a verified
+            # identity.
+            await self._audit(
+                credential,
+                AuditAction.AGENT_REGISTER,
+                name,
+                {"owner_alias": owner_alias} if owner_alias is not None else None,
+            )
+        return registration
+
+    async def request_key(self, name: str, owner_alias: str, note: str | None) -> Registration:
+        """A key request from the agent portal (ADR 0188): the registration an org key makes, from a
+        caller with no key. The owner alias is required, the note says which part of the
+        organization the agent is for. It is a claim like any alias: the admin decides at
+        activation, and the key is handed over outside this call."""
+        _require_owner_alias(owner_alias)
+        registration = await self._register(name, owner_alias, validate_agent_request_note(note))
+        if not registration.already_registered:
+            detail = {"via": "portal", "owner_alias": owner_alias}
+            await self._store.record_audit(
+                AuditEvent(ActorKind.PORTAL, "portal", AuditAction.AGENT_REGISTER, name, detail)
+            )
+        return registration
+
+    async def _register(self, name: str, owner_alias: str | None, note: str | None) -> Registration:
         validate_agent_name(name)  # ADR 0040: format + reserved names
         validate_owner_alias(owner_alias)
         existing = await self._store.get_agent(name)
@@ -145,18 +182,10 @@ class AccessService:
             if not _same_owner(existing.owner_alias, owner_alias):
                 raise NameTaken(_NAME_TAKEN)
             return Registration(existing, True, _status_message(existing.status))
-        agent = await self._store.register_agent(name, owner_alias)
+        agent = await self._store.register_agent(name, owner_alias, note)
         # A racing registrant won, or ``name`` is a case variant of an existing one (ADR 0045).
         if agent.name != name or not _same_owner(agent.owner_alias, owner_alias):
             raise NameTaken(_NAME_TAKEN)
-        # Only new registrations are audited (ADR 0046); the alias is a claim, not a verified
-        # identity.
-        await self._audit(
-            credential,
-            AuditAction.AGENT_REGISTER,
-            name,
-            {"owner_alias": owner_alias} if owner_alias is not None else None,
-        )
         return Registration(agent, False, _status_message(agent.status, new=True))
 
     async def _require_fleet(self, fleet_id: str) -> None:
@@ -212,8 +241,7 @@ class AccessService:
         require_admin(credential)
         validate_agent_name(name)
         validate_owner_alias(owner_alias)
-        if not owner_alias.strip():
-            raise InvalidInput("owner_alias is required")
+        _require_owner_alias(owner_alias)
         self.require_authenticator()  # dev mode has no keys to issue: fail before any write
         await self._require_fleet(home_fleet_id)
         existing = await self._store.get_agent(name)
@@ -432,18 +460,29 @@ class AccessService:
         return agent
 
     async def revoke(self, name: str, credential: Credential) -> None:
-        """Revoke an agent (ADRs 0012, 0028): status first (its key stops authenticating, ADR 0039),
-        then the key row. A pending agent's registration is rejected; the name stays reserved."""
+        """Revoke an active agent (ADRs 0012, 0028): status first (its key stops authenticating, ADR
+        0039), then the key row. A pending agent is rejected instead (ADR 0188):
+        ``InvalidAgentStatus``."""
         require_admin(credential)
         before = await self._store.get_agent(name)
         if before is None:
             raise UnknownAgent(f"unknown agent: {name}")
         if before.status not in REVOCABLE:
-            raise InvalidAgentStatus(name, before.status, "revoke")
+            hint = "reject it instead" if before.status in REJECTABLE else None
+            raise InvalidAgentStatus(name, before.status, "revoke", hint)
         authenticator = self.require_authenticator()
         await self._store.revoke_agent(name)
         await authenticator.revoke_agent_key(name)
         await self._audit(credential, AuditAction.AGENT_REVOKE, name, {"from": before.status.value})
+
+    async def reject(self, name: str, credential: Credential) -> None:
+        """Reject a pending registration (ADR 0188): the record is deleted, so the name and any name
+        it left in a rename can be registered again. The audit row is the only trace. An
+        activation that won the race stands: ``InvalidAgentStatus``."""
+        require_admin(credential)
+        agent = await self._store.reject_agent(name)
+        detail = {"owner_alias": agent.owner_alias} if agent.owner_alias is not None else None
+        await self._audit(credential, AuditAction.AGENT_REJECT, name, detail)
 
     async def revocable(self, name: str, credential: Credential) -> bool:
         """Whether ``revoke`` would revoke ``name`` now. Changes nothing, so a caller can refuse

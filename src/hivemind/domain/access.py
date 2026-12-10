@@ -40,7 +40,8 @@ _TRUST_LEVEL_LABELS = {
 
 
 class AgentStatus(StrEnum):
-    """Lifecycle of a registered agent (ADRs 0012, 0028); a revoked name stays reserved."""
+    """Lifecycle of a registered agent (ADRs 0012, 0028); a revoked name stays reserved. A pending
+    registration that is rejected is deleted instead, which frees its name (ADR 0188)."""
 
     PENDING = "pending"
     ACTIVE = "active"
@@ -49,7 +50,8 @@ class AgentStatus(StrEnum):
 
 # The lifecycle transitions (ADR 0028): the statuses each verb may start from.
 ACTIVATABLE = frozenset({AgentStatus.PENDING, AgentStatus.REVOKED})
-REVOCABLE = frozenset({AgentStatus.PENDING, AgentStatus.ACTIVE})
+REVOCABLE = frozenset({AgentStatus.ACTIVE})
+REJECTABLE = frozenset({AgentStatus.PENDING})
 
 
 class UnknownAgent(KeyError):
@@ -124,8 +126,9 @@ class StoreUnavailable(TimeoutError):
 class InvalidAgentStatus(Exception):
     """A lifecycle verb was applied to an agent in a status it cannot start from (ADR 0028)."""
 
-    def __init__(self, name: str, status: AgentStatus, verb: str) -> None:
-        super().__init__(f"cannot {verb} agent {name!r}: it is {status.value}")
+    def __init__(self, name: str, status: AgentStatus, verb: str, hint: str | None = None) -> None:
+        suffix = f" ({hint})" if hint else ""
+        super().__init__(f"cannot {verb} agent {name!r}: it is {status.value}{suffix}")
         self.name = name
         self.status = status
         self.verb = verb
@@ -229,6 +232,9 @@ class Agent:
     # When the key was locked from the portal; ``None`` = usable or no key.
     key_locked_at: datetime | None = None
     role: AgentRole | None = None
+    # What the requester said about the agent when asking for its key in the portal (ADR 0188);
+    # for the admin only, never in an agent's own view.
+    note: str | None = None
 
 
 def is_idle(agent: Agent, now: datetime, idle_days: int) -> bool:

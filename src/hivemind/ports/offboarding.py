@@ -25,7 +25,7 @@ class OffboardingPort(Protocol):
         and the plan is applied whole or not at all.
 
         ``mode`` ``retire``: each active or revoked agent is retired to ``successor`` as
-        ``retire_agent`` does, a pending one is rejected. ``revoke``: active agents are revoked,
+        ``retire_agent`` does, a pending one is rejected (deleted, ADR 0188). ``revoke``: active agents are revoked,
         pending ones rejected, ``successor`` is ``None``. Agents already revoked (or retired) are
         skipped. An agent that is retired yet active (an older pod re-activated it) is revoked under its
         succession in both modes. Returns one step per agent, by name. ``UnknownOwner``; ``UnknownAgent``

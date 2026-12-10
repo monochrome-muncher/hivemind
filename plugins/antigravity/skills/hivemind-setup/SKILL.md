@@ -258,8 +258,13 @@ status (plus a message):
 - **active**: the admin has activated it. Ask the user whether they
   already have the agent key from the admin ("ask your admin for the agent
   key" if not); if so, go to step 3.
-- **revoked**: the admin rejected or revoked it. Tell the user, ask the
-  admin, and only then choose a new name (names are never reused).
+- **revoked**: the admin revoked it. Tell the person, ask the admin, and
+  only then choose a new name (a revoked name stays reserved).
+
+If the answer is a **new** registration (`already_registered` false) for a
+name you registered before, the admin rejected the earlier one: a rejection
+deletes the registration and frees the name. Do not keep registering. Tell
+the person, and have them ask the admin before going on.
 
 A `name_conflict` error means the name belongs to someone else, or you
 gave a different (or no) owner alias for it: if the user is sure the name

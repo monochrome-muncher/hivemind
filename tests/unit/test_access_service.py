@@ -113,8 +113,9 @@ async def test_reregister_active_same_alias_points_at_the_admin_for_the_key() ->
 
 
 async def test_reregister_revoked_says_to_ask_the_admin_or_rename() -> None:
-    service, _, _ = make_service()
+    service, _, store = make_service()
     await service.register("alice", org_credential(), owner_alias="john")
+    await _activate_alice(service, store)
     await service.revoke("alice", admin_credential())
     again = await service.register("alice", org_credential(), owner_alias="john")
     assert "revoked" in again.message and "different name" in again.message
@@ -128,6 +129,7 @@ async def test_reregister_with_another_alias_is_a_bare_name_taken(status, other_
     if status == "active":
         await _activate_alice(service, store)
     elif status == "revoked":
+        await _activate_alice(service, store)
         await service.revoke("alice", admin_credential())
     with pytest.raises(NameTaken) as excinfo:
         await service.register("alice", org_credential(), owner_alias=other_alias)

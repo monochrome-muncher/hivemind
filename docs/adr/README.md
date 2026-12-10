@@ -22,7 +22,7 @@ is unused.
 | [0009](0009-pg-backed-mcp-runner-with-per-agent-credentials.md) | Postgres-backed MCP runner with per-agent credentials | Amended by 0012, 0042 |
 | [0010](0010-hostable-multi-agent-streamable-http-mcp-runner-with-per-request-credentials.md) | Hostable, multi-agent streamable-HTTP MCP runner with per-request credentials | Amended by 0026, 0042 |
 | [0011](0011-fleets-and-trust-levels.md) | Fleets and trust levels: home-fleet scoping with a four-level privilege ladder | Accepted; amended by 0107, 0109, 0112, 0113, 0122 |
-| [0012](0012-shared-org-key-with-admin-issued-agent-keys.md) | Shared org key with admin-issued agent keys | Partly superseded by 0031, 0039 |
+| [0012](0012-shared-org-key-with-admin-issued-agent-keys.md) | Shared org key with admin-issued agent keys | Partly superseded by 0031, 0039; amended by 0188 |
 | [0013](0013-forward-migration-path-with-schema-migrations-tracking.md) | Forward-migration path: idempotent re-apply + schema_migrations tracking | Superseded by 0020 |
 | [0014](0014-bounded-retries-on-the-embedder-call.md) | Bounded retries on the embedder call | Amended by 0041 |
 | [0015](0015-default-embedding-dimension-1024-with-loud-dim-mismatch-guard.md) | Default embedding dimension 1024, with a loud dim-mismatch guard | Accepted |
@@ -38,7 +38,7 @@ is unused.
 | [0025](0025-hnsw-vector-index-approximate-nearest-neighbours.md) | An HNSW index on `entries.embedding`: approximate, not exact, nearest neighbours | Accepted |
 | [0026](0026-two-app-tier-replicas-for-availability.md) | Two app-tier replicas per runner, for availability — not throughput | Accepted |
 | [0027](0027-audit-log-of-admin-actions.md) | An append-only audit log of admin actions, with two actor kinds | Amended by 0028, 0046, 0076, 0095, 0119, 0141 |
-| [0028](0028-revoked-agent-status-and-an-activation-guard.md) | A `revoked` agent status, and activation only from `pending` or `revoked` | Refined by 0039; note on 0108 (replace a key in one step) |
+| [0028](0028-revoked-agent-status-and-an-activation-guard.md) | A `revoked` agent status, and activation only from `pending` or `revoked` | Refined by 0039; note on 0108 (replace a key in one step); reject amended by 0188 |
 | [0029](0029-admin-panel-runner-with-a-browser-held-key.md) | The admin panel: a static UI and an allowlisted proxy, with the key held in the browser | Amended by 0080, 0091; the agent portal (0095) is built the same way |
 | [0030](0030-hive-whoami-lets-an-agent-see-its-own-standing.md) | `hive_whoami`: an agent can read its own standing | Accepted; amended by 0113, 0114 |
 | [0031](0031-one-key-per-request-and-what-org-key-rotation-stops.md) | One key per request; rotating the org key closes registration, nothing more | Refined by 0039 |
@@ -48,7 +48,7 @@ is unused.
 | [0035](0035-incognito-sessions.md) | Incognito sessions: one signal, the harness's own off switch, and marked local notes | Accepted |
 | [0036](0036-foreign-entries-use-dont-relay.md) | Foreign entries: use, don't relay — an agent rule, not a server rule | Accepted |
 | [0037](0037-readiness-is-shallow-the-database-probe-is-separate.md) | Readiness is shallow; the database probe is a separate endpoint | Accepted |
-| [0039](0039-key-lifecycle-is-atomic-and-registration-is-owned.md) | Key lifecycle is atomic, keys are unique by schema, and a registration is owned by its alias | Accepted |
+| [0039](0039-key-lifecycle-is-atomic-and-registration-is-owned.md) | Key lifecycle is atomic, keys are unique by schema, and a registration is owned by its alias | Accepted; amended by 0188 |
 | [0040](0040-input-bounds-and-agent-name-rules.md) | Input bounds, NUL rejection and agent-name rules | Amended by 0045, 0159 (a name an agent left in a rename stays reserved) |
 | [0041](0041-provider-call-deadline-jitter-and-typed-embedder-errors.md) | Provider calls: an overall deadline, jittered backoff, and typed embedder errors | Amended by 0048 |
 | [0042](0042-mcp-credential-is-reverified-per-call-and-fails-closed.md) | The MCP credential is re-verified on every call and a missing one fails closed | Accepted |
@@ -104,7 +104,7 @@ is unused.
 | [0092](0092-admin-fleet-pins.md) | The admin panel shows each fleet's pins | Accepted; admin-only, read-only; withdrawn pins left out per 0096 |
 | [0093](0093-admin-flag-backlog.md) | The admin panel lists the flag backlog, oldest flag first | Accepted; admin-only, observation-only |
 | [0094](0094-admin-csv-export.md) | The admin panel exports its lists as CSV | Accepted; front end only |
-| [0095](0095-agent-portal.md) | The agent portal: a browser front end for agent-key holders | Accepted; amended by 0113, 0114, 0115, 0116, 0117, 0118, 0138 (relied on), 0139 (explain ranking), 0140 (filters), 0165 (fleet activity); extended by 0123 (history) |
+| [0095](0095-agent-portal.md) | The agent portal: a browser front end for agent-key holders | Accepted; amended by 0113, 0114, 0115, 0116, 0117, 0118, 0188 (key request), 0138 (relied on), 0139 (explain ranking), 0140 (filters), 0165 (fleet activity); extended by 0123 (history) |
 | [0096](0096-contributors-pin.md) | Contributors pin, three pins each, and a withdrawn entry leaves the briefing | Accepted; amended by 0113; touched by 0107 |
 | [0097](0097-query-instruction-for-instruction-aware-embedders.md) | A query instruction for instruction-aware embedders, on the query side only | Accepted; on by default, empty value turns it off |
 | [0098](0098-relied-on-changed-list-filter.md) | A `relied_on_changed` filter for entries an agent rated helpful that have since changed | Accepted; display and filter only |
@@ -197,3 +197,4 @@ is unused.
 | [0185](0185-key-profiles-read-the-hivemind-entry.md) | `hivemind-as` parses OpenCode and KiloCode config (JSONC, `{env:}` as the harness expands it) and refuses only when an `mcp.hivemind` entry's `Authorization`, `X-Api-Key` or local `HIVEMIND_API_KEY` is not `{env:HIVEMIND_API_KEY}`, or the file is one it cannot read safely | Accepted; amends 0178 |
 | [0186](0186-hermes-incognito-default-profile-only.md) | `hivemind-incognito hermes` refuses a named Hermes profile, because the host-wide gateway resolves its variables from the profile's own `.env`, never from the launch | Accepted; amends 0035 |
 | [0187](0187-codex-remote-app-server-refused.md) | `hivemind-as` and `hivemind-incognito` refuse a Codex `--remote` app server, which runs the session with its own key and config | Accepted; amends 0177 |
+| [0188](0188-request-an-agent-key-from-the-portal-and-rejecting-frees-the-name.md) | The portal's sign-in screen requests an agent key (`POST /v1/portal/register`, no key, an owner alias and a note kept on the agent for the admin); rejecting a pending agent deletes it and frees its name, and `revoke` refuses a pending one | Accepted; amends 0095, 0028, 0012, 0039 |

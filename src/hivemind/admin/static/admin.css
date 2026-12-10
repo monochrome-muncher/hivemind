@@ -335,6 +335,7 @@ tr.merged-fleet td { color: var(--muted); }
 textarea { resize: vertical; width: 100%; }
 .strong { font-weight: 600; }
 .plain { white-space: pre-wrap; overflow-wrap: anywhere; }
+.request-note { color: var(--muted); max-width: 52ch; margin-top: 2px; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .note { padding: 0 2px 12px; }
 a.link, .link { color: var(--accent-strong); text-decoration: none; }

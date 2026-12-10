@@ -2,7 +2,7 @@
 
 Builds on [ADR 0113](0113-retire-an-agent-with-a-successor.md) (retire an agent with a successor), [ADR 0012](0012-shared-org-key-with-admin-issued-agent-keys.md) (revocation) and [ADR 0122](0122-admin-corrects-an-agents-owner-alias.md) (the owner alias). Touches [ADR 0027](0027-audit-log-of-admin-actions.md). Adds SPEC §5.1 `POST /v1/admin/owners/{alias}/offboard`, the §12.1 note on offboarding and a page to the admin panel.
 
-Status: Accepted.
+Status: Accepted. Amended by [ADR 0188](0188-request-an-agent-key-from-the-portal-and-rejecting-frees-the-name.md): a pending agent is now rejected, which deletes it and frees its name, instead of being revoked; the audit row is `agent.reject` with `offboarded_owner` and `owner_alias`.
 
 ## Context
 

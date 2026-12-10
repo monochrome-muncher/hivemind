@@ -78,3 +78,5 @@ cbcbbbdfcf9dae638b577966e5691f69362774721446c6d63bf62f7b9019c5e4  0037.tags-in-k
 f6c7900fae50cfedf7a35e5ca1adbd5436c0651cdac9f27fc2fe74e095d8d83d  0037.tags-in-keyword-index.rollback.sql
 c5cf0b447933fbc3a9f4847742eb7f84b67ff964760af9a6d06630d222a4ee9c  0038.status-tags-lowercase.sql
 7d93f84e049cec3b9abeb60cd870f929ff48017db05f75f4844d56dc0923f582  0038.status-tags-lowercase.rollback.sql
+bee77fdde52ce9d6aaae9d38030290588d8507033ea06f9b2ae9b05c67479b18  0039.agent-key-requests.sql
+ee7b086f8deebe93a9cb9e0354989205b59a5a3e0d33b75d4ca5999a1046b0b0  0039.agent-key-requests.rollback.sql

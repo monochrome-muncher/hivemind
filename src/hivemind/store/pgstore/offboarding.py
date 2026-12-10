@@ -17,7 +17,7 @@ from hivemind.domain.offboarding import (
     require_fitting,
 )
 from hivemind.store.inheritance import INHERITED_FROM
-from hivemind.store.pgstore.agents import REVOKE_AGENT
+from hivemind.store.pgstore.agents import REVOKE_AGENT, reject_pending
 from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.rows import row_to_agent
 from hivemind.store.pgstore.successions import INSERT_SUCCESSION, REVOKE_ACTIVE_AGENT
@@ -73,5 +73,7 @@ async def _apply(
     if step.action is OffboardAction.RETIRE:
         await conn.execute(INSERT_SUCCESSION, step.name, successor, by)
         await conn.execute(REVOKE_ACTIVE_AGENT, step.name)
-    elif step.action in (OffboardAction.REVOKE, OffboardAction.REJECT):
+    elif step.action is OffboardAction.REVOKE:
         await conn.execute(REVOKE_AGENT, step.name)
+    elif step.action is OffboardAction.REJECT:
+        await reject_pending(conn, step.name)

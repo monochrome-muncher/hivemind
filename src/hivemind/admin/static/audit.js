@@ -8,7 +8,7 @@ import { openEntry } from "./drawer.js";
 import { column } from "./csv.js";
 
 export const AUDIT_ACTIONS = [
-  "agent.register", "agent.activate", "agent.trust_level_set", "agent.home_fleet_set", "agent.owner_set", "agent.rename", "agent.role_set", "agent.role_clear", "agent.revoke",
+  "agent.register", "agent.activate", "agent.trust_level_set", "agent.home_fleet_set", "agent.owner_set", "agent.rename", "agent.role_set", "agent.role_clear", "agent.revoke", "agent.reject",
   "fleet.create", "fleet.rename", "fleet.phase_set", "fleet.phase_clear", "fleet.merge", "fleet.unmerge", "fleet.move_agents", "fleet.move_undo", "org_key.rotate", "entry.withdraw", "entry.restore", "entry.redact", "entry.move_to_self", "entry.pin", "entry.unpin",
   "admin_key.issue", "admin_key.revoke", "agent_key.issue", "agent_key.replace", "agent_key.lock",
   "agent.cleanup", "agent.cleanup_undo", "agent.retire", "agent.retire_undo",
@@ -21,6 +21,15 @@ export const ENTRY_ROW_ACTIONS = ["entry.withdraw", "entry.restore", "entry.reda
 export const FLEET_PHASE_ACTIONS = ["fleet.phase_set", "fleet.phase_clear"];
 // Rows whose target is the source fleet and whose detail names a target fleet.
 export const FLEET_ROW_ACTIONS = ["fleet.merge", "fleet.unmerge", "fleet.move_agents", "fleet.move_undo"];
+
+// One badge per actor kind: how far the actor column can be trusted.
+export const ACTOR_BADGES = {
+  admin_key: { cls: "badge badge-level", title: "a verified admin key, recorded by fingerprint", text: "admin key" },
+  org_key: { cls: "badge badge-muted", title: "a registration with the shared org key: the fingerprint names the key, not who used it", text: "org key" },
+  agent_key: { cls: "badge badge-level", title: "an agent's own key, recorded by its verified name", text: "agent key" },
+  cli: { cls: "badge badge-muted", title: "hivemind-keys CLI: the actor name is typed by the operator and not verified", text: "cli · unverified" },
+  portal: { cls: "badge badge-muted", title: "an unauthenticated key request from the agent portal: the alias is typed by the requester and not verified", text: "portal · unverified" },
+};
 
 export const AUDIT_HEADERS = ["When", "Kind", "Actor", "Action", "Target", "Detail"];
 
@@ -70,16 +79,8 @@ export function auditRow(nameOf) {
     return Object.keys(d).length ? JSON.stringify(d) : "";
   };
   const actorBadge = (kind) => {
-    if (kind === "cli") {
-      return h("span", { class: "badge badge-muted", title: "hivemind-keys CLI: the actor name is typed by the operator and not verified", text: "cli · unverified" });
-    }
-    if (kind === "org_key") {
-      return h("span", { class: "badge badge-muted", title: "a registration with the shared org key: the fingerprint names the key, not who used it", text: "org key" });
-    }
-    if (kind === "agent_key") {
-      return h("span", { class: "badge badge-level", title: "an agent's own key, recorded by its verified name", text: "agent key" });
-    }
-    return h("span", { class: "badge badge-level", title: "a verified admin key, recorded by fingerprint", text: "admin key" });
+    const { cls, title, text } = ACTOR_BADGES[kind] || ACTOR_BADGES.admin_key;
+    return h("span", { class: cls, title, text });
   };
   const row = (r) => h("tr", {},
     h("td", { class: "nowrap", title: r.occurred_at, text: fmtTime(r.occurred_at) }),

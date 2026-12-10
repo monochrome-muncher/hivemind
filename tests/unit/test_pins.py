@@ -517,6 +517,8 @@ async def test_a_revoked_reporters_verdict_does_not_flag() -> None:
     clock = make_clock()
     store = MemoryStore(clock)
     await store.register_agent("ghost", None)
+    fleet = await store.create_fleet("ghost-fleet")
+    await store.activate_agent("ghost", trust_level=TrustLevel.LURKER, home_fleet_id=fleet.id)
     entry = await _write(store, LEAD, "use runner pool A")
     await hive_pin(mcp_app(store, LEAD), entry)
     clock.advance_days(1)

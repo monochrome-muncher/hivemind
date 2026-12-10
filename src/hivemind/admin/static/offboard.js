@@ -7,7 +7,7 @@ import { api, guarded, h, state, toast, openModal, closeModal, plural, table, ty
 export const ACTION_TEXT = {
   retire: (a, successor) => `Retire to ${successor}`,
   revoke: () => "Revoke",
-  reject: () => "Reject the registration",
+  reject: () => "Reject the request (the name becomes free)",
   skip: (a) => `Skip: ${a.reason}`,
 };
 

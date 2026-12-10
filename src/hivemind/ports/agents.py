@@ -17,9 +17,11 @@ from hivemind.domain.agent_role import AgentRole
 class AgentPort(Protocol):
     """Agent registration and attributes."""
 
-    async def register_agent(self, name: str, owner_alias: str | None = None) -> Agent:
+    async def register_agent(
+        self, name: str, owner_alias: str | None = None, note: str | None = None
+    ) -> Agent:
         """Register idempotently: an existing agent comes back unchanged, a new one is ``pending``
-        (level 0, no fleet). A case-only variant of a name returns that agent (ADR 0045), and so
+        (level 0, no fleet) and keeps the requester's ``note`` (ADR 0188). A case-only variant of a name returns that agent (ADR 0045), and so
         does a name an agent left in a rename (ADR 0159): ``name`` differs from the one asked for."""
         ...
 
@@ -42,9 +44,17 @@ class AgentPort(Protocol):
         ...
 
     async def revoke_agent(self, name: str) -> Agent:
-        """Flip a pending or active agent to ``revoked``; the credential is the ``Authenticator``'s.
+        """Flip an active agent to ``revoked``; the credential is the ``Authenticator``'s.
 
-        ``UnknownAgent``; ``InvalidAgentStatus`` if already ``revoked``."""
+        ``UnknownAgent``; ``InvalidAgentStatus`` unless ``active`` (a pending one is rejected, ADR
+        0188)."""
+        ...
+
+    async def reject_agent(self, name: str) -> Agent:
+        """Delete a pending agent, returning its record (ADR 0188). It has no key, memories or
+        succession; the names it left in a rename are freed with it, so the name can be registered
+        again. Nothing else changes: the audit log keeps its rows. ``UnknownAgent``;
+        ``InvalidAgentStatus`` unless ``pending``, so an activation that won the race stands."""
         ...
 
     async def set_agent_trust_level(self, name: str, level: TrustLevel) -> Agent:

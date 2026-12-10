@@ -420,7 +420,8 @@ never leaks usable keys (SPEC §8.1).
 | Rotate the org key (close registration) | `hivemind-keys rotate-org` / `POST /v1/admin/org-key/rotate` | all prior org keys stop working on the next request; active agents are unaffected |
 | Replace an agent's key | `hivemind-keys rotate-agent --name alice` / `POST /v1/admin/agents/alice/key` / the admin panel's "Replace key" | the old key stops working on the agent's next request and the new key is shown **once**; status, level, fleet and memories stay as they are; works only for an `active` agent (re-activate a revoked one instead; ADR 0108) |
 | A locked key (the person behind the agent pressed **This key leaked** in the portal; ADR 0117) | the Agents page shows a "key locked" badge; `GET /v1/admin/agents` has `key_locked`; `hivemind-keys list` marks the key | the key fails every request with `key_locked` while the agent stays `active`. Replace the key (the row above) to let the agent back in; revoking works too. The lock is audited as `agent_key.lock` (actor: the agent's name, `via: "portal"`) |
-| Revoke an agent key | `hivemind-keys revoke --name alice` / `POST /v1/admin/agents/alice/revoke` | the agent's key is dead and its status is `revoked`; the **name stays reserved**; on a `pending` agent this rejects the registration (ADRs 0012, 0028) |
+| Revoke an agent key | `hivemind-keys revoke --name alice` / `POST /v1/admin/agents/alice/revoke` | the agent's key is dead and its status is `revoked`; the **name stays reserved**; a `pending` agent is refused (409): reject it instead (ADRs 0012, 0028, 0188) |
+| Reject a pending agent (a registration or a portal key request you will not activate) | `hivemind-keys reject --name alice` / `POST /v1/admin/agents/alice/reject` / the admin panel's "Reject" | the record is deleted, with the names it left in a rename, so the name can be registered again; audited `agent.reject`. Only for `pending` (409 otherwise). Registrations rejected before ADR 0188 stay `revoked` and keep their name (ADR 0188) |
 | Correct an agent's owner alias (a typo made it a second owner in Stats) | `PATCH /v1/admin/agents/{name}` with `{"owner_alias": "..."}` / the admin panel's "Edit…" (Agents list or the agent page; the Owner alias field) | works at any status. The Stats "users" tab, the Agents list and the health owner figures follow at once, because the alias is read from the agent record. Audited as `agent.owner_set` with `{from, to}`; the same value changes nothing. Old `agent.register` audit rows keep the alias as it was typed. There is no CLI command, and `hivemind-keys` has no trust-level or home-fleet command either (ADR 0122) |
 | Rename an agent (a typo, a reorganisation) | `POST /v1/admin/agents/{name}/rename` with `{"name": "..."}` / the admin panel's "Edit…" (the Name field) / `hivemind-keys rename-agent OLD NEW` | works at any status; the key keeps working and the memories, ratings and pins follow. See section 21 |
 | Demote an agent | `PATCH /v1/admin/agents/{name}` (set the trust level to 0) | the agent is *dormant*: its key is still valid but it has no access. This is different from revocation |
@@ -435,7 +436,7 @@ never leaks usable keys (SPEC §8.1).
 
 Every mutating `hivemind-keys` command writes a row to the audit log
 (SPEC §12.5). That covers `issue-admin`, `revoke-admin`, `rotate-org`,
-`rotate-agent`, `rename-agent`, `issue-agent`, `revoke` and
+`rotate-agent`, `rename-agent`, `issue-agent`, `revoke`, `reject` and
 `bootstrap-secret`, but not `list`. Every admin REST action writes a row
 too (ADR 0027). Read the log with the admin key:
 
@@ -1428,7 +1429,7 @@ owner…**. Choose:
 - **Revoke all.** The keys stop and the memories keep no owner.
 
 The preview lists each agent and what happens to it: retire, revoke, reject
-a pending registration, or skip one that is already revoked or retired.
+a pending registration (deleted, its name is free again), or skip one that is already revoked or retired.
 Type the alias to apply. Or call the API:
 
 ```sh
@@ -1614,9 +1615,12 @@ hivemind-keys rename-agent bob robert
   when another agent holds it in any letter case or left it in a rename,
   and `404` for an unknown agent. A change of case (`bob` to `Bob`) is a
   rename. The name the agent already has answers `200` and writes nothing.
-- **The old name stays reserved for good.** Nobody can register it or be
-  renamed to it, because the audit log and the history keep the old name.
-  The agent itself can take it back with another rename.
+- **The old name stays reserved.** Nobody can register it or be renamed
+  to it, because the audit log and the history keep the old name. The
+  agent itself can take it back with another rename. The one way it comes
+  free is rejecting the agent while it is still `pending` (a rename of a
+  pending agent is allowed): that deletes the agent and the names it left
+  (ADR 0188).
 - **What stays.** Audit rows keep the old name (the history of the agent
   follows it), and so do memory texts that mention it.
 - **Big agents.** The rename rewrites each memory the agent wrote, so an

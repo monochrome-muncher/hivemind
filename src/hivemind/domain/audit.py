@@ -7,7 +7,8 @@ actions record a fingerprint or nothing.
 Actor kinds (ADRs 0027, 0046, 0076): ``admin_key`` (actor ``admin:<fingerprint>``, verified),
 ``org_key`` (``org:<fingerprint>``, identifies no person: every agent shares the key),
 ``agent_key`` (the verified agent name: a pin, unpin, or the unpin a withdrawal triggers) and
-``cli`` (the operator-typed ``--actor``, **unverified**).
+``cli`` (the operator-typed ``--actor``, **unverified**) and ``portal`` (a key request from the
+agent portal, which has no key to verify, ADR 0188).
 """
 
 from __future__ import annotations
@@ -26,11 +27,12 @@ class ActorKind(StrEnum):
     ORG_KEY = "org_key"
     AGENT_KEY = "agent_key"
     CLI = "cli"
+    PORTAL = "portal"
 
 
 class AuditAction(StrEnum):
     """The audited action vocabulary (the ``audit_log_action_check``
-    constraint, migrations ``0005``, ``0009``, ``0014``, ``0017``, ``0019``, ``0020``, ``0022``, ``0023``, ``0024``, ``0025``, ``0027``, ``0029``, ``0031``, ``0032``, ``0033``, ``0034``, ``0035`` and ``0036``)."""
+    constraint, migrations ``0005``, ``0009``, ``0014``, ``0017``, ``0019``, ``0020``, ``0022``, ``0023``, ``0024``, ``0025``, ``0027``, ``0029``, ``0031``, ``0032``, ``0033``, ``0034``, ``0035``, ``0036`` and ``0039``)."""
 
     AGENT_REGISTER = "agent.register"  # ADR 0046
     AGENT_ACTIVATE = "agent.activate"
@@ -39,6 +41,7 @@ class AuditAction(StrEnum):
     AGENT_OWNER_SET = "agent.owner_set"  # ADR 0122
     AGENT_RENAME = "agent.rename"  # ADR 0159
     AGENT_REVOKE = "agent.revoke"
+    AGENT_REJECT = "agent.reject"  # ADR 0188
     FLEET_CREATE = "fleet.create"
     ORG_KEY_ROTATE = "org_key.rotate"
     ENTRY_WITHDRAW = "entry.withdraw"
@@ -113,6 +116,7 @@ AGENT_TARGET_ACTIONS: tuple[AuditAction, ...] = (
     AuditAction.AGENT_ROLE_SET,
     AuditAction.AGENT_ROLE_CLEAR,
     AuditAction.AGENT_REVOKE,
+    AuditAction.AGENT_REJECT,
     AuditAction.AGENT_KEY_ISSUE,
     AuditAction.AGENT_KEY_REPLACE,
     AuditAction.AGENT_KEY_LOCK,

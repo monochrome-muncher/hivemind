@@ -101,7 +101,10 @@ spec:
                   number: 8000
           # The agent portal's routes (ADR 0095): the portal reaches the API
           # in-cluster, and agents have the data plane's own routes, so the
-          # internet needs none of them (its search is not counted).
+          # internet needs none of them (its search is not counted). This
+          # prefix also holds the one route that takes no key, the portal's
+          # key request (POST /v1/portal/register, ADR 0188): it must stay
+          # behind the source ranges.
           - path: /v1/portal
             pathType: Prefix
             backend:

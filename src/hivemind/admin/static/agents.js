@@ -128,23 +128,40 @@ function newAgentDialog(onDone) {
 }
 
 function revokeDialog(agent, onDone) {
-  const rejecting = agent.status === "pending";
   openModal({
-    title: rejecting ? `Reject ${agent.name}?` : `Revoke ${agent.name}?`,
-    body: h("p", {},
-      rejecting
-        ? "The registration is rejected and the name stays reserved — it cannot be registered again. You can still activate it later."
-        : "The agent's key stops working on its next request. The name stays reserved; re-activating issues a new key."),
+    title: `Revoke ${agent.name}?`,
+    body: h("p", {}, "The agent's key stops working on its next request. The name stays reserved; re-activating issues a new key."),
     actions: [
       { label: "Cancel" },
       {
-        label: rejecting ? "Reject" : "Revoke key",
+        label: "Revoke key",
         class: "btn-danger-solid",
         submit: true,
         onClick: async () => {
           await guarded(() => api("POST", `admin/agents/${encodeURIComponent(agent.name)}/revoke`));
           closeModal();
-          toast(rejecting ? `${agent.name} rejected` : `${agent.name} revoked`);
+          toast(`${agent.name} revoked`);
+          onDone();
+        },
+      },
+    ],
+  });
+}
+
+function rejectDialog(agent, onDone) {
+  openModal({
+    title: `Reject ${agent.name}?`,
+    body: h("p", {}, "The request is deleted and the name becomes free: the same name can be requested or registered again. Nothing is kept except the audit log entry."),
+    actions: [
+      { label: "Cancel" },
+      {
+        label: "Reject",
+        class: "btn-danger-solid",
+        submit: true,
+        onClick: async () => {
+          await guarded(() => api("POST", `admin/agents/${encodeURIComponent(agent.name)}/reject`));
+          closeModal();
+          toast(`${agent.name} rejected`);
           onDone();
         },
       },
@@ -305,7 +322,7 @@ const CLEANUP_TITLE = "Withdraw what this agent wrote in a time window and set i
 /** What else can be done to `agent` now, besides Edit…: label, handler and whether it is destructive. */
 function otherActions(agent, refresh) {
   const activate = { label: "Activate", primary: true, onClick: () => activateDialog(agent, refresh) };
-  const reject = { label: "Reject", danger: true, onClick: () => revokeDialog(agent, refresh) };
+  const reject = { label: "Reject", danger: true, onClick: () => rejectDialog(agent, refresh) };
   const replaceKey = { label: "Replace key", onClick: () => replaceKeyDialog(agent, refresh) };
   const cleanup = { label: "Clean up…", title: CLEANUP_TITLE, onClick: () => cleanupDialog(agent, refresh) };
   const revoke = { label: "Revoke", danger: true, onClick: () => revokeDialog(agent, refresh) };
@@ -363,7 +380,8 @@ export function pendingQueue(refresh) {
       rows.push(h("tr", { class: "group-row" }, h("td", { colspan: 3, text: `${owner} · ${plural(agents.length, "agent")}` })));
       for (const agent of agents) {
         rows.push(h("tr", {},
-          h("td", {}, h("strong", { text: agent.name })),
+          h("td", {}, h("strong", { text: agent.name }),
+            agent.note ? h("div", { class: "plain small request-note", text: agent.note }) : null),
           h("td", { title: fmtTime(agent.created_at), text: `registered ${fmtAgo(agent.created_at)}` }),
           agentActions(agent, refresh)));
       }
@@ -375,7 +393,7 @@ export function pendingQueue(refresh) {
   render();
   return h("div", { class: "card" },
     h("div", { class: "card-head" }, h("h2", {}, "Waiting for activation ", h("span", { class: "badge badge-pending", text: pending.length })), filter),
-    h("div", { class: "card-body" }, h("p", { class: "muted small", text: "Agents that registered with the org key and have not been issued an agent key yet, grouped by the owner they named." })),
+    h("div", { class: "card-body" }, h("p", { class: "muted small", text: "Agents that registered with the org key or asked for a key in the agent portal, and have not been issued one yet, grouped by the owner they named. A note says which part of the organization the agent is for." })),
     h("div", { class: "table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {}, h("th", { text: "Agent" }), h("th", { text: "Registered" }), h("th", {}))),
       tbody)));

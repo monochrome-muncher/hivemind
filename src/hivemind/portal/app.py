@@ -1,8 +1,9 @@
 """The agent portal ASGI app (ADR 0095): ``hivemind.webapp`` with the portal UI, the admin panel's
 shared modules (ADR 0091) and the portal allowlist.
 
-Reachable: what an agent key may read, the portal's own routes and the key lock (ADR 0117). No
-data-plane write, no feedback, nothing of the admin surface.
+Reachable: what an agent key may read, the portal's own routes, the key lock (ADR 0117) and the key
+request, which needs no key (ADR 0188). No data-plane write, no feedback, nothing of the admin
+surface.
 """
 
 from __future__ import annotations
@@ -43,6 +44,8 @@ _ALLOWED = allowlist(
     (
         ("GET", r"health"),
         ("GET", r"whoami"),
+        # The sign-in screen's key request: the one call that needs no key (ADR 0188).
+        ("POST", r"portal/register"),
         # The data plane's own reads (one entry with ?history, the fleet's pins), bounded by the
         # key's visibility.
         ("GET", r"entries/[^/]+"),

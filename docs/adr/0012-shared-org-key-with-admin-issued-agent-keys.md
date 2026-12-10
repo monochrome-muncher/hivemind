@@ -1,5 +1,7 @@
 # Shared org key with admin-issued agent keys
 
+> **Amended by [ADR 0188](0188-request-an-agent-key-from-the-portal-and-rejecting-frees-the-name.md):** a registration can also be requested from the agent portal with no key, and rejecting a pending registration deletes it and frees the name.
+
 > **Status: the "kill switch" clause is superseded by [ADR 0031](0031-one-key-per-request-and-what-org-key-rotation-stops.md).**
 > A request carries one key, so rotating the org key closes registration
 > but does not cut off active agents. Everything else below stands.
