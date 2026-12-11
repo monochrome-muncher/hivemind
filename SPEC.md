@@ -185,6 +185,7 @@ REST is the canonical interface; the **MCP server is the primary agent-facing wr
 | `GET /v1/admin/activity` | Writes and verdicts per UTC day over the last `days` (1 to 365, default 30), and per-agent and per-fleet totals; observation only, cached like the usage report (admin key; ADR 0080) |
 | `GET /v1/admin/feedback` | Feedback rows across entries, newest first, each with the entry it rates; filters `reporter`, `verdict`, `author`, `fleet_id`, `entry_id`, `limit`, `offset`; revoked reporters left out; observation only (admin key; ADR 0090) |
 | `GET /v1/admin/fleets/{fleet_id}/pins` | One fleet's pins as `GET /v1/pins` shows them, with what changed since each was pinned; unknown fleet → 404; read-only (admin key; ADR 0092) |
+| `GET /v1/admin/fleets/{fleet_id}/activity` | The reply of `GET /v1/portal/fleet-activity` for any fleet: its members (any status) by name, per UTC day, writes and ratings counted on every memory, private ones included; `days` 1 to 90 (default 30); unknown fleet → 404; activity only (admin key; ADR 0192) |
 | `GET /v1/admin/tags` | The tag directory over every active entry (ADR 0174), rows as `GET /v1/portal/tags`; filters `fleet_id` (an id naming no fleet gives no rows), `limit` (1 to 500, default 100); observation only (admin key) |
 | `GET /v1/admin/flagged` | Active entries with a standing `stale` or `wrong` verdict, oldest flag first, each with its flag dates, verdict counts and whether its author is gone (revoked or silent 30 days); filters `fleet_id`, `older_than_days`, `orphaned`, `limit`, `offset`; revoked reporters left out; observation only (admin key; ADR 0093) |
 | `GET /v1/admin/near-copies` | The echoes behind the `echo_rate`: of the same newest 200 writes of 30 days, the still active ones with an earlier active entry at cosine 0.9 or more, newest first, each as `{newer, earlier, cosine}` (`newer` and `earlier` carry `id`, `summary`, `author`, `scope`, `fleet_id`, `created_at`); filters `fleet_id` (of the newer write), `limit`, `offset`; a write since withdrawn is in the rate's sample but not listed; read live; observation only (admin key; ADR 0173) |
@@ -509,6 +510,7 @@ This section supersedes the flat-pool commitment of §1 and the "no trust tiers"
 | `GET /v1/admin/activity` | Daily writes and verdicts, per-agent and per-fleet totals (ADR 0080) |
 | `GET /v1/admin/feedback` | Who gave which verdict on which entry, newest first (ADR 0090) |
 | `GET /v1/admin/fleets/{fleet_id}/pins` | A fleet's pins and what changed since they were pinned (ADR 0092) |
+| `GET /v1/admin/fleets/{fleet_id}/activity` | The fleet activity chart's reply (`GET /v1/portal/fleet-activity`) for any fleet, counting every memory; unknown fleet → 404 (ADR 0192) |
 | `GET /v1/admin/flagged` | The flag backlog, oldest flag first (ADR 0093) |
 | `GET /v1/admin/near-copies` | The recent writes behind the echo rate, each with the earlier entry it echoes (ADR 0173) |
 | `GET /v1/admin/tags` | The tag directory: topic tags with their counts (ADR 0174) |
