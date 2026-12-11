@@ -218,7 +218,8 @@ a.link:hover, .link:hover, .linklike:hover { text-decoration: underline; text-de
   overflow: hidden; margin-bottom: 20px;
 }
 .stats > * { flex: 1 1 170px; }
-.stat { background: var(--surface); padding: 14px 18px; height: 100%; }
+.stat { background: var(--surface); padding: 14px 18px; }
+.stat-link > .stat { height: 100%; }
 .stat-label { color: var(--muted); font-size: 12.5px; font-weight: 500; }
 .stat-value { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; margin-top: 2px; font-variant-numeric: tabular-nums; }
 .stat-hint { margin-top: 2px; }
