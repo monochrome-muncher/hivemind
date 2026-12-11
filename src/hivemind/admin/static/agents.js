@@ -486,7 +486,7 @@ export function pendingQueue(refresh) {
       agentActions(agent, refresh)));
     tbody.replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { class: "empty", colspan: 5,
       text: pending.length ? "No pending agents match the filter." : "No agents are waiting for activation." }))]));
-    pagerHolder.replaceChildren(...[pager(matching.length, span, (next) => { page = next; render(); })].filter(Boolean));
+    fill(pagerHolder, pager(matching.length, span, (next) => { page = next; render(); }));
     syncSelection();
   };
   const refilter = () => {
@@ -555,7 +555,7 @@ export async function viewAgents(root) {
       (!q || [a.name, a.owner_alias || "", fleetName(a.home_fleet_id)].some((v) => v.toLowerCase().includes(q))));
     const span = pageWindow(shown.length, page);
     page = span.page;
-    holder.replaceChildren(table(
+    fill(holder, table(
       ["Agent", "Status", "Trust level", "Home fleet", "Owner", "Entries", `Writes (${state.days}d)`, "Last write", "Flags confirmed", "Activated", "Last active", ""],
       shown.slice(span.start, span.end).map((a) => {
         const x = act.get(a.name);
