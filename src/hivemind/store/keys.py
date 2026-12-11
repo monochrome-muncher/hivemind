@@ -54,6 +54,7 @@ from hivemind.store.credential_sql import (
     swap_agent_key,
 )
 from hivemind.store.pgstore.agent_rename import rename_agent_rows
+from hivemind.store.pgstore.agents import AGENT_NAME_LOCK, reject_pending
 
 _LIST = (
     "SELECT c.key_hash, c.kind, c.user_id, c.agent_name, (c.locked_at IS NOT NULL) AS locked, "
@@ -73,9 +74,6 @@ _ACTIVATE = (
 )
 _SUCCESSOR_OF = "SELECT successor FROM successions WHERE retired_agent = $1"
 _SET_REVOKED = "UPDATE agents SET status = 'revoked' WHERE name = $1"
-_LOCK_AGENT_FOR_REJECT = "SELECT status, owner_alias FROM agents WHERE name = $1 FOR NO KEY UPDATE"
-_DELETE_PENDING_AGENT = "DELETE FROM agents WHERE name = $1 AND status = 'pending'"
-_DELETE_FORMER_NAMES_OF = "DELETE FROM agent_former_names WHERE agent = $1"
 
 
 class AgentKeyExists(Exception):
@@ -393,16 +391,16 @@ async def _revoke(dsn: str, name: str, *, actor: str | None = None) -> None:
 
 
 async def _reject(dsn: str, name: str, *, actor: str | None = None) -> None:
-    """Delete a pending agent, its stale key rows and the names it left, freeing them (ADR 0188)."""
+    """Delete a pending agent the way the admin route does: the same statements under the same
+    per-name lock (ADRs 0188, 0189)."""
     async with _transaction(dsn) as conn:
-        row = await conn.fetchrow(_LOCK_AGENT_FOR_REJECT, name)
+        await conn.execute(AGENT_NAME_LOCK, name)
+        row = await reject_pending(conn, name)
         if row is None:
-            raise AgentNotRegistered(name)
-        if row["status"] != AgentStatus.PENDING:
-            raise AgentNotPending(name, row["status"])
-        await conn.execute(DELETE_AGENT_KEYS, name)
-        await conn.execute(_DELETE_FORMER_NAMES_OF, name)
-        await conn.execute(_DELETE_PENDING_AGENT, name)
+            status = await conn.fetchval(LOCK_AGENT_STATUS, name)
+            if status is None:
+                raise AgentNotRegistered(name)
+            raise AgentNotPending(name, status)
         alias = row["owner_alias"]
         detail = {"owner_alias": alias} if alias is not None else None
         await _audit(conn, actor or default_actor(), AuditAction.AGENT_REJECT, name, detail)
@@ -708,6 +706,8 @@ def _run_reject(args: argparse.Namespace, dsn: str, actor: str) -> None:
         _fail(f"no agent registered as {args.name!r}; nothing rejected")
     except AgentNotPending as exc:
         _fail(f"agent {args.name!r} is {exc.status}, not pending; only a pending agent is rejected")
+    except FleetBusy as exc:
+        _fail(f"{exc}")
     print(f"rejected agent {args.name} (deleted; the name is free again)")
 
 

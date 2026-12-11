@@ -178,6 +178,39 @@ async def test_an_activation_racing_a_rejection_wins_whole_or_loses_whole(world:
     assert len(await world.audit("agent.reject")) + len(await world.audit("agent.activate")) == 10
 
 
+@pytest.mark.parametrize("how", ["admin route", "keys cli"])
+async def test_a_rejected_agent_is_not_moved_by_a_merge_undo_once_its_name_is_taken_again(
+    world: World, how: str
+) -> None:
+    await world.request()
+    second = await _post(world, "/v1/admin/fleets", {"name": "green"})
+    patched = await world.client.patch(
+        "/v1/admin/agents/billing-bot", json={"home_fleet_id": world.fleet}, headers=world.admin
+    )
+    assert patched.status_code == 200, patched.text
+    merged = await _post(
+        world,
+        f"/v1/admin/fleets/{world.fleet}/merge",
+        {"target_fleet_id": second["id"], "dry_run": False, "expected_pin_ids": []},
+    )
+    assert merged["agents_moved"] == ["billing-bot"]
+
+    if how == "keys cli":
+        await keys_cli._reject(world.dsn, "billing-bot", actor="ops")
+    else:
+        assert (await world.reject("billing-bot")).status_code == 200
+    rows = await fetch_rows(world.dsn, "SELECT moved_agents FROM fleet_merges")
+    assert [list(r["moved_agents"]) for r in rows] == [[]]
+
+    assert (await world.request(owner_alias="Mallory")).status_code == 201
+    activate = {"trust_level": 1, "home_fleet_id": second["id"]}
+    await _post(world, "/v1/admin/agents/billing-bot/activate", activate)
+    undone = await _post(world, f"/v1/admin/fleet-merges/{merged['merge_id']}/undo", {})
+    assert undone["agents_restored"] == []
+    [agent] = await fetch_rows(world.dsn, "SELECT home_fleet_id FROM agents")
+    assert str(agent["home_fleet_id"]) == second["id"]
+
+
 async def test_the_keys_cli_refuses_to_revoke_a_pending_agent(world: World) -> None:
     await world.request()
     with pytest.raises(AgentPending):
@@ -186,6 +219,12 @@ async def test_the_keys_cli_refuses_to_revoke_a_pending_agent(world: World) -> N
     assert (
         await fetch_rows(world.dsn, "SELECT 1 FROM audit_log WHERE action = 'agent.revoke'") == []
     )
+
+
+async def _post(world: World, path: str, body: dict) -> dict:
+    resp = await world.client.post(path, json=body, headers=world.admin)
+    assert resp.status_code in (200, 201), resp.text
+    return resp.json()
 
 
 async def _admin(world: World):
@@ -200,7 +239,8 @@ async def _admin(world: World):
 
 async def test_a_pending_agent_has_no_rows_elsewhere_to_leave_behind(world: World) -> None:
     """The tables that carry an agent's name hold nothing for a pending agent, so a rejection leaves
-    no orphan in any of them."""
+    no orphan in any of them. Fleet merge records are the exception: they can list a pending agent
+    that was given a home fleet, and the merge-undo test in this file covers them."""
     await world.request()
     await world.reject("billing-bot")
     for table, column in (

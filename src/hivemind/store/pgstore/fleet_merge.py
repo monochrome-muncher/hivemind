@@ -123,8 +123,12 @@ UPDATE entries SET fleet_id = $2
 RETURNING id
 """
 
+# The names are read from the record in this statement, not from the copy loaded at the start: a
+# rejection and a rename can commit while the entries move back (ADR 0189).
 RESTORE_AGENTS = """
-UPDATE agents SET home_fleet_id = $2 WHERE name = ANY($1::text[]) AND home_fleet_id = $3
+UPDATE agents SET home_fleet_id = $2
+ WHERE name IN (SELECT unnest(moved_agents) FROM fleet_merges WHERE id = $1)
+   AND home_fleet_id = $3
 RETURNING name
 """
 
@@ -714,8 +718,7 @@ class FleetMergeStore(PgConnections):
                     )
                 ]
                 agents = sorted(
-                    r["name"]
-                    for r in await conn.fetch(RESTORE_AGENTS, list(record.moved_agents), src, tgt)
+                    r["name"] for r in await conn.fetch(RESTORE_AGENTS, merge_id, src, tgt)
                 )
                 if record.kind == KIND_MOVE:
                     pins = await _return_moved_pins(conn, record, back)

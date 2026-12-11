@@ -307,3 +307,38 @@ async def test_a_lock_wait_after_the_fleet_guard_is_fleet_busy_too(
         await tx.rollback()
         await holder.close()
     assert (await store.get_entry(old.id)).state.value == "active"  # type: ignore[union-attr]
+
+
+async def test_an_undo_reads_the_moved_agents_after_a_rejection_and_rename_that_commit_meanwhile(
+    pool,
+) -> None:
+    dsn, store, _ = pool
+    blue, green = (await store.create_fleet("blue")).id, (await store.create_fleet("green")).id
+    for name in ("writer", "zed"):
+        await store.register_agent(name)
+        await store.activate_agent(
+            name,
+            trust_level=TrustLevel.CONTRIBUTOR,
+            home_fleet_id=blue if name == "writer" else green,
+        )
+    entry = await store.create_entry(fleet_draft(blue, "s", author="writer"), None)
+    await store.register_agent("ci-bot")
+    await store.set_agent_home_fleet("ci-bot", blue)
+    merge = (await store.merge_fleets(blue, target_fleet_id=green, merged_by="admin:1")).record
+    assert merge.moved_agents == ("ci-bot", "writer")
+
+    holder = await asyncpg.connect(dsn)
+    tx = holder.transaction()
+    await tx.start()
+    await holder.execute("SELECT 1 FROM entries WHERE id = $1 FOR UPDATE", entry.id)
+    undo = asyncio.create_task(store.unmerge_fleet(merge.id))
+    await wait_until_blocked(dsn, 1)  # the undo has loaded its record and waits to move entries
+    await store.reject_agent("ci-bot")
+    await store.rename_agent("zed", "ci-bot")
+    await tx.rollback()
+    await holder.close()
+    outcome = await undo
+
+    assert outcome.agents_restored == ("writer",)
+    renamed = await store.get_agent("ci-bot")
+    assert renamed is not None and renamed.home_fleet_id == green

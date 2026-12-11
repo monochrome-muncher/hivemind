@@ -3,7 +3,15 @@
 from __future__ import annotations
 
 import pytest
-from tests.integration.store_contract.helpers import T0, Adapter, _active, _agent_in, _people, draft
+from tests.integration.store_contract.helpers import (
+    T0,
+    Adapter,
+    _active,
+    _agent_in,
+    _people,
+    _two_fleets,
+    draft,
+)
 
 from hivemind.domain.access import (
     AgentNameTaken,
@@ -151,6 +159,47 @@ async def test_reject_frees_the_names_the_agent_left_in_a_rename(adapter: Adapte
     assert (await store.register_agent("alice", "mallory")).name == "alice"
     assert (await store.register_agent("other", "mallory")).name == "other-2"  # still reserved
     assert await store.former_agent_names(["other-2"]) == {"other-2": ("other",)}
+
+
+async def test_reject_takes_the_agent_out_of_fleet_merge_records(adapter: Adapter) -> None:
+    store = adapter.store
+    a, b = await _two_fleets(adapter)
+    for name in ("bot", "other"):
+        await store.register_agent(name, "dana")
+        await store.set_agent_home_fleet(name, a)
+    record = (await store.merge_fleets(a, target_fleet_id=b, merged_by="admin:1")).record
+    assert record.moved_agents == ("bot", "other")
+
+    await store.reject_agent("bot")
+
+    merge = await store.get_fleet_merge(record.id)
+    assert merge is not None and merge.moved_agents == ("other",)
+    await store.register_agent("bot", "mallory")
+    await store.activate_agent("bot", trust_level=TrustLevel.CONTRIBUTOR, home_fleet_id=b)
+    undone = await store.unmerge_fleet(record.id)
+    assert undone.agents_restored == ("other",)
+    bot, other = await store.get_agent("bot"), await store.get_agent("other")
+    assert bot is not None and bot.home_fleet_id == b
+    assert other is not None and other.home_fleet_id == a
+
+
+async def test_reject_also_takes_the_agent_out_of_undone_merge_and_move_records(
+    adapter: Adapter,
+) -> None:
+    store = adapter.store
+    a, b = await _two_fleets(adapter)
+    c = (await store.create_fleet("c")).id
+    await store.register_agent("bot", "dana")
+    await store.set_agent_home_fleet("bot", a)
+    merge = (await store.merge_fleets(a, target_fleet_id=b, merged_by="admin:1")).record
+    await store.unmerge_fleet(merge.id)
+    move = (await store.move_agents(a, ["bot"], target_fleet_id=c, moved_by="admin:1")).record
+
+    await store.reject_agent("bot")
+
+    for record_id in (merge.id, move.id):
+        record = await store.get_fleet_merge(record_id)
+        assert record is not None and record.moved_agents == ()
 
 
 async def test_reject_refuses_an_active_or_revoked_agent_and_an_unknown_name(
