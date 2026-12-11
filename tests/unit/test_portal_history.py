@@ -666,3 +666,61 @@ async def test_the_history_service_itself_refuses_a_key_that_is_not_an_agents(
     app, _blue, _red = await _seed()
     with pytest.raises(PermissionDenied, match="agent key"):
         await app.services.history_service.list_own(credential, before=None, limit=50)
+
+
+async def test_keeping_a_flagged_memory_reads_for_the_author_and_for_the_actor() -> None:
+    """Carol kept her own, pat kept carol's in blue (ADR 0197): pat reads whose memory it kept,
+    carol reads in general words who did it, and an admin's keeping reads as an admin's."""
+    app, blue, _red = await _seed()
+    own = await _entry(app, "carol note", scope="fleet", fleet_id=blue.id)
+    theirs = await _entry(app, "carol note two", scope="fleet", fleet_id=blue.id)
+    K, A = ActorKind.AGENT_KEY, ActorKind.ADMIN_KEY
+    detail = {"author": "carol", "reason": "it holds", "flags": 2}
+    await _row(
+        app, K, "carol", AuditAction.ENTRY_DISMISS_FLAGS, own.id, {**detail, "via": "portal"}
+    )
+    await _row(
+        app, K, "pat", AuditAction.ENTRY_DISMISS_FLAGS, theirs.id, {**detail, "via": "fleet"}
+    )
+    await _row(app, A, ADMIN_ACTOR, AuditAction.ENTRY_DISMISS_FLAGS, own.id, detail)
+    carol_rows = {r["summary"]: r for r in await _history(app, CAROL)}
+    assert set(carol_rows) == {
+        "Kept a memory despite its flags",
+        "Another agent kept this agent's memory despite its flags",
+        "An admin kept a memory by this agent despite its flags",
+    }
+    assert all(r["reason"] == "it holds" for r in carol_rows.values())
+    assert carol_rows["Kept a memory despite its flags"]["entry_id"] == own.id
+    assert "pat" not in json.dumps(list(carol_rows.values()))
+    (pat_row,) = await _history(app, PAT)
+    assert pat_row["summary"] == "Kept a memory by another agent despite its flags"
+    assert pat_row["by"] == "agent" and pat_row["agent"] == "pat"
+
+
+async def test_a_successors_keeping_reads_for_the_predecessor_without_its_words() -> None:
+    """A retired to B, B kept A's memory, the retirement was undone: A reads that the memory
+    was kept, but not B's reason or name. B (carol, inheriting "old") reads it as inherited."""
+    app, blue, _red = await _seed()
+    note = await _entry(app, "old note", author="old", scope="fleet", fleet_id=blue.id)
+    await _row(
+        app,
+        ActorKind.AGENT_KEY,
+        "bee",
+        AuditAction.ENTRY_DISMISS_FLAGS,
+        note.id,
+        {"author": "old", "reason": "bee's own words", "flags": 1, "via": "portal"},
+    )
+    (row,) = await _history(app)  # carol inherits "old", bee is not hers
+    assert row["summary"] == "A memory by old was kept despite its flags"
+    assert row["reason"] is None and row["by"] == "another_agent" and row["agent"] is None
+    assert "bee" not in json.dumps({k: v for k, v in row.items() if k not in ("id", "entry_id")})
+    await _row(
+        app,
+        ActorKind.AGENT_KEY,
+        "carol",
+        AuditAction.ENTRY_DISMISS_FLAGS,
+        note.id,
+        {"author": "old", "reason": "still holds", "flags": 1, "via": "portal"},
+    )
+    mine = {r["reason"]: r for r in await _history(app)}
+    assert mine["still holds"]["summary"] == "Kept a memory inherited from old despite its flags"

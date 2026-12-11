@@ -486,7 +486,9 @@ curl -s -H "X-API-Key: $ADMIN_KEY" \
   (ADR 0124, migration `0031`.)
 - **Flag dismissals are audited.** When the admin dismisses the flags on a
   memory, `entry.dismiss_flags` is written (target: the entry id, detail
-  `{author, reason, flags}`). Rolling back `0040` deletes those rows (it needs
+  `{author, reason, flags}`); an agent keeping a memory from the portal writes
+  the same row with `via: "portal"` or `"fleet"` and no daily cap (ADR 0197,
+  migration `0041`, an index only, no rows to discard). Rolling back `0040` deletes those rows (it needs
   `--discard-audit-rows`). (ADR 0193, migration `0040`.)
 - **Moves to self are audited.** Moving a fleet memory to `self` from the
   admin panel or the portal writes `entry.move_to_self` (target: the entry

@@ -10,11 +10,11 @@ from hivemind.domain.audit import AuditAction, AuditFilters
 from hivemind.domain.entry import Entry, EntryState
 from hivemind.domain.feedback import FlagDismissal
 from hivemind.domain.fleet_withdraw import (
+    FLEET_VIA,
     FLEET_WITHDRAW_DAILY_LIMIT,
-    FLEET_WITHDRAW_VIA,
     FLEET_WITHDRAW_WINDOW,
-    PORTAL_OWN_WITHDRAW_FLOOR,
-    may_withdraw_fleet_memory,
+    PORTAL_OWN_FLOOR,
+    may_act_on_fleet_memory,
 )
 from hivemind.domain.redaction import RedactOutcome
 from hivemind.domain.self_move import SelfMove
@@ -31,9 +31,17 @@ from hivemind.services.errors import (
 from hivemind.services.pins import PinService
 
 
+def _required_reason(reason: str) -> str:
+    check_text(reason, "reason", MAX_REASON_CHARS)
+    if not reason.strip():
+        raise InvalidInput("reason is required")
+    return reason.strip()
+
+
 class GovernanceService:
     """Withdrawal (SPEC.md §8.1): the author, a successor (ADR 0113) or an admin, and from the
-    portal a privileged agent for its fleet's memories (ADR 0196). A withdrawal unpins the entry
+    portal a privileged agent for its fleet's memories (ADR 0196); keeping a flagged memory
+    follows the same gate (ADR 0197). A withdrawal unpins the entry
     through the ``PinService`` it is given."""
 
     def __init__(
@@ -75,15 +83,15 @@ class GovernanceService:
             raise InvalidInput("reason is required")
         entry = await self._visible(credential, entry_id)
         if credential.owns(entry.author):
-            if credential.trust_level < PORTAL_OWN_WITHDRAW_FLOOR:
+            if credential.trust_level < PORTAL_OWN_FLOOR:
                 raise PermissionDenied(
                     "withdrawing from the agent portal needs trust level 2 (contributor) or higher"
                 )
             via = "portal"
-        elif may_withdraw_fleet_memory(credential.trust_level, credential.home_fleet_id, entry):
+        elif may_act_on_fleet_memory(credential.trust_level, credential.home_fleet_id, entry):
             self._require_active(entry)
             await self._require_fleet_withdrawals_left(credential)
-            via = FLEET_WITHDRAW_VIA
+            via = FLEET_VIA
         else:
             raise PermissionDenied(
                 "from the agent portal, only the author may withdraw a memory, or a privileged "
@@ -106,7 +114,7 @@ class GovernanceService:
                 actor=credential.audit_actor(),
                 action=AuditAction.ENTRY_WITHDRAW,
                 since=self._clock() - FLEET_WITHDRAW_WINDOW,
-                via=FLEET_WITHDRAW_VIA,
+                via=FLEET_VIA,
             ),
             FLEET_WITHDRAW_DAILY_LIMIT,
         )
@@ -195,25 +203,55 @@ class GovernanceService:
         (ADR 0193), admin only. The reports themselves stay; a flag filed later stands."""
         if not credential.is_admin:
             raise PermissionDenied("only an admin may dismiss the flags on an entry")
-        check_text(reason, "reason", MAX_REASON_CHARS)
-        if not reason.strip():
-            raise InvalidInput("reason is required")
+        reason = _required_reason(reason)
         entry = await self._visible(credential, entry_id)
+        return await self._dismiss_flags(credential, entry, reason, via=None)
+
+    async def dismiss_flags_from_portal(
+        self, credential: Credential, entry_id: str, reason: str
+    ) -> FlagDismissal:
+        """Keep a memory from the portal (ADRs 0095, 0197): the caller's own or inherited memory
+        needs a contributor (``via: "portal"``), a fleet-mate's fleet memory a privileged agent in
+        that fleet (``via: "fleet"``). A dismissal is cheap to undo, so there is no daily cap."""
+        reason = _required_reason(reason)
+        entry = await self._visible(credential, entry_id)
+        if credential.owns(entry.author):
+            if credential.trust_level < PORTAL_OWN_FLOOR:
+                raise PermissionDenied(
+                    "keeping a memory from the agent portal needs trust level 2 (contributor) "
+                    "or higher"
+                )
+            via = "portal"
+        elif may_act_on_fleet_memory(credential.trust_level, credential.home_fleet_id, entry):
+            via = FLEET_VIA
+        else:
+            raise PermissionDenied(
+                "from the agent portal, only the author may keep a memory, or a privileged "
+                "agent a fleet memory of its home fleet"
+            )
+        return await self._dismiss_flags(credential, entry, reason, via=via)
+
+    async def _dismiss_flags(
+        self, credential: Credential, entry: Entry, reason: str, via: str | None
+    ) -> FlagDismissal:
         if entry.state is not EntryState.ACTIVE:
             raise EntryNotActive(
                 f"entry {entry.id} is {entry.state.value}; only an active memory has flags to dismiss"
             )
         _, stale, wrong = await self._store.feedback_counts(entry.id)
         try:
-            dismissal = await self._store.dismiss_flags(entry.id, reason.strip())
+            dismissal = await self._store.dismiss_flags(entry.id, reason)
         except UnknownEntry as exc:
             raise EntryNotFound(f"unknown entry: {entry.id}") from exc
+        detail: dict[str, str | int] = {
+            "author": entry.author,
+            "reason": dismissal.reason,
+            "flags": stale + wrong,
+        }
+        if via is not None:
+            detail["via"] = via
         await record_admin_action(
-            self._store,
-            credential,
-            AuditAction.ENTRY_DISMISS_FLAGS,
-            entry.id,
-            {"author": entry.author, "reason": dismissal.reason, "flags": stale + wrong},
+            self._store, credential, AuditAction.ENTRY_DISMISS_FLAGS, entry.id, detail
         )
         return dismissal
 

@@ -130,6 +130,7 @@ AGENT_TARGET_ACTIONS: tuple[AuditAction, ...] = (
 AUTHOR_DETAIL_ACTIONS: tuple[AuditAction, ...] = (
     AuditAction.ENTRY_WITHDRAW,
     AuditAction.ENTRY_RESTORE,
+    AuditAction.ENTRY_DISMISS_FLAGS,
     AuditAction.ENTRY_REDACT,
     AuditAction.ENTRY_MOVE_TO_SELF,
 )

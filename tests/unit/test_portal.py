@@ -76,6 +76,7 @@ def _portal(transport: httpx.AsyncBaseTransport) -> httpx.AsyncClient:
         ("GET", "portal/feedback"),
         ("GET", "portal/flagged"),
         ("POST", "portal/entries/abc123/withdraw"),
+        ("POST", "portal/entries/abc123/dismiss-flags"),
         ("PUT", "portal/entries/abc123/pin"),
         ("DELETE", "portal/entries/abc123/pin"),
         ("POST", "portal/cleanup"),
@@ -517,14 +518,20 @@ async def test_a_data_plane_pin_is_audited_without_via() -> None:
     assert "via" not in row.detail
 
 
-def test_the_portal_never_hands_the_drawer_a_restore_or_dismiss_action() -> None:
-    """The drawer is shared (ADR 0091); only the admin side passes
-    ``restoreEntry`` and ``dismissFlags``, so the portal shows no Restore or Keep it button
-    (ADRs 0124, 0193)."""
+def test_the_portal_never_hands_the_drawer_a_restore_action() -> None:
+    """The drawer is shared (ADR 0091); only the admin side passes ``restoreEntry``, so the portal
+    shows no Restore button (ADR 0124)."""
     for page in STATIC_DIR.glob("*.js"):
-        text = page.read_text(encoding="utf-8")
-        assert "restoreEntry" not in text, page.name
-        assert "dismissFlags" not in text, page.name
+        assert "restoreEntry" not in page.read_text(encoding="utf-8"), page.name
+
+
+def test_the_portal_offers_keep_it_only_for_what_the_key_may_withdraw() -> None:
+    """The portal hands the drawer ``dismissFlags`` (ADR 0197) behind the same predicate as
+    Withdraw, and calls the portal route, never the admin one."""
+    portal = (STATIC_DIR / "portal.js").read_text(encoding="utf-8")
+    assert "canDismissFlags: canCare" in portal and "canWithdraw: canCare" in portal
+    assert "`portal/entries/${encodeURIComponent(id)}/dismiss-flags`" in portal
+    assert "admin/entries" not in portal
 
 
 def test_the_portal_memory_and_search_pages_take_the_shared_filters() -> None:

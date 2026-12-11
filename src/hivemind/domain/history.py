@@ -16,7 +16,7 @@ from typing import Literal
 
 from hivemind.domain.access import TrustLevel, Visibility
 from hivemind.domain.audit import ActorKind, AuditAction, AuditRecord
-from hivemind.domain.fleet_withdraw import FLEET_WITHDRAW_VIA
+from hivemind.domain.fleet_withdraw import FLEET_VIA
 
 OTHER_FLEET = "another fleet"
 OTHER_AGENT = "another agent"
@@ -99,6 +99,7 @@ def referenced_entry_id(record: AuditRecord) -> str | None:
     if record.action in (
         AuditAction.ENTRY_WITHDRAW,
         AuditAction.ENTRY_RESTORE,
+        AuditAction.ENTRY_DISMISS_FLAGS,
         AuditAction.ENTRY_REDACT,
         AuditAction.ENTRY_MOVE_TO_SELF,
         AuditAction.ENTRY_PIN,
@@ -266,7 +267,7 @@ def _summary(
             reason = _text(d.get("reason"))
             author = d.get("author")
             # A fleet-mate's reason about the author's memory is the author's to read.
-            if d.get("via") == FLEET_WITHDRAW_VIA:
+            if d.get("via") == FLEET_VIA:
                 if agent_acted and record.actor in ctx.agents:
                     text = f"Withdrew a memory by {ctx.agent(author)}"
                 else:
@@ -287,6 +288,26 @@ def _summary(
             if author in ctx.agents:
                 reason = _text(d.get("reason"))
             text = f"An admin restored a memory by {ctx.agent(author)}"
+        case AuditAction.ENTRY_DISMISS_FLAGS:
+            author = d.get("author")
+            reason = _text(d.get("reason"))
+            if d.get("via") == FLEET_VIA:
+                if agent_acted and record.actor in ctx.agents:
+                    text = f"Kept a memory by {ctx.agent(author)} despite its flags"
+                else:
+                    text = (
+                        f"{OTHER_AGENT.capitalize()} kept {ctx.agent(author)}'s memory "
+                        "despite its flags"
+                    )
+            elif agent_acted and record.actor not in ctx.agents:
+                reason = None  # another agent's words
+                text = f"A memory by {ctx.agent(author)} was kept despite its flags"
+            elif agent_acted and author in ctx.agents and author != record.actor:
+                text = f"Kept a memory inherited from {ctx.agent(author)} despite its flags"
+            elif agent_acted:
+                text = "Kept a memory despite its flags"
+            else:
+                text = f"An admin kept a memory by {ctx.agent(author)} despite its flags"
         case AuditAction.ENTRY_REDACT:
             # ADR 0125: as a restore; never the counts of other agents' notes in the detail.
             author = d.get("author")

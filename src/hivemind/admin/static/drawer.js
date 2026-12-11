@@ -16,8 +16,9 @@
 // (ADR 0125) is likewise offered only when the app passes redactEntry: the
 // admin panel does, the agent portal never does. Moving a fleet memory to
 // `self` (ADR 0145) needs moveToSelf, and canMoveToSelf decides who sees it.
-// Dismissing the flags on an active memory (ADR 0193) needs dismissFlags,
-// which only the admin side passes.
+// Dismissing the flags on an active memory (ADR 0193) needs dismissFlags, and
+// canDismissFlags decides who sees it: the admin passes it for every memory, the
+// agent portal only for what its key may keep (ADR 0197).
 
 import {
   $, h, toast, openModal, closeModal, fmtTime, fmtAgo, kindBadge, stateBadge, copyText, link, verdictBadge, chipButton, typedConfirm, plural,
@@ -32,6 +33,7 @@ const config = {
   redactEntry: null, // (id, reason, confirm) => the answer ({feedback_notes, flag_notes}) when done
   restoreEntry: null, // (id, reason) => truthy when restored; without it there is no Restore button
   dismissFlags: null, // (id, reason) => truthy when dismissed; without it there is no "Keep it" button
+  canDismissFlags: () => true, // (entry) => whether to offer Keep it
   moveToSelf: null, // (id, reason) => the answer ({earlier_versions, unpinned}) when moved
   pinStatus: null, // async (entry) => "pinnable" | "pinned" | null (no pin controls)
   pinEntry: null, // (id) => truthy when pinned
@@ -154,7 +156,7 @@ function render(e) {
   const redact = e.state !== "active" && !e.redacted_at && config.redactEntry
     ? h("button", { type: "button", class: "btn btn-danger", text: "Redact…", onclick: () => redactDialog(e) })
     : null;
-  const keep = e.state === "active" && fb.stale + fb.wrong > 0 && config.dismissFlags
+  const keep = e.state === "active" && fb.stale + fb.wrong > 0 && config.dismissFlags && config.canDismissFlags(e)
     ? h("button", { type: "button", class: "btn", text: "Keep it…", onclick: () => dismissFlagsDialog(e) })
     : null;
   const restore = e.state === "withdrawn" && !e.redacted_at && config.restoreEntry

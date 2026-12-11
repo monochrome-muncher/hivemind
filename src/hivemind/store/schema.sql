@@ -296,6 +296,8 @@ CREATE INDEX agents_fleet_idx ON public.agents USING btree (home_fleet_id);
 
 CREATE INDEX audit_log_actor_idx ON public.audit_log USING btree (actor);
 
+CREATE INDEX audit_log_dismiss_flags_author_idx ON public.audit_log USING btree (((detail ->> 'author'::text)), occurred_at) WHERE (action = 'entry.dismiss_flags'::text);
+
 CREATE INDEX audit_log_move_agents_idx ON public.audit_log USING gin (((detail -> 'agents'::text))) WHERE (action = 'fleet.move_agents'::text);
 
 CREATE INDEX audit_log_move_to_self_author_idx ON public.audit_log USING btree (((detail ->> 'author'::text)), occurred_at) WHERE (action = 'entry.move_to_self'::text);
