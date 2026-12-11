@@ -184,6 +184,27 @@ async def portal_feedback(
     return [FeedbackLogItemOut.from_item(i) for i in items]
 
 
+@router.get("/portal/fleet-feedback", response_model=list[FeedbackLogItemOut])
+async def portal_fleet_feedback(
+    credential: CredentialDep,
+    app: AppDep,
+    verdict: Annotated[Verdict | None, Query()] = None,
+    entry_id: IdQuery = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
+) -> list[FeedbackLogItemOut]:
+    """Every rating on the fleet memories of the key's home fleet, whoever rated and whoever wrote
+    them, newest first (ADR 0200). 403 ``forbidden`` below a privileged agent (level 3); empty
+    without a home fleet. Agent keys only."""
+    items = await app.services.feedback_service.fleet_feedback_log(
+        credential,
+        FeedbackLogFilters(verdict=verdict, entry_id=entry_id),
+        limit=limit,
+        offset=offset,
+    )
+    return [FeedbackLogItemOut.from_item(i) for i in items]
+
+
 @router.post("/portal/entries/{entry_id}/withdraw", response_model=EntryOut)
 async def portal_withdraw(
     entry_id: str, request: PortalWithdrawRequest, credential: CredentialDep, app: AppDep

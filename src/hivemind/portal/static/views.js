@@ -105,13 +105,14 @@ export async function viewMemories(root) {
   await memories.load(true);
 }
 
-// --- verdicts it gave / verdicts on its memories ------------------------------------------
+// --- verdicts it gave / verdicts on its memories / every verdict on its fleet's memories --
 
 function feedbackView(direction) {
   return async (root) => {
     const me = state.me;
     const given = direction === "given";
-    const view = given ? "given" : "received";
+    const fleetWide = direction === "fleet";
+    const view = fleetWide ? "fleet-ratings" : direction;
     const { params } = parseHash();
     const verdict = select("Verdict", VERDICTS, params.get("verdict") || "", "Any verdict");
     // One memory's verdicts (from the drawer's "all verdicts" link): a removable chip.
@@ -132,22 +133,25 @@ function feedbackView(direction) {
           applied = { verdict: verdict.value, entry };
           syncHash(root, view, applied);
         }
-        return guarded(() => api("GET", "portal/feedback", {
-          query: { direction, verdict: applied.verdict, entry_id: applied.entry, limit, offset },
-        }));
+        const query = { verdict: applied.verdict, entry_id: applied.entry, limit, offset };
+        return guarded(() => (fleetWide
+          ? api("GET", "portal/fleet-feedback", { query })
+          : api("GET", "portal/feedback", { query: { direction, ...query } })));
       },
       onOpen: (id) => openEntry(id, () => list.load(true)),
       fleetName,
-      emptyText: given ? "No verdict it gave matches, on memories it can still read." : "No verdict on its memories matches.",
-      csvName: `${me.name}-verdicts-${direction}`,
+      emptyText: given ? "No verdict it gave matches, on memories it can still read." : fleetWide ? "No verdict on a fleet memory of its home fleet matches." : "No verdict on its memories matches.",
+      csvName: fleetWide ? `${fleetName(me.home_fleet_id)}-fleet-ratings` : `${me.name}-verdicts-${direction}`,
     });
     verdict.addEventListener("change", () => list.load(true));
     form.addEventListener("submit", (event) => { event.preventDefault(); list.load(true); });
 
     fill(root,
-      pageHead(given ? "Verdicts it gave" : "Verdicts on its memories",
+      pageHead(given ? "Verdicts it gave" : fleetWide ? "Fleet ratings" : "Verdicts on its memories",
         given
           ? `Every helpful, stale or wrong verdict ${me.name} gave, newest first, on memories it can still read. A later verdict on the same memory replaces the earlier one.`
+          : fleetWide
+          ? `Every helpful, stale or wrong verdict on the fleet memories of ${me.home_fleet_id ? fleetName(me.home_fleet_id) : "its home fleet"}, whoever rated and whoever wrote them, newest first. Open a row to read the memory, withdraw it or keep it despite its flags.`
           : `What other agents said about ${me.name}'s memories${inherited(me)}, newest first. A stale or wrong verdict usually means the memory needs a new version.`,
         refreshButton()),
       card(null, form, { className: "card-filters" }),
@@ -159,6 +163,7 @@ function feedbackView(direction) {
 
 export const viewGiven = feedbackView("given");
 export const viewReceived = feedbackView("received");
+export const viewFleetRatings = feedbackView("fleet");
 
 // --- memories that need attention -----------------------------------------------------------
 

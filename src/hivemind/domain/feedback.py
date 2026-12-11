@@ -169,6 +169,7 @@ class FeedbackLogFilters:
     authors: tuple[str, ...] = ()
     fleet_id: str | None = None
     entry_id: str | None = None
+    scope: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from hivemind.config import SearchConfig
@@ -25,6 +25,7 @@ from hivemind.domain.feedback import (
     FlaggedEntry,
     Verdict,
 )
+from hivemind.domain.fleet_withdraw import FLEET_FLOOR
 from hivemind.domain.validation import (
     ADMIN_ACTOR,
     MAX_FEEDBACK_IDS,
@@ -39,6 +40,7 @@ from hivemind.retrieval.scoring import feedback_quality
 from hivemind.services.access import resolve_write_scope
 from hivemind.services.chain import get_visible_entries, get_visible_entry
 from hivemind.services.errors import AgentIdentityRequired, EntryNotFound, PermissionDenied
+from hivemind.services.guards import require_own_agent
 from hivemind.services.ownership import own_author_filter
 
 
@@ -242,6 +244,28 @@ class FeedbackService:
         visibility = credential.visibility()
         return await self._store.list_feedback_log(
             own_author_filter(filters, visibility), limit, offset, visibility=visibility
+        )
+
+    async def fleet_feedback_log(
+        self,
+        credential: Credential,
+        filters: FeedbackLogFilters,
+        *,
+        limit: int,
+        offset: int = 0,
+    ) -> list[FeedbackLogItem]:
+        """Every rating on the ``fleet`` memories of the caller's home fleet, newest first (ADR 0200),
+        for a privileged agent; nothing when it has no home fleet. Narrowing is on top of the key's
+        visibility."""
+        credential = credential.effective(self._require_stored_keys)
+        require_own_agent(credential, "the fleet's feedback log")
+        if credential.trust_level < FLEET_FLOOR:
+            raise PermissionDenied("the fleet's feedback log needs trust level 3 (privileged)")
+        if credential.home_fleet_id is None:
+            return []
+        scoped = replace(filters, scope="fleet", fleet_id=credential.home_fleet_id)
+        return await self._store.list_feedback_log(
+            scoped, limit, offset, visibility=credential.visibility()
         )
 
     async def flag_backlog(

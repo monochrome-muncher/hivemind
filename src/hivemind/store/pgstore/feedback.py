@@ -384,7 +384,7 @@ class FeedbackStore(PgConnections):
         *,
         visibility: Visibility | None = None,
     ) -> list[FeedbackLogItem]:
-        """Feedback rows across entries, newest first (a scan and top-N sort: admin panel only)."""
+        """Feedback rows across entries, newest first (a scan and top-N sort: the admin panel, and the portal's fleet log, which the fleet filter narrows)."""
         clauses = [F_RATING_COUNTS]
         params: list[Any] = []
         add = partial(add_clause, clauses, params)
@@ -399,6 +399,8 @@ class FeedbackStore(PgConnections):
                 add(fragment, value)
             else:
                 clauses.append("FALSE")
+        if filters.scope is not None:
+            add("e.scope = ?", filters.scope)
         if filters.reporter is not None:
             add('f."user" = ?', filters.reporter)
         if filters.verdict is not None:

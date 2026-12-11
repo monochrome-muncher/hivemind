@@ -34,6 +34,7 @@ ROUTES = [
     ("GET", "/v1/portal/entries", None),
     ("POST", "/v1/portal/search", {"query": "kaniko"}),
     ("GET", "/v1/portal/feedback?direction=given", None),
+    ("GET", "/v1/portal/fleet-feedback", None),
     ("GET", "/v1/portal/flagged", None),
     ("GET", "/v1/portal/fleet-flagged", None),
     ("GET", "/v1/portal/relied-on", None),
@@ -622,3 +623,80 @@ async def test_portal_relied_on_pages_and_filters_by_kind() -> None:
     assert len(facts.json()) == 3
     assert nothing.json() == []  # pat rated nothing
     assert bad.status_code == 422
+
+
+async def test_fleet_feedback_shows_a_privileged_agent_every_rating_on_its_fleets_memories() -> (
+    None
+):
+    app, _blue, red, mine, in_blue, by_bob, in_red = await seed_portal()
+    t0 = datetime(2026, 6, 1, tzinfo=UTC)
+    org = await add_entry(app, "org wide kaniko")
+    for entry, who, verdict, note, hours in (
+        (in_blue, "bob", Verdict.STALE, "moved", 1),
+        (by_bob, "carol", Verdict.HELPFUL, None, 2),
+        (in_blue, "carol", Verdict.WRONG, "bad port", 3),
+        (in_red, "bob", Verdict.WRONG, "red", 4),
+        (mine, "pat", Verdict.HELPFUL, None, 5),
+        (org, "bob", Verdict.HELPFUL, None, 6),
+    ):
+        await app.store.record_feedback(
+            Feedback(entry.id, who, who, verdict, note, t0 + timedelta(hours=hours))
+        )
+    async with make_client(app) as client:
+        every = await client.get("/v1/portal/fleet-feedback", headers=PAT_HEADERS)
+        stale = await client.get(
+            "/v1/portal/fleet-feedback", params={"verdict": "stale"}, headers=PAT_HEADERS
+        )
+        one = await client.get(
+            "/v1/portal/fleet-feedback", params={"entry_id": by_bob.id}, headers=PAT_HEADERS
+        )
+        paged = await client.get(
+            "/v1/portal/fleet-feedback", params={"limit": 1, "offset": 1}, headers=PAT_HEADERS
+        )
+    assert [(r["reporter"], r["entry"]["id"], r["note"]) for r in every.json()] == [
+        ("carol", in_blue.id, "bad port"),
+        ("carol", by_bob.id, None),
+        ("bob", in_blue.id, "moved"),
+    ]
+    assert [r["reporter"] for r in stale.json()] == ["bob"]
+    assert [r["entry"]["id"] for r in one.json()] == [by_bob.id]
+    assert [r["entry"]["id"] for r in paged.json()] == [by_bob.id]
+    assert red.id not in {r["entry"]["fleet_id"] for r in every.json()}
+
+
+async def test_fleet_feedback_is_for_a_privileged_agent_only() -> None:
+    app, _blue, _red, _mine, in_blue, _by_bob, _in_red = await seed_portal()
+    await app.store.record_feedback(Feedback(in_blue.id, "bob", "bob", Verdict.STALE, "moved"))
+    async with make_client(app) as client:
+        contributor = await client.get("/v1/portal/fleet-feedback", headers=CAROL_HEADERS)
+        given = await client.get("/v1/portal/feedback?direction=given", headers=CAROL_HEADERS)
+        received = await client.get("/v1/portal/feedback?direction=received", headers=CAROL_HEADERS)
+    assert contributor.status_code == 403 and contributor.json()["error"]["code"] == "forbidden"
+    assert given.status_code == received.status_code == 200
+    assert [r["reporter"] for r in received.json()] == ["bob"]
+
+
+async def test_fleet_feedback_refuses_a_lurker_and_is_empty_without_a_home_fleet() -> None:
+    app, blue, _red, _mine, in_blue, _by_bob, _in_red = await seed_portal()
+    await app.store.record_feedback(Feedback(in_blue.id, "bob", "bob", Verdict.STALE, "moved"))
+    for key, name, level, home in (
+        ("key-lena", "lena", TrustLevel.LURKER, blue.id),
+        ("key-drifter", "drifter", TrustLevel.PRIVILEGED, None),
+    ):
+        app.authenticator.add_key(  # type: ignore[attr-defined]
+            key,
+            Credential(
+                user_id=name,
+                agent_name=name,
+                access_controlled=True,
+                trust_level=level,
+                home_fleet_id=home,
+            ),
+        )
+    async with make_client(app) as client:
+        lurker = await client.get("/v1/portal/fleet-feedback", headers={"X-API-Key": "key-lena"})
+        drifter = await client.get(
+            "/v1/portal/fleet-feedback", headers={"X-API-Key": "key-drifter"}
+        )
+    assert lurker.status_code == 403
+    assert drifter.status_code == 200 and drifter.json() == []

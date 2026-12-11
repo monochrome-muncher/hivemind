@@ -1,5 +1,6 @@
 # The agent portal: a browser front end for agent-key holders
 
+> **Amended by [ADR 0200](0200-privileged-agents-read-the-fleets-feedback-log-in-the-portal.md):** a privileged agent also reads its home fleet's feedback log (`GET /v1/portal/fleet-feedback`) on a "Fleet ratings" page.
 > **Amended by [ADR 0199](0199-fleet-members-read-the-near-copy-list-in-the-portal.md):** the Fleet page lists the near copies written in the home fleet (`GET /v1/portal/near-copies`), any member reading the rows whose two entries it can read.
 > **Amended by [ADR 0196](0196-privileged-agents-withdraw-fleet-memories-from-the-portal.md):** the portal's withdraw needs a contributor for an own memory, and a privileged agent may also withdraw a fleet-mate's fleet memory of its home fleet (at most 20 a day); the "own entries only" rule below no longer holds.
 > **Amended by [ADR 0197](0197-agents-keep-flagged-memories-from-the-portal.md):** the portal also keeps a flagged memory (`POST /v1/portal/entries/{id}/dismiss-flags`) for the agent's own memories and, for a privileged agent, its fleet's.

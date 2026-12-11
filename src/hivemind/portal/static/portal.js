@@ -16,11 +16,11 @@
 
 import { $, h, api, hooks, hasKey, setKey, clearKey, closeModal, openModal, guarded, refusedMessage, showLogin, showShell, renderPage, parseHash, state, refusal, isMine, fleetName, levelName, viewHref, canPin, canCare, PIN_REMINDER } from "./session.js";
 import { closeDrawer, configureDrawer, initDrawer } from "./drawer.js";
-import { viewMemories, viewAttention, viewGiven, viewReceived, viewFleet, viewSearch, viewHistory, viewRelied, viewTags } from "./views.js";
+import { viewMemories, viewAttention, viewGiven, viewReceived, viewFleetRatings, viewFleet, viewSearch, viewHistory, viewRelied, viewTags } from "./views.js";
 import { viewCleanup } from "./cleanup.js";
 import { openKeyRequest } from "./request.js";
 
-const VIEWS = new Map(Object.entries({ memories: viewMemories, attention: viewAttention, relied: viewRelied, given: viewGiven, received: viewReceived, fleet: viewFleet, search: viewSearch, tags: viewTags, history: viewHistory, cleanup: viewCleanup }));
+const VIEWS = new Map(Object.entries({ memories: viewMemories, attention: viewAttention, relied: viewRelied, given: viewGiven, received: viewReceived, "fleet-ratings": viewFleetRatings, fleet: viewFleet, search: viewSearch, tags: viewTags, history: viewHistory, cleanup: viewCleanup }));
 
 let renderToken = 0;
 
@@ -63,6 +63,7 @@ async function loadMe(mine) {
 
 function paintWho() {
   const me = state.me;
+  $("nav-fleet-ratings").hidden = me.trust_level < 3;
   $("who").replaceChildren(
     h("span", { class: "who-name", text: me.name }),
     h("span", { class: "muted small", text: `${levelName(me.trust_level)} · ${me.home_fleet_id ? fleetName(me.home_fleet_id) : "no home fleet"}` }));

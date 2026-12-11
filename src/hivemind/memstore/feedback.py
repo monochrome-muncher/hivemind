@@ -171,6 +171,7 @@ class FeedbackStore(MemoryState):
                 if (entry := self._entries.get(fb.entry_id)) is not None
                 and (entry_id is None or entry.id == entry_id)
                 and (fleet_id is None or entry.fleet_id == fleet_id)
+                and (filters.scope is None or entry.scope == filters.scope)
                 and (filters.reporter is None or fb.user == filters.reporter)
                 and (filters.verdict is None or fb.verdict is filters.verdict)
                 and (filters.author is None or entry.author == filters.author)
