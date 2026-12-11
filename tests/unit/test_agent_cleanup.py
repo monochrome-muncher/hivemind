@@ -11,7 +11,7 @@ import pytest
 from hivemind.api.deps import create_app
 from hivemind.api.main import create_app_for_config
 from hivemind.config import Settings
-from hivemind.domain.access import AgentStatus, TrustLevel, UnknownAgent
+from hivemind.domain.access import AgentStatus, InvalidAgentStatus, TrustLevel, UnknownAgent
 from hivemind.domain.agent_cleanup import (
     AgentCleanupRecord,
     AgentCleanupRefused,
@@ -578,6 +578,14 @@ async def test_an_agent_that_is_already_revoked_is_left_alone(w: World) -> None:
     assert len(await w.audit(AuditAction.AGENT_REVOKE)) == 1  # only the first one
 
 
+async def test_also_revoke_refuses_a_pending_agent_which_is_rejected_instead(w: World) -> None:
+    await w.store.register_agent("new")
+    with pytest.raises(InvalidAgentStatus, match="reject it instead"):
+        await w.cleanups.cleanup("new", ADMIN, since=T0, until=FAR, also_revoke=True)
+    assert (await w.store.get_agent("new")).status is AgentStatus.PENDING  # type: ignore[union-attr]
+    assert await w.audit(AuditAction.AGENT_REVOKE) == []
+
+
 async def test_also_revoke_without_an_authenticator_refuses_before_anything_changes() -> None:
     store = MemoryStore(TickingClock())
     access = AccessService(store)  # no authenticator: dev mode
@@ -1057,6 +1065,18 @@ async def test_rest_also_revoke_and_the_undo_note(rest) -> None:  # type: ignore
         headers=ADMIN_H,
     )
     assert again.json()["already_revoked"] is True and again.json()["revoked"] is False
+
+
+async def test_rest_also_revoke_of_a_pending_agent_is_409_invalid_status(rest) -> None:  # type: ignore[no-untyped-def]
+    client, store = rest
+    await store.register_agent("new")
+    resp = await client.post(
+        _url("new"),
+        json={**WINDOW, "dry_run": False, "also_revoke": True, **NONE_YET},
+        headers=ADMIN_H,
+    )
+    assert (resp.status_code, resp.json()["error"]["code"]) == (409, "invalid_status")
+    assert "reject it instead" in resp.json()["error"]["message"]
 
 
 async def test_rest_nothing_to_clean_is_200_with_zero_counts(rest) -> None:  # type: ignore[no-untyped-def]
