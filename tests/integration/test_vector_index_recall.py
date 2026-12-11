@@ -237,7 +237,7 @@ class HashEmbedder:
 async def _truncate(dsn: str) -> None:
     conn = await asyncpg.connect(dsn)
     try:
-        await conn.execute("TRUNCATE credentials, feedbacks, entries")
+        await conn.execute("TRUNCATE credentials, feedbacks, flag_dismissals, entries")
     finally:
         await conn.close()
 

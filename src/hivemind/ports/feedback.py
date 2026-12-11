@@ -16,6 +16,7 @@ from hivemind.domain.feedback import (
     FeedbackSignals,
     FlagBacklogFilters,
     FlagCount,
+    FlagDismissal,
     FlaggedEntry,
     ReliedOnChange,
 )
@@ -124,7 +125,22 @@ class FeedbackPort(Protocol):
         first, then entry id.
 
         Revoked reporters (ADR 0067) and set-aside rows (ADR 0111) are left out, so an entry only
-        they flagged is not listed. ``orphaned`` at ``now``: the author is revoked or wrote nothing
+        they flagged is not listed. A flag a dismissal covers (ADR 0193) is no standing flag here:
+        an entry with none left is not listed, and ``first_flag_at`` is the oldest uncovered one.
+        ``orphaned`` at ``now``: the author is revoked or wrote nothing
         in the ``ORPHAN_SILENCE_DAYS`` before it (as ``fleet_health``). Only entries ``visibility``
         may read; a malformed ``fleet_id`` matches nothing."""
+        ...
+
+    async def dismiss_flags(
+        self, entry_id: str, reason: str, at: datetime | None = None
+    ) -> FlagDismissal:
+        """Record that the flags on ``entry_id`` filed at or before ``at`` (default: the store's
+        clock, the one feedback is stamped with) are dismissed (ADR 0193), replacing an earlier
+        dismissal; the verdict rows are not touched. Raises ``UnknownEntry``
+        for an id naming no entry."""
+        ...
+
+    async def get_flag_dismissal(self, entry_id: str) -> FlagDismissal | None:
+        """The entry's latest dismissal, or ``None`` (also for a malformed id)."""
         ...

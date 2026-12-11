@@ -1057,11 +1057,11 @@ async def test_0037_reindexes_when_the_tags_change() -> None:
 
 async def test_rolling_back_0037_rebuilds_the_index_without_tags() -> None:
     dsn, dim = database_url(), Settings().embedding_dim
-    await start_at_head(dsn, dim)
+    await start_at(dsn, dim, ID[39])
     async with connected(dsn) as conn:
         await conn.execute(_TAGGED_ROWS)
 
-    assert await _guarded_rollback(dsn, dim, count=3) == [HEAD, ID[38], ID[37]]
+    assert await _guarded_rollback(dsn, dim, count=3) == [ID[39], ID[38], ID[37]]
     assert await current_schema_version(dsn) == ID[36]
     tsv = (await _tsv_terms(dsn))["the pooler runs in transaction mode"]
     assert tsv is not None and "pgbouncer" not in tsv and "'pooler'" in tsv
@@ -1145,11 +1145,11 @@ async def test_after_0038_the_database_lowercases_status_tags_on_write() -> None
 
 async def test_rolling_back_0038_restores_the_0037_function_and_keeps_the_tags() -> None:
     dsn, dim = database_url(), Settings().embedding_dim
-    await start_at_head(dsn, dim)
+    await start_at(dsn, dim, ID[39])
     async with connected(dsn) as conn:
         await _insert_tagged(conn, "stored", "Open-Question", "Postgres")
 
-    assert await _guarded_rollback(dsn, dim, count=2) == [HEAD, ID[38]]
+    assert await _guarded_rollback(dsn, dim, count=2) == [ID[39], ID[38]]
     assert await current_schema_version(dsn) == ID[37]
     async with connected(dsn) as conn:
         await _insert_tagged(conn, "raw", "Open-Question", "unverified", "Postgres")
@@ -1165,7 +1165,7 @@ async def test_rolling_back_0038_restores_the_0037_function_and_keeps_the_tags()
 
 async def test_0039_adds_the_note_the_reject_action_and_the_portal_actor_kind() -> None:
     dsn, dim = database_url(), Settings().embedding_dim
-    await start_at_head(dsn, dim)
+    await start_at(dsn, dim, ID[39])
     async with connected(dsn) as conn:
         await conn.execute(
             "INSERT INTO agents (name, status, trust_level, note) "
@@ -1192,7 +1192,7 @@ async def test_rolling_back_0039_is_guarded_by_its_own_rows() -> None:
     """The rollback drops the note column and the `agent.reject` and `portal` rows the restored
     0036 CHECKs cannot hold, so it needs `--discard-audit-rows`; every other agent row stays."""
     dsn, dim = database_url(), Settings().embedding_dim
-    await start_at_head(dsn, dim)
+    await start_at(dsn, dim, ID[39])
     async with connected(dsn) as conn:
         await conn.execute(
             "INSERT INTO agents (name, status, trust_level, note) VALUES ('bot', 'pending', 0, 'n')"
@@ -1205,9 +1205,9 @@ async def test_rolling_back_0039_is_guarded_by_its_own_rows() -> None:
 
     with pytest.raises(RollbackRefused, match=r"agent\.reject"):
         await _guarded_rollback(dsn, dim, count=1)
-    assert await current_schema_version(dsn) == HEAD
+    assert await current_schema_version(dsn) == ID[39]
 
-    assert await _guarded_rollback(dsn, dim, count=1, discard_audit_rows=True) == [HEAD]
+    assert await _guarded_rollback(dsn, dim, count=1, discard_audit_rows=True) == [ID[39]]
     assert await current_schema_version(dsn) == ID[38]
     async with connected(dsn) as conn:
         assert await conn.fetchval("SELECT count(*) FROM agents WHERE name = 'bot'") == 1
@@ -1229,5 +1229,61 @@ async def test_rolling_back_0039_is_guarded_by_its_own_rows() -> None:
         with pytest.raises(asyncpg.CheckViolationError):
             await conn.execute(
                 "INSERT INTO audit_log (actor_kind, actor, action) VALUES ('portal', 'x', 'agent.register')"
+            )
+    await migrate(dsn, dim)
+
+
+# ADR 0193: 0040 adds the flag dismissals and the `entry.dismiss_flags` audit action.
+
+
+async def test_0040_adds_the_flag_dismissals_and_the_audit_action() -> None:
+    dsn, dim = database_url(), Settings().embedding_dim
+    await start_at_head(dsn, dim)
+    async with connected(dsn) as conn:
+        entry_id = await conn.fetchval(
+            "INSERT INTO entries (kind, summary, author, agent, occurred_at) "
+            "VALUES ('fact', 'a claim', 'a', 'x', now()) RETURNING id"
+        )
+        await conn.execute(
+            "INSERT INTO flag_dismissals (entry_id, dismissed_at, reason) "
+            "VALUES ($1, now(), 'checked')",
+            entry_id,
+        )
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await conn.execute(
+                "INSERT INTO flag_dismissals (entry_id, dismissed_at, reason) "
+                "VALUES ($1, now(), 'again')",
+                entry_id,
+            )
+        await conn.execute(
+            "INSERT INTO audit_log (actor_kind, actor, action, target) "
+            "VALUES ('admin_key', 'admin:1', 'entry.dismiss_flags', 'x')"
+        )
+        await conn.execute("DELETE FROM entries WHERE id = $1", entry_id)
+        assert await conn.fetchval("SELECT count(*) FROM flag_dismissals") == 0
+
+
+async def test_rolling_back_0040_is_guarded_by_its_own_rows() -> None:
+    """The rollback drops the dismissals and the `entry.dismiss_flags` rows its older CHECK cannot
+    hold, so it needs `--discard-audit-rows`; every other audit row stays."""
+    dsn, dim = database_url(), Settings().embedding_dim
+    await start_at_head(dsn, dim)
+    await insert_audit(dsn, "entry.dismiss_flags", "fleet.merge")
+
+    with pytest.raises(RollbackRefused, match=r"entry\.dismiss_flags"):
+        await _guarded_rollback(dsn, dim, count=1)
+    assert await current_schema_version(dsn) == HEAD
+
+    assert await _guarded_rollback(dsn, dim, count=1, discard_audit_rows=True) == [HEAD]
+    assert await current_schema_version(dsn) == ID[39]
+    async with connected(dsn) as conn:
+        assert await conn.fetchval("SELECT to_regclass('flag_dismissals')") is None
+        assert (
+            await conn.fetchval("SELECT count(*) FROM audit_log WHERE action = 'fleet.merge'") == 1
+        )
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "INSERT INTO audit_log (actor_kind, actor, action) "
+                "VALUES ('cli', 'x', 'entry.dismiss_flags')"
             )
     await migrate(dsn, dim)

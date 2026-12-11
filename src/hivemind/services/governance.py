@@ -1,9 +1,11 @@
-"""Governance (SPEC.md §4.1, §8): withdrawal, restore, redaction and the move to `self`."""
+"""Governance (SPEC.md §4.1, §8): withdrawal, restore, redaction, the move to `self` and the
+dismissal of an entry's flags."""
 
 from __future__ import annotations
 
 from hivemind.domain.audit import AuditAction
 from hivemind.domain.entry import Entry, EntryState
+from hivemind.domain.feedback import FlagDismissal
 from hivemind.domain.redaction import RedactOutcome
 from hivemind.domain.self_move import SelfMove
 from hivemind.domain.validation import MAX_REASON_CHARS, InvalidInput, check_text
@@ -133,6 +135,35 @@ class GovernanceService:
             },
         )
         return restoration.entry
+
+    async def dismiss_flags(
+        self, credential: Credential, entry_id: str, reason: str
+    ) -> FlagDismissal:
+        """Take the standing flags on an active memory out of the flag backlog and the health counts
+        (ADR 0193), admin only. The reports themselves stay; a flag filed later stands."""
+        if not credential.is_admin:
+            raise PermissionDenied("only an admin may dismiss the flags on an entry")
+        check_text(reason, "reason", MAX_REASON_CHARS)
+        if not reason.strip():
+            raise InvalidInput("reason is required")
+        entry = await self._visible(credential, entry_id)
+        if entry.state is not EntryState.ACTIVE:
+            raise EntryNotActive(
+                f"entry {entry.id} is {entry.state.value}; only an active memory has flags to dismiss"
+            )
+        _, stale, wrong = await self._store.feedback_counts(entry.id)
+        try:
+            dismissal = await self._store.dismiss_flags(entry.id, reason.strip())
+        except UnknownEntry as exc:
+            raise EntryNotFound(f"unknown entry: {entry.id}") from exc
+        await record_admin_action(
+            self._store,
+            credential,
+            AuditAction.ENTRY_DISMISS_FLAGS,
+            entry.id,
+            {"author": entry.author, "reason": dismissal.reason, "flags": stale + wrong},
+        )
+        return dismissal
 
     async def redact(
         self, credential: Credential, entry_id: str, reason: str, confirm: str

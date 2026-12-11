@@ -25,7 +25,8 @@ class MetricsPort(Protocol):
     async def fleet_health(self, now: datetime) -> FleetHealth:
         """Fleet health aggregates as of ``now``. Revoked reporters (ADR 0067) and set-aside
         verdicts (ADR 0111) are left out; a flag is a standing ``stale``/``wrong`` row, aged by
-        ``updated_at``.
+        ``updated_at``; one a flag dismissal covers (ADR 0193) is not counted in the flag backlog
+        or the orphaned count.
 
         Observation only, no ranking input. Both adapters must agree."""
         ...

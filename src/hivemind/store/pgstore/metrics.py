@@ -41,6 +41,7 @@ from hivemind.store.pgstore.sql_common import (
     DISABLE_JIT,
     F_RATING_COUNTS,
     FLAG_VERDICTS,
+    UNDISMISSED_FLAG,
     VECTOR_SEARCH_SETTINGS,
     unverified_condition,
     verdict_counts,
@@ -133,7 +134,9 @@ HEALTH_BY_FLEET = f"""
 WITH flagged AS (
     SELECT e.id, e.fleet_id, e.author, min(f.updated_at) AS first_flag
       FROM feedbacks f JOIN entries e ON e.id = f.entry_id
-     WHERE f.verdict IN {FLAG_VERDICTS} AND e.state = 'active' AND {F_RATING_COUNTS}
+      LEFT JOIN flag_dismissals d ON d.entry_id = e.id
+     WHERE f.verdict IN {FLAG_VERDICTS} AND {UNDISMISSED_FLAG}
+       AND e.state = 'active' AND {F_RATING_COUNTS}
      GROUP BY e.id
 ), last_write AS (
     SELECT fa.author,
