@@ -129,7 +129,7 @@ class FeedbackPort(Protocol):
         an entry with none left is not listed, and ``first_flag_at`` is the oldest uncovered one.
         ``orphaned`` at ``now``: the author is revoked or wrote nothing
         in the ``ORPHAN_SILENCE_DAYS`` before it (as ``fleet_health``). Only entries ``visibility``
-        may read; a malformed ``fleet_id`` matches nothing."""
+        may read; a malformed ``fleet_id`` matches nothing; ``scope`` keeps entries of that scope."""
         ...
 
     async def dismiss_flags(

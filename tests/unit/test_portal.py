@@ -75,6 +75,7 @@ def _portal(transport: httpx.AsyncBaseTransport) -> httpx.AsyncClient:
         ("POST", "portal/search"),
         ("GET", "portal/feedback"),
         ("GET", "portal/flagged"),
+        ("GET", "portal/fleet-flagged"),
         ("POST", "portal/entries/abc123/withdraw"),
         ("POST", "portal/entries/abc123/dismiss-flags"),
         ("PUT", "portal/entries/abc123/pin"),

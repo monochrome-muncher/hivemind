@@ -35,6 +35,7 @@ ROUTES = [
     ("POST", "/v1/portal/search", {"query": "kaniko"}),
     ("GET", "/v1/portal/feedback?direction=given", None),
     ("GET", "/v1/portal/flagged", None),
+    ("GET", "/v1/portal/fleet-flagged", None),
     ("GET", "/v1/portal/relied-on", None),
     ("POST", f"/v1/portal/entries/{FAKE_ID}/withdraw", {"reason": "old"}),
     ("POST", f"/v1/portal/entries/{FAKE_ID}/dismiss-flags", {"reason": "it holds"}),
@@ -265,6 +266,67 @@ async def test_portal_flagged_lists_the_agents_own_and_inherited_flagged_memorie
     assert (first["stale"], first["wrong"], first["author"]) == (0, 1, "carol")
     assert [r["id"] for r in paged.json()] == [mine.id]
     assert pat.json() == []  # pat owns nothing, though it reads the fleet
+
+
+async def test_portal_fleet_flagged_lists_the_home_fleets_fleet_memories_for_any_member() -> None:
+    """ADR 0198: every fleet-scope memory of the home fleet with a standing flag, whoever wrote
+    it, oldest first; not self or org memories, not another fleet's; a lurker reads it too."""
+    app, blue, _red, mine, in_blue, by_bob, in_red = await seed_portal()
+    org = await add_entry(app, "org wide kaniko note", scope="org", author="bob")
+    now = datetime.now(UTC)
+    for entry, days, verdict in (
+        (in_blue, 2, Verdict.STALE),
+        (by_bob, 9, Verdict.WRONG),
+        (mine, 30, Verdict.WRONG),
+        (org, 30, Verdict.WRONG),
+        (in_red, 30, Verdict.WRONG),
+    ):
+        await app.store.record_feedback(
+            Feedback(entry.id, "zed", "zed", verdict, None, now - timedelta(days=days))
+        )
+    for key, level, fleet_id in (
+        ("key-lurker", TrustLevel.LURKER, blue.id),
+        ("key-loner", TrustLevel.CONTRIBUTOR, None),
+    ):
+        app.authenticator.add_key(  # type: ignore[attr-defined]
+            key,
+            Credential(
+                user_id=key,
+                agent_name=key,
+                access_controlled=True,
+                trust_level=level,
+                home_fleet_id=fleet_id,
+            ),
+        )
+    async with make_client(app) as client:
+        carol = await client.get("/v1/portal/fleet-flagged", headers=CAROL_HEADERS)
+        pat = await client.get("/v1/portal/fleet-flagged", headers=PAT_HEADERS)
+        lurker = await client.get("/v1/portal/fleet-flagged", headers={"X-API-Key": "key-lurker"})
+        loner = await client.get("/v1/portal/fleet-flagged", headers={"X-API-Key": "key-loner"})
+        old = await client.get(
+            "/v1/portal/fleet-flagged", params={"older_than_days": 5}, headers=CAROL_HEADERS
+        )
+        paged = await client.get(
+            "/v1/portal/fleet-flagged", params={"limit": 1, "offset": 1}, headers=CAROL_HEADERS
+        )
+        own = await client.get("/v1/portal/flagged", headers=CAROL_HEADERS)
+        await app.store.register_agent("bob")
+        await app.store.activate_agent(
+            "bob", trust_level=TrustLevel.CONTRIBUTOR, home_fleet_id=blue.id
+        )
+        await app.store.revoke_agent("bob")
+        revoked_author = await client.get("/v1/portal/fleet-flagged", headers=CAROL_HEADERS)
+        revoked_own = await client.get("/v1/portal/flagged", headers=CAROL_HEADERS)
+    assert [r["id"] for r in revoked_author.json()] == [by_bob.id, in_blue.id]
+    assert not any(r["orphaned"] for r in revoked_author.json() + revoked_own.json())
+    assert [r["id"] for r in carol.json()] == [by_bob.id, in_blue.id]
+    assert carol.json()[0]["author"] == "bob"
+    assert [r["id"] for r in pat.json()] == [by_bob.id, in_blue.id]
+    assert [r["id"] for r in lurker.json()] == [by_bob.id, in_blue.id]
+    assert loner.status_code == 200 and loner.json() == []
+    assert [r["id"] for r in old.json()] == [by_bob.id]
+    assert [r["id"] for r in paged.json()] == [in_blue.id]
+    assert [r["id"] for r in own.json()] == [mine.id, in_blue.id]  # the own view is unchanged
 
 
 async def test_portal_feedback_lists_the_verdicts_given_and_received() -> None:
