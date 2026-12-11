@@ -38,6 +38,7 @@ SHARED_MODULES = (
     "nearcopyrows.js",
     "admin.css",
     "favicon.svg",
+    "icons.svg",
     "outfit.woff2",
 )
 
