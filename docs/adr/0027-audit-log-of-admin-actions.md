@@ -4,6 +4,8 @@
 
 > **Amended by [ADR 0119](0119-rollbacks-do-not-silently-erase-the-audit-log.md):** `hivemind-migrate --rollback` counts the audit rows (and revived keys) a rollback would destroy and refuses without an explicit flag; a rollback is audited as `schema.rollback`.
 
+> **Status note:** amended by [ADR 0201](0201-the-fleet-withdraw-cap-is-a-lock.md): the audit row of a portal fleet withdrawal (`via: "fleet"`) is written in the same transaction as the withdrawal, not after it.
+
 > **Status note:** amended by [ADR 0076](0076-pin-integrity.md): a fourth actor kind, `agent_key`, and the actions `entry.pin` / `entry.unpin`. Amended by [ADR 0095](0095-agent-portal.md): a withdrawal through the agent portal is audited as `entry.withdraw` (actor kind `agent_key`, detail `via: "portal"`), although the author withdraws their own entry.
 
 > **Amended by [ADR 0028](0028-revoked-agent-status-and-an-activation-guard.md)** (a `before` cursor on the audit log; `agent.revoke` records `from`) **and [ADR 0046](0046-registrations-are-audited.md)** (new registrations are audited as `agent.register`, actor kind `org_key`).

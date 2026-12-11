@@ -518,7 +518,7 @@ _Avoid_: metrics endpoint (ambiguous with `GET /v1/metrics`)
 
 **Input bounds**:
 The limits every surface applies to a request before any provider or store call: field sizes, `limit` / `offset`, payload depth, the request-body size, and no NUL or lone-surrogate characters (ADR 0040).
-_Avoid_: rate limits (none exist in the app), quotas
+_Avoid_: rate limits and quotas (the fleet withdraw cap is the one daily cap)
 
 **Tool refusal**:
 An MCP tool reply with an error code the caller can act on (`permission_denied`, `not_found`, `invalid_input`, `fleet_busy`, ...), as opposed to a **tool failure**, which is server-side (`store_unavailable`, `embedding_unavailable`, or a raise). The tool-call counter's `code` label tells them apart (ADR 0161).

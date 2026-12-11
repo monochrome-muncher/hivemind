@@ -7,6 +7,7 @@ from typing import Protocol, runtime_checkable
 from hivemind.domain.access import (
     Visibility,
 )
+from hivemind.domain.audit import AuditEvent
 from hivemind.domain.entry import (
     Entry,
     EntryDraft,
@@ -14,6 +15,7 @@ from hivemind.domain.entry import (
     ExtractedEntity,
 )
 from hivemind.domain.entry_restore import Restoration
+from hivemind.domain.fleet_withdraw import FleetWithdrawCap
 from hivemind.domain.redaction import RedactOutcome
 from hivemind.domain.tags import TagCount
 from hivemind.domain.upstream import UpstreamLink
@@ -36,6 +38,11 @@ class UnknownEntry(KeyError):
 class EntryNotActiveConflict(ValueError):
     """``withdraw_entry`` found the entry not active; the governance service maps it to
     ``EntryNotActive``."""
+
+
+class FleetWithdrawCapReached(Exception):
+    """``withdraw_entry_within_cap`` found the capped actor's withdrawals already at the limit;
+    nothing was withdrawn or audited. The governance service maps it to ``FleetWithdrawLimit``."""
 
 
 @runtime_checkable
@@ -138,6 +145,25 @@ class EntryPort(Protocol):
         """Flip an active entry to ``withdrawn`` (SPEC §4.1); persists the reason, not ``by_user``.
 
         ``UnknownEntry`` if unknown, ``EntryNotActiveConflict`` if not active."""
+        ...
+
+    async def withdraw_entry_within_cap(
+        self,
+        entry_id: str,
+        reason: str,
+        by_user: str,
+        audit: AuditEvent,
+        cap: FleetWithdrawCap,
+        fleet_id: str | None,
+    ) -> Entry:
+        """Withdraw like ``withdraw_entry`` and append ``audit`` in the same atomic step, unless
+        ``cap.actor`` already has ``cap.limit`` or more ``entry.withdraw`` audit rows with
+        ``detail.via == "fleet"`` since ``cap.since``: then ``FleetWithdrawCapReached``, with the
+        entry untouched and no row appended. Calls for one actor are serialised, so concurrent
+        calls can never pass the limit together. ``UnknownEntry`` if unknown,
+        ``EntryNotActiveConflict`` if not active (both leave the audit log untouched). ``fleet_id`` is
+        the entry's fleet: a wait on the actor's lock or a row lock past the write timeout is
+        ``FleetBusy`` (retryable), as for every fleet write."""
         ...
 
     async def redact_entry(self, entry_id: str) -> RedactOutcome:

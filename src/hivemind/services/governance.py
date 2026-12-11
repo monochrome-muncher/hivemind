@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime
 
-from hivemind.domain.audit import AuditAction, AuditFilters
+from hivemind.domain.audit import AuditAction, AuditEvent
 from hivemind.domain.entry import Entry, EntryState
 from hivemind.domain.feedback import FlagDismissal
 from hivemind.domain.fleet_withdraw import (
@@ -14,13 +14,20 @@ from hivemind.domain.fleet_withdraw import (
     FLEET_WITHDRAW_DAILY_LIMIT,
     FLEET_WITHDRAW_WINDOW,
     PORTAL_OWN_FLOOR,
+    FleetWithdrawCap,
     may_act_on_fleet_memory,
 )
 from hivemind.domain.redaction import RedactOutcome
 from hivemind.domain.self_move import SelfMove
 from hivemind.domain.validation import MAX_REASON_CHARS, InvalidInput, check_text, utcnow
-from hivemind.ports import Credential, EntryNotActiveConflict, Store, UnknownEntry
-from hivemind.services.audit import audit_unpins, record_admin_action
+from hivemind.ports import (
+    Credential,
+    EntryNotActiveConflict,
+    FleetWithdrawCapReached,
+    Store,
+    UnknownEntry,
+)
+from hivemind.services.audit import actor_kind_of, audit_unpins, record_admin_action
 from hivemind.services.chain import get_visible_entry
 from hivemind.services.errors import (
     EntryNotActive,
@@ -87,11 +94,11 @@ class GovernanceService:
                 raise PermissionDenied(
                     "withdrawing from the agent portal needs trust level 2 (contributor) or higher"
                 )
-            via = "portal"
         elif may_act_on_fleet_memory(credential.trust_level, credential.home_fleet_id, entry):
             self._require_active(entry)
-            await self._require_fleet_withdrawals_left(credential)
-            via = FLEET_VIA
+            withdrawn = await self._withdraw_within_cap(credential, entry, reason)
+            await self._pins.unpin_withdrawn(credential, entry)
+            return withdrawn
         else:
             raise PermissionDenied(
                 "from the agent portal, only the author may withdraw a memory, or a privileged "
@@ -103,26 +110,41 @@ class GovernanceService:
             credential,
             AuditAction.ENTRY_WITHDRAW,
             entry.id,
-            {"author": entry.author, "reason": reason, "via": via},
+            {"author": entry.author, "reason": reason, "via": "portal"},
         )
         await self._pins.unpin_withdrawn(credential, entry)
         return withdrawn
 
-    async def _require_fleet_withdrawals_left(self, credential: Credential) -> None:
-        recent = await self._store.list_audit(
-            AuditFilters(
-                actor=credential.audit_actor(),
-                action=AuditAction.ENTRY_WITHDRAW,
-                since=self._clock() - FLEET_WITHDRAW_WINDOW,
-                via=FLEET_VIA,
-            ),
-            FLEET_WITHDRAW_DAILY_LIMIT,
+    async def _withdraw_within_cap(
+        self, credential: Credential, entry: Entry, reason: str
+    ) -> Entry:
+        """A fleet withdrawal: the cap check, the withdrawal and its audit row are one atomic
+        store step, so a burst of calls cannot pass the cap together."""
+        audit = AuditEvent(
+            actor_kind=actor_kind_of(credential),
+            actor=credential.audit_actor(),
+            action=AuditAction.ENTRY_WITHDRAW,
+            target=entry.id,
+            detail={"author": entry.author, "reason": reason, "via": FLEET_VIA},
         )
-        if len(recent) >= FLEET_WITHDRAW_DAILY_LIMIT:
+        cap = FleetWithdrawCap(
+            actor=credential.audit_actor(),
+            since=self._clock() - FLEET_WITHDRAW_WINDOW,
+            limit=FLEET_WITHDRAW_DAILY_LIMIT,
+        )
+        try:
+            return await self._store.withdraw_entry_within_cap(
+                entry.id, reason, credential.user_id, audit, cap, entry.fleet_id
+            )
+        except FleetWithdrawCapReached as exc:
             raise FleetWithdrawLimit(
                 f"you may withdraw at most {FLEET_WITHDRAW_DAILY_LIMIT} memories of other agents "
                 "from the agent portal in 24 hours; try again later"
-            )
+            ) from exc
+        except UnknownEntry as exc:
+            raise EntryNotFound(f"unknown entry: {entry.id}") from exc
+        except EntryNotActiveConflict as exc:  # a concurrent withdraw won the race
+            raise EntryNotActive(str(exc)) from exc
 
     async def move_to_self(
         self, credential: Credential, entry_id: str, reason: str, via: str | None = None
