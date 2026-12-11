@@ -1,4 +1,4 @@
-// Hivemind agent portal (ADRs 0165, 0167): the home page's fleet activity card.
+// A fleet's activity card (ADRs 0165, 0167, 0192): the portal home page's and the admin fleet page's.
 // Daily bars stacked by agent, so a bar's height is the fleet's day and its colours are who
 // did it; under it, each agent's total in name order and, for ratings, the fleet's verdict mix.
 // Activity only: nothing here ranks agents or reads back into retrieval. Every label is set
@@ -79,7 +79,7 @@ const asTable = (days, series) => h("details", { class: "chart-table" },
     "No days."));
 
 const quietNote = (n) => (n > 0 ? `${n} more active ${n === 1 ? "agent" : "agents"} had no writes or ratings in this window. ` : "");
-const COUNTING_NOTE = "Writes and ratings count only memories this key can read. A rating counts on the day it was last given.";
+export const KEY_COUNTING_NOTE = "Writes and ratings count only memories this key can read. A rating counts on the day it was last given.";
 
 function segmented(label, options, get, set) {
   const group = h("div", { class: "segmented", role: "group", "aria-label": label });
@@ -92,13 +92,15 @@ function segmented(label, options, get, set) {
 }
 
 /**
- * The card for the home page. `fetchReport(days)` resolves to the report of
- * `GET /v1/portal/fleet-activity` and rejects when it cannot be read (a 404 means an API from
- * before the route). `canRead` is false for a key that can read no memories.
+ * The card. `fetchReport(days)` resolves to a fleet activity report (`GET
+ * /v1/portal/fleet-activity` or `GET /v1/admin/fleets/{id}/activity`) and rejects when it cannot
+ * be read (a 404 means an API from before the route). `canRead` is false for a key that can read
+ * no memories; `countingNote` says what the numbers count. With `fixedDays`, the card shows that many
+ * days and leaves the window to the page; without it, the card has its own 7 and 30 days toggle.
  */
-export function fleetActivityCard(fetchReport, { canRead = true } = {}) {
+export function fleetActivityCard(fetchReport, { canRead = true, countingNote = KEY_COUNTING_NOTE, fixedDays = null } = {}) {
   let metric = "writes";
-  let days = 30;
+  let days = fixedDays || 30;
   let report = null;
   let failure = null;
   let token = 0;
@@ -111,7 +113,7 @@ export function fleetActivityCard(fetchReport, { canRead = true } = {}) {
       return;
     }
     if (!report) return; // still loading
-    const note = h("p", { class: "muted small note", text: quietNote(report.quiet) + COUNTING_NOTE });
+    const note = h("p", { class: "muted small note", text: quietNote(report.quiet) + countingNote });
     if (report.agents.length === 0) {
       body.replaceChildren(h("p", { class: "muted", text: `No writes or ratings in this fleet in the last ${report.days} days.` }), note);
       return;
@@ -136,6 +138,6 @@ export function fleetActivityCard(fetchReport, { canRead = true } = {}) {
     paint();
   };
   const metricToggle = segmented("Measure", METRICS, () => metric, (value) => { metric = value; paint(); });
-  const windowToggle = segmented("Time window", WINDOWS.map((d) => [d, `${d} days`]), () => days, (value) => { days = value; load(); });
-  return { el: card("Fleet activity", body, { head: [metricToggle, windowToggle] }), load };
+  const windowToggle = fixedDays ? null : segmented("Time window", WINDOWS.map((d) => [d, `${d} days`]), () => days, (value) => { days = value; load(); });
+  return { el: card("Fleet activity", body, { head: [metricToggle, windowToggle].filter(Boolean) }), load };
 }

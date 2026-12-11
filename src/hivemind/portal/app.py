@@ -31,6 +31,7 @@ SHARED_MODULES = (
     "drawer.js",
     "cleanupblocks.js",
     "charts.js",
+    "fleetchart.js",
     "explain.js",
     "since.js",
     "tagdir.js",
