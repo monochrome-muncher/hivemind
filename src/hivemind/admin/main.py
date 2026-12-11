@@ -28,7 +28,9 @@ def run() -> None:
         settings.admin_api_ca_bundle or "system",
     )
     uvicorn.run(
-        create_admin_app(settings.admin_api_url, verify=verify),
+        create_admin_app(
+            settings.admin_api_url, verify=verify, allowed_hosts=settings.admin_allowed_hosts
+        ),
         host=bind_host(),
         port=bind_port(8080),
     )

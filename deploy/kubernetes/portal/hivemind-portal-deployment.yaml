@@ -72,6 +72,12 @@ spec:
             # bundle and point at it (empty = the system trust store):
             # - name: HIVEMIND_PORTAL_API_CA_BUNDLE
             #   value: "/etc/hivemind/ca.pem"
+            # Answer only the Host names the ingress forwards (421 for any
+            # other, /healthz excepted; ADR 0194). Empty = any Host. For
+            # kubectl port-forward add localhost:* and 127.0.0.1:* (a
+            # rebinding page never sends localhost as its Host).
+            # - name: HIVEMIND_PORTAL_ALLOWED_HOSTS
+            #   value: "portal.internal.example.com,localhost:*,127.0.0.1:*"
             - name: HIVEMIND_LOG_LEVEL
               value: "INFO"
           # The app writes nothing to disk: read-only root, emptyDir /tmp.
