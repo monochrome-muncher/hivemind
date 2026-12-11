@@ -1238,7 +1238,7 @@ async def test_rolling_back_0039_is_guarded_by_its_own_rows() -> None:
 
 async def test_0040_adds_the_flag_dismissals_and_the_audit_action() -> None:
     dsn, dim = database_url(), Settings().embedding_dim
-    await start_at_head(dsn, dim)
+    await start_at(dsn, dim, ID[40])
     async with connected(dsn) as conn:
         entry_id = await conn.fetchval(
             "INSERT INTO entries (kind, summary, author, agent, occurred_at) "
@@ -1267,14 +1267,14 @@ async def test_rolling_back_0040_is_guarded_by_its_own_rows() -> None:
     """The rollback drops the dismissals and the `entry.dismiss_flags` rows its older CHECK cannot
     hold, so it needs `--discard-audit-rows`; every other audit row stays."""
     dsn, dim = database_url(), Settings().embedding_dim
-    await start_at_head(dsn, dim)
+    await start_at(dsn, dim, ID[40])
     await insert_audit(dsn, "entry.dismiss_flags", "fleet.merge")
 
     with pytest.raises(RollbackRefused, match=r"entry\.dismiss_flags"):
         await _guarded_rollback(dsn, dim, count=1)
-    assert await current_schema_version(dsn) == HEAD
+    assert await current_schema_version(dsn) == ID[40]
 
-    assert await _guarded_rollback(dsn, dim, count=1, discard_audit_rows=True) == [HEAD]
+    assert await _guarded_rollback(dsn, dim, count=1, discard_audit_rows=True) == [ID[40]]
     assert await current_schema_version(dsn) == ID[39]
     async with connected(dsn) as conn:
         assert await conn.fetchval("SELECT to_regclass('flag_dismissals')") is None
@@ -1286,4 +1286,36 @@ async def test_rolling_back_0040_is_guarded_by_its_own_rows() -> None:
                 "INSERT INTO audit_log (actor_kind, actor, action) "
                 "VALUES ('cli', 'x', 'entry.dismiss_flags')"
             )
+    await migrate(dsn, dim)
+
+
+# ADR 0197: 0041 indexes `entry.dismiss_flags` rows by their author for the agent history.
+
+
+async def test_0041_adds_the_dismiss_flags_author_index() -> None:
+    dsn, dim = database_url(), Settings().embedding_dim
+    await start_at_head(dsn, dim)
+    async with connected(dsn) as conn:
+        assert (
+            await conn.fetchval(
+                "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+                "WHERE c.relname = 'audit_log_dismiss_flags_author_idx'"
+            )
+            is True
+        )
+
+
+async def test_rolling_back_0041_drops_only_its_index() -> None:
+    """The index goes; no audit row does, so no confirmation flag is needed."""
+    dsn, dim = database_url(), Settings().embedding_dim
+    await start_at_head(dsn, dim)
+    await insert_audit(dsn, "entry.dismiss_flags")
+
+    assert await _guarded_rollback(dsn, dim, count=1) == [HEAD]
+    assert await current_schema_version(dsn) == ID[40]
+    assert await audit_actions(dsn) == ["entry.dismiss_flags", "schema.rollback"]
+    async with connected(dsn) as conn:
+        assert (
+            await conn.fetchval("SELECT to_regclass('audit_log_dismiss_flags_author_idx')") is None
+        )
     await migrate(dsn, dim)

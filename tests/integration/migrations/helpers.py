@@ -57,6 +57,7 @@ CHAIN = [
     "0038.status-tags-lowercase",
     "0039.agent-key-requests",
     "0040.flag-dismissals",
+    "0041.dismiss-flags-author-index",
 ]
 
 HEAD = CHAIN[-1]

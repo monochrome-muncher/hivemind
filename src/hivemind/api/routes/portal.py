@@ -30,9 +30,11 @@ from hivemind.api.routes.shared import (
 from hivemind.api.schemas import (
     AgentCleanupPreviewOut,
     AgentCleanupUndoOut,
+    DismissFlagsRequest,
     EntryOut,
     ExplainedHitOut,
     FeedbackLogItemOut,
+    FlagDismissalOut,
     FlaggedEntryOut,
     HitOut,
     KeyLockedOut,
@@ -188,6 +190,21 @@ async def portal_withdraw(
     required; audited as ``entry.withdraw`` with ``via: "portal"`` or ``"fleet"``."""
     return EntryOut.from_entry(
         await app.services.governance_service.withdraw_from_portal(
+            credential, entry_id, request.reason
+        )
+    )
+
+
+@router.post("/portal/entries/{entry_id}/dismiss-flags", response_model=FlagDismissalOut)
+async def portal_dismiss_flags(
+    entry_id: str, request: DismissFlagsRequest, credential: CredentialDep, app: AppDep
+) -> FlagDismissalOut:
+    """Keep a flagged memory from the portal (ADRs 0095, 0197), as the admin route does (ADR 0193):
+    the agent's own or inherited memory (contributor and up) or, for a privileged agent, a fleet
+    memory of its home fleet. A reason is required; 409 for a memory that is not active; no daily
+    cap. Audited as ``entry.dismiss_flags`` with ``via: "portal"`` or ``"fleet"``."""
+    return FlagDismissalOut.from_dismissal(
+        await app.services.governance_service.dismiss_flags_from_portal(
             credential, entry_id, request.reason
         )
     )

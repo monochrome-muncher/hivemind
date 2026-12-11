@@ -79,6 +79,25 @@ async def test_audit_log_via_filter(adapter: Adapter) -> None:
     assert await store.list_audit(AuditFilters(via="succession"), 10) == []
 
 
+async def test_audit_log_subject_filter_finds_a_kept_memory_by_its_author(
+    adapter: Adapter,
+) -> None:
+    """ADR 0197: a fleet-mate's ``entry.dismiss_flags`` row is about the memory's author."""
+    store = adapter.store
+    kept = await store.record_audit(
+        AuditEvent(
+            ActorKind.AGENT_KEY,
+            "lead",
+            AuditAction.ENTRY_DISMISS_FLAGS,
+            "e1",
+            {"author": "dev", "reason": "holds", "flags": 1, "via": "fleet"},
+        )
+    )
+    rows = await store.list_audit(AuditFilters(subjects=("dev",)), 10)
+    assert [r.id for r in rows] == [kept.id]
+    assert await store.list_audit(AuditFilters(subjects=("devs",)), 10) == []
+
+
 async def test_audit_log_target_and_subject_filters(adapter: Adapter) -> None:
     """ADR 0123: ``target`` is exact; ``subjects`` keeps the rows about an
     agent in every shape that names it, and nothing that merely spells like it."""

@@ -57,9 +57,9 @@ export function refusal(standing) {
 export const isMine = (entry) => Boolean(state.me && entry
   && (entry.author === state.me.name || (state.me.inherits_from || []).includes(entry.author)));
 
-// Withdrawing from the portal: an own memory needs a contributor, a fleet-mate's fleet memory of the
-// home fleet a privileged agent; the server decides.
-export const canWithdraw = (entry) => Boolean(state.me && entry
+// Withdrawing or keeping a flagged memory from the portal: an own memory needs a contributor, a
+// fleet-mate's fleet memory of the home fleet a privileged agent; the server decides.
+export const canCare = (entry) => Boolean(state.me && entry
   && ((isMine(entry) && state.me.trust_level >= 2)
     || (state.me.trust_level === 3 && entry.scope === "fleet" && entry.fleet_id === state.me.home_fleet_id)));
 

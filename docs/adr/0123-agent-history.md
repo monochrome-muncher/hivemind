@@ -4,7 +4,7 @@ Builds on [ADR 0027](0027-audit-log-of-admin-actions.md) (the audit log), [ADR 0
 
 Status: Accepted.
 
-> **Status note:** amended by [ADR 0196](0196-privileged-agents-withdraw-fleet-memories-from-the-portal.md): a withdrawal by another agent with `via: "fleet"` shows its reason to the memory's author, and the acting agent reads its own fleet withdrawals.
+> **Status note:** amended by [ADR 0197](0197-agents-keep-flagged-memories-from-the-portal.md) (`entry.dismiss_flags` rows are worded) and by [ADR 0196](0196-privileged-agents-withdraw-fleet-memories-from-the-portal.md): a withdrawal by another agent with `via: "fleet"` shows its reason to the memory's author, and the acting agent reads its own fleet withdrawals.
 >
 > **Status note:** amended by [ADR 0159](0159-admin-renames-an-agent.md): the history of a renamed agent includes the rows written under its former names (and those of the agents it inherits from), and shows the rename.
 
@@ -97,6 +97,7 @@ Per action, the line and what is read from `detail`:
 | `agent.cleanup_undo` | Cleanup undone: N memories reactivated, N ratings put back, N pins restored | `reactivated`, `ratings_cleared`, `pins_restored` |
 | `entry.withdraw` | Withdrew a memory; "A memory by `<agent>` was withdrawn" when an admin did; "Withdrew a memory inherited from `<agent>`" for a succession withdrawal | `reason` (shown as `reason`), `author`, `via` |
 | `entry.withdraw`, `via: "fleet"` | "Another agent withdrew this agent's memory" for the author, with the reason; "Withdrew a memory by `<agent>`" for the acting agent (ADR 0196) | `reason`, `author`, `via` |
+| `entry.dismiss_flags` | "Kept a memory despite its flags" (own), "Kept a memory inherited from `<agent>` despite its flags" (succession), "Kept a memory by `<agent>` despite its flags" (fleet-mate's), "A memory by `<agent>` was kept despite its flags" (another agent kept the viewer's predecessor's memory, no reason), "Another agent kept this agent's memory despite its flags" for the author, "An admin kept a memory by `<agent>` despite its flags"; the reason is shown (ADR 0197) | `reason`, `author`, `via` |
 | `entry.pin` | Pinned a memory, in `<fleet>` | `fleet_id` |
 | `entry.unpin` | Unpinned a memory, with the reason when it is one of the known codes (withdrawn, cleanup, fleet move or merge undo) | `reason` |
 | `fleet.move_agents` | Moved from `<fleet>` to `<fleet>` | the row's target and `target_fleet_id` (as fleet names) |

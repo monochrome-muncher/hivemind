@@ -1,6 +1,6 @@
 """The agent portal's endpoints (ADR 0095): ``/v1/portal/entries``,
 ``/v1/portal/search``, ``/v1/portal/feedback`` and
-``/v1/portal/entries/{id}/withdraw``, for agent keys only."""
+``/v1/portal/entries/{id}/withdraw`` and ``.../dismiss-flags``, for agent keys only."""
 
 from __future__ import annotations
 
@@ -37,6 +37,7 @@ ROUTES = [
     ("GET", "/v1/portal/flagged", None),
     ("GET", "/v1/portal/relied-on", None),
     ("POST", f"/v1/portal/entries/{FAKE_ID}/withdraw", {"reason": "old"}),
+    ("POST", f"/v1/portal/entries/{FAKE_ID}/dismiss-flags", {"reason": "it holds"}),
     ("POST", f"/v1/portal/entries/{FAKE_ID}/move-to-self", {"reason": "mine"}),
     ("POST", "/v1/portal/cleanup", {"since": "2026-10-01T00:00:00Z", "dry_run": True}),
     ("GET", "/v1/portal/cleanups", None),
@@ -364,6 +365,49 @@ async def test_portal_withdraw_takes_own_entries_with_a_reason_and_audits_them()
             {"author": "carol", "reason": "the port moved", "via": "portal"},
         ),
     ]
+
+
+async def test_portal_dismiss_flags_keeps_own_memories_with_a_reason_and_audits_them() -> None:
+    app, _blue, _red, mine, in_blue, by_bob, in_red = await seed_portal()
+    async with make_client(app) as client:
+        refused = {
+            "blank": await client.post(
+                f"/v1/portal/entries/{mine.id}/dismiss-flags",
+                json={"reason": "  "},
+                headers=CAROL_HEADERS,
+            ),
+            "missing": await client.post(
+                f"/v1/portal/entries/{mine.id}/dismiss-flags", json={}, headers=CAROL_HEADERS
+            ),
+            "not hers": await client.post(
+                f"/v1/portal/entries/{by_bob.id}/dismiss-flags",
+                json={"reason": "no"},
+                headers=CAROL_HEADERS,
+            ),
+            "unreadable": await client.post(
+                f"/v1/portal/entries/{in_red.id}/dismiss-flags",
+                json={"reason": "no"},
+                headers=CAROL_HEADERS,
+            ),
+        }
+        done = await client.post(
+            f"/v1/portal/entries/{in_blue.id}/dismiss-flags",
+            json={"reason": "it holds"},
+            headers=CAROL_HEADERS,
+        )
+        await app.store.withdraw_entry(mine.id, None, by_user="carol")
+        inactive = await client.post(
+            f"/v1/portal/entries/{mine.id}/dismiss-flags",
+            json={"reason": "it holds"},
+            headers=CAROL_HEADERS,
+        )
+    assert [r.status_code for r in refused.values()] == [422, 422, 403, 404]
+    assert done.status_code == 200
+    assert done.json()["reason"] == "it holds"
+    assert inactive.status_code == 409
+    (row,) = await app.store.list_audit(AuditFilters(action=AuditAction.ENTRY_DISMISS_FLAGS), 10)
+    assert (row.actor_kind, row.actor, row.target) == (ActorKind.AGENT_KEY, "carol", in_blue.id)
+    assert row.detail["via"] == "portal" and row.detail["reason"] == "it holds"
 
 
 async def test_portal_withdraw_of_a_fleet_mates_memory_stops_at_the_daily_cap() -> None:
