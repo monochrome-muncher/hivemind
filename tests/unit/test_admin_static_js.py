@@ -59,7 +59,9 @@ def test_the_fleet_page_is_routed_and_reads_only_allowlisted_fleet_routes() -> N
     assert "fleet: viewFleet" in admin
     assert 'fleet: "fleets"' in admin  # the Fleets nav item stays lit
     page = (STATIC_DIR / "fleet.js").read_text()
-    routes = set(re.findall(r'api\("GET", ["`](admin/[a-z-]+(?:/\$\{[^}]+\}/pins)?)', page))
+    routes = set(
+        re.findall(r'api\("GET", ["`](admin/[a-z-]+(?:/\$\{[^}]+\}/(?:pins|activity))?)', page)
+    )
     assert routes == {
         "admin/entries",
         "admin/flagged",
@@ -67,6 +69,7 @@ def test_the_fleet_page_is_routed_and_reads_only_allowlisted_fleet_routes() -> N
         "admin/fleets",
         "admin/fleet-merges",
         "admin/fleets/${encodeURIComponent(id)}/pins",
+        "admin/fleets/${encodeURIComponent(id)}/activity",
     }
     for name in ("agent.js", "owner.js", "agents.js", "stats.js"):
         assert "fleetHref(" in (STATIC_DIR / name).read_text(), name
