@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import datetime
@@ -17,7 +18,7 @@ from hivemind.domain.access import (
     entry_is_visible,
 )
 from hivemind.domain.agent_cleanup import AgentCleanupRecord
-from hivemind.domain.audit import AuditRecord
+from hivemind.domain.audit import AuditEvent, AuditRecord
 from hivemind.domain.entry import Entry, EntryFilters, EntryState
 from hivemind.domain.feedback import (
     Feedback,
@@ -69,6 +70,20 @@ class MemoryState:
         self._merge_entries: dict[str, list[str]] = {}
         # Agent cleanups, oldest first
         self._cleanups: list[AgentCleanupRecord] = []
+
+    def _append_audit(self, event: AuditEvent) -> AuditRecord:
+        """Append one audit row; the caller holds ``self._lock``."""
+        record = AuditRecord(
+            id=str(uuid.uuid4()),
+            occurred_at=self._clock(),
+            actor_kind=event.actor_kind,
+            actor=event.actor,
+            action=event.action,
+            target=event.target,
+            detail=dict(event.detail),
+        )
+        self._audit.append(record)
+        return record
 
     def _drop_key_facts(self, name: str) -> None:
         self._key_last_used.pop(name, None)

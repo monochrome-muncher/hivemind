@@ -11,8 +11,10 @@ from typing import Any
 import asyncpg
 
 from hivemind.domain.access import SCOPE_FLEET, Visibility
+from hivemind.domain.audit import AuditAction, AuditEvent, AuditFilters
 from hivemind.domain.entry import Entry, EntryDraft, EntryFilters, EntryState, ExtractedEntity
 from hivemind.domain.entry_restore import Restoration, chain_conflict_message, restore_refusal
+from hivemind.domain.fleet_withdraw import FLEET_VIA, FleetWithdrawCap
 from hivemind.domain.redaction import (
     REDACTED_SUMMARY,
     RedactOutcome,
@@ -22,11 +24,22 @@ from hivemind.domain.redaction import (
 from hivemind.domain.tags import OPEN_QUESTION_TAG, STATUS_TAGS, TagCount
 from hivemind.domain.upstream import UpstreamLink
 from hivemind.domain.validation import canonical_uuid, is_valid_uuid, valid_uuids
-from hivemind.ports import EntryNotActiveConflict, SupersedeConflict, UnknownEntry
+from hivemind.ports import (
+    EntryNotActiveConflict,
+    FleetWithdrawCapReached,
+    SupersedeConflict,
+    UnknownEntry,
+)
+from hivemind.store.credential_sql import insert_audit
 from hivemind.store.inheritance import inherited_from
 from hivemind.store.pgstore.agent_cleanup import CLEANUP_AGENT_LOCK
+from hivemind.store.pgstore.audit import audit_query
 from hivemind.store.pgstore.connection import PgConnections
-from hivemind.store.pgstore.fleet_guards import refuse_merged, refuse_stale_author
+from hivemind.store.pgstore.fleet_guards import (
+    WRITE_LOCK_TIMEOUT,
+    refuse_merged,
+    refuse_stale_author,
+)
 from hivemind.store.pgstore.rows import encode_entities, encode_sources, row_to_entry
 from hivemind.store.pgstore.sql_common import (
     DISABLE_JIT,
@@ -117,6 +130,10 @@ RETURNING id
 # check (ADR 0145).
 
 LOOKUP_STATE = "SELECT state FROM entries WHERE id = $1"
+
+FLEET_WITHDRAW_LOCK = (
+    "SELECT pg_advisory_xact_lock(hashtextextended('hivemind.fleet-withdraw:' || $1, 0))"
+)
 
 WITHDRAW = (
     "UPDATE entries SET state = 'withdrawn', withdrawn_reason = $2, withdrawn_at = now() "
@@ -296,6 +313,35 @@ async def _flip_superseded(conn: asyncpg.Connection, entry_id: str, draft: Entry
     denied = [t for t in wanted if canonical_uuid(t) not in flipped]
     if denied:
         raise SupersedeConflict(denied)
+
+
+async def _withdraw_on(conn: asyncpg.Connection, entry_id: str, reason: str | None) -> Entry:
+    existing = await conn.fetchrow(LOOKUP_STATE, entry_id)
+    if existing is None:
+        raise UnknownEntry(f"unknown entry: {entry_id}")
+    if existing["state"] != "active":
+        raise EntryNotActiveConflict(f"entry {entry_id} is {existing['state']}, not active")
+    row = await conn.fetchrow(WITHDRAW, entry_id, reason)
+    if row is None:
+        # A concurrent flip won the guarded UPDATE: re-read to say why.
+        state = await conn.fetchrow(LOOKUP_STATE, entry_id)
+        if state is None:
+            raise UnknownEntry(f"unknown entry: {entry_id}")
+        raise EntryNotActiveConflict(f"entry {entry_id} is {state['state']}, not active")
+    return row_to_entry(row)
+
+
+async def _fleet_withdrawals_used(conn: asyncpg.Connection, cap: FleetWithdrawCap) -> int:
+    sql, params = audit_query(
+        AuditFilters(
+            actor=cap.actor,
+            action=AuditAction.ENTRY_WITHDRAW,
+            since=cap.since,
+            via=FLEET_VIA,
+        ),
+        cap.limit,
+    )
+    return len(await conn.fetch(sql, *params))
 
 
 class EntryStore(PgConnections):
@@ -500,19 +546,32 @@ class EntryStore(PgConnections):
         if not is_valid_uuid(entry_id):
             raise UnknownEntry(f"unknown entry: {entry_id}")
         async with self._connection() as conn:
-            existing = await conn.fetchrow(LOOKUP_STATE, entry_id)
-            if existing is None:
-                raise UnknownEntry(f"unknown entry: {entry_id}")
-            if existing["state"] != "active":
-                raise EntryNotActiveConflict(f"entry {entry_id} is {existing['state']}, not active")
-            row = await conn.fetchrow(WITHDRAW, entry_id, reason)
-            if row is None:
-                # A concurrent flip won the guarded UPDATE: re-read to say why.
-                state = await conn.fetchrow(LOOKUP_STATE, entry_id)
-                if state is None:
-                    raise UnknownEntry(f"unknown entry: {entry_id}")
-                raise EntryNotActiveConflict(f"entry {entry_id} is {state['state']}, not active")
-        return row_to_entry(row)
+            return await _withdraw_on(conn, entry_id, reason)
+
+    async def withdraw_entry_within_cap(
+        self,
+        entry_id: str,
+        reason: str,
+        by_user: str,
+        audit: AuditEvent,
+        cap: FleetWithdrawCap,
+        fleet_id: str | None,
+    ) -> Entry:
+        """``withdraw_entry`` and the audit row in one transaction, behind an advisory lock on
+        the capped actor, so the count it checks cannot go stale before the row lands. The lock
+        and row waits end after ``WRITE_LOCK_TIMEOUT`` as ``FleetBusy``."""
+        if not is_valid_uuid(entry_id):
+            raise UnknownEntry(f"unknown entry: {entry_id}")
+        async with self._write_transaction(fleet_id) as conn:
+            await conn.execute(f"SET LOCAL lock_timeout = '{WRITE_LOCK_TIMEOUT}'")
+            await conn.execute(FLEET_WITHDRAW_LOCK, cap.actor)
+            if await _fleet_withdrawals_used(conn, cap) >= cap.limit:
+                raise FleetWithdrawCapReached(f"{cap.actor} has used its {cap.limit} withdrawals")
+            entry = await _withdraw_on(conn, entry_id, reason)
+            await insert_audit(
+                conn, audit.actor_kind, audit.actor, audit.action, audit.target, audit.detail
+            )
+        return entry
 
     async def redact_entry(self, entry_id: str) -> RedactOutcome:
         """Wipe the text of a withdrawn memory for good (ADR 0125): one

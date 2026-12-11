@@ -4,7 +4,8 @@ also has a daily cap. No I/O."""
 
 from __future__ import annotations
 
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from hivemind.domain.access import TrustLevel
 from hivemind.domain.entry import Entry
@@ -14,6 +15,16 @@ FLEET_FLOOR = TrustLevel.PRIVILEGED
 FLEET_WITHDRAW_DAILY_LIMIT = 20
 FLEET_WITHDRAW_WINDOW = timedelta(hours=24)
 FLEET_VIA = "fleet"
+
+
+@dataclass(frozen=True, slots=True)
+class FleetWithdrawCap:
+    """How many fleet withdrawals ``actor`` (its audit name) may make: at most ``limit`` since
+    ``since``."""
+
+    actor: str
+    since: datetime
+    limit: int
 
 
 def may_act_on_fleet_memory(

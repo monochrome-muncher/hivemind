@@ -9,7 +9,7 @@ from datetime import datetime
 
 from hivemind.domain.access import SCOPE_FLEET, SCOPE_ORG, SCOPE_SELF, Visibility
 from hivemind.domain.agent_cleanup import cleanup_reason
-from hivemind.domain.audit import AuditAction
+from hivemind.domain.audit import AuditAction, AuditEvent, AuditFilters
 from hivemind.domain.entry import (
     Entry,
     EntryDraft,
@@ -20,6 +20,7 @@ from hivemind.domain.entry import (
 )
 from hivemind.domain.entry_restore import Restoration, chain_conflict_message, restore_refusal
 from hivemind.domain.feedback import Feedback, Verdict
+from hivemind.domain.fleet_withdraw import FLEET_VIA, FleetWithdrawCap
 from hivemind.domain.redaction import (
     REDACTED_SUMMARY,
     RedactOutcome,
@@ -31,7 +32,12 @@ from hivemind.domain.upstream import UpstreamLink
 from hivemind.domain.validation import canonical_uuid, is_valid_uuid
 from hivemind.memstore.helpers import EPOCH, canon, canonical_or_same, copy_entry
 from hivemind.memstore.state import MemoryState
-from hivemind.ports import EntryNotActiveConflict, SupersedeConflict, UnknownEntry
+from hivemind.ports import (
+    EntryNotActiveConflict,
+    FleetWithdrawCapReached,
+    SupersedeConflict,
+    UnknownEntry,
+)
 
 
 def _with_state(
@@ -281,23 +287,50 @@ class EntryStore(MemoryState):
     async def withdraw_entry(self, entry_id: str, reason: str | None, by_user: str) -> Entry:
         if not is_valid_uuid(entry_id):
             raise UnknownEntry(entry_id)
-        key = str(uuid.UUID(entry_id))
         with self._lock:
-            entry = self._entries.get(key)
-            if entry is None:
-                raise UnknownEntry(entry_id)
-            if entry.state is not EntryState.ACTIVE:
-                raise EntryNotActiveConflict(
-                    f"entry {entry_id} is not active (state={entry.state.value})"
-                )
-            now = self._clock()
-            updated = replace(
-                _with_state(entry, EntryState.WITHDRAWN, withdrawn_reason=reason),
-                withdrawn_at=now,
+            return self._withdraw_locked(entry_id, reason)
+
+    async def withdraw_entry_within_cap(
+        self,
+        entry_id: str,
+        reason: str,
+        by_user: str,
+        audit: AuditEvent,
+        cap: FleetWithdrawCap,
+        fleet_id: str | None,
+    ) -> Entry:
+        if not is_valid_uuid(entry_id):
+            raise UnknownEntry(entry_id)
+        used = AuditFilters(
+            actor=cap.actor,
+            action=AuditAction.ENTRY_WITHDRAW,
+            since=cap.since,
+            via=FLEET_VIA,
+        )
+        with self._lock:
+            if sum(used.matches(record) for record in self._audit) >= cap.limit:
+                raise FleetWithdrawCapReached(f"{cap.actor} has used its {cap.limit} withdrawals")
+            withdrawn = self._withdraw_locked(entry_id, reason)
+            self._append_audit(audit)
+            return withdrawn
+
+    def _withdraw_locked(self, entry_id: str, reason: str | None) -> Entry:
+        key = str(uuid.UUID(entry_id))
+        entry = self._entries.get(key)
+        if entry is None:
+            raise UnknownEntry(entry_id)
+        if entry.state is not EntryState.ACTIVE:
+            raise EntryNotActiveConflict(
+                f"entry {entry_id} is not active (state={entry.state.value})"
             )
-            self._entries[key] = updated
-            self._withdrawn_at[key] = now
-            return updated
+        now = self._clock()
+        updated = replace(
+            _with_state(entry, EntryState.WITHDRAWN, withdrawn_reason=reason),
+            withdrawn_at=now,
+        )
+        self._entries[key] = updated
+        self._withdrawn_at[key] = now
+        return updated
 
     async def restore_entry(self, entry_id: str) -> Restoration:
         if not is_valid_uuid(entry_id):

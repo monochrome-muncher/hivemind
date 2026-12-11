@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
-
 from hivemind.domain.audit import AuditEvent, AuditFilters, AuditRecord
 from hivemind.memstore.state import MemoryState
 
@@ -11,17 +9,7 @@ from hivemind.memstore.state import MemoryState
 class AuditStore(MemoryState):
     async def record_audit(self, event: AuditEvent) -> AuditRecord:
         with self._lock:
-            record = AuditRecord(
-                id=str(uuid.uuid4()),
-                occurred_at=self._clock(),
-                actor_kind=event.actor_kind,
-                actor=event.actor,
-                action=event.action,
-                target=event.target,
-                detail=dict(event.detail),
-            )
-            self._audit.append(record)
-            return record
+            return self._append_audit(event)
 
     async def list_audit(self, filters: AuditFilters, limit: int) -> list[AuditRecord]:
         """Matching rows, newest first; insertion order breaks ``occurred_at`` ties."""

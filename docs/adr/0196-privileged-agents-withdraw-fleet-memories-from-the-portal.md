@@ -1,5 +1,7 @@
 # Privileged agents withdraw their fleet's memories from the portal
 
+> **Status note:** amended by [ADR 0201](0201-the-fleet-withdraw-cap-is-a-lock.md): the cap is enforced under a per-agent lock, in the same transaction as the withdrawal and its audit row; a burst can no longer pass it.
+
 Amends [ADR 0095](0095-agent-portal.md) (a portal withdrawal is the caller's own memory only),
 [ADR 0141](0141-every-withdrawal-is-audited.md) (the `via` values of a withdrawal) and
 [ADR 0123](0123-agent-history.md) (another agent's withdrawal reason is hidden; two fleet summaries

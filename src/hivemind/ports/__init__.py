@@ -11,6 +11,7 @@ from hivemind.ports.embedding import Embedder, entry_embeddable_text
 from hivemind.ports.entries import (
     EntryNotActiveConflict,
     EntryPort,
+    FleetWithdrawCapReached,
     SupersedeConflict,
     UnknownEntry,
 )
@@ -41,6 +42,7 @@ __all__ = [
     "FeedbackPort",
     "FleetMergePort",
     "FleetPort",
+    "FleetWithdrawCapReached",
     "HealthPort",
     "KeyReplacement",
     "MetricsPort",
