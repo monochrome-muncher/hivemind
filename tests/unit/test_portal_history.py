@@ -540,6 +540,32 @@ async def test_another_agents_withdrawal_after_an_undone_retirement_is_not_this_
     assert "bee" not in json.dumps({k: v for k, v in row.items() if k not in ("id", "entry_id")})
 
 
+async def test_a_fleet_mates_withdrawal_reads_for_the_author_and_for_the_actor() -> None:
+    """Pat withdrew carol's memory and bob's in blue (ADR 0196): carol reads who did it
+    in general words and the reason; pat reads whose memory it withdrew."""
+    app, blue, _red = await _seed()
+    mine = await _entry(app, "carol note", scope="fleet", fleet_id=blue.id)
+    theirs = await _entry(app, "carol note two", author="bob", scope="fleet", fleet_id=blue.id)
+    K = ActorKind.AGENT_KEY
+    await _row(
+        app, K, "pat", AuditAction.ENTRY_WITHDRAW, mine.id,
+        {"author": "carol", "reason": "wrong port", "via": "fleet"},
+    )  # fmt: skip
+    await _row(
+        app, K, "pat", AuditAction.ENTRY_WITHDRAW, theirs.id,
+        {"author": "bob", "reason": "dup", "via": "fleet"},
+    )  # fmt: skip
+    (author_row,) = await _history(app, CAROL)
+    assert author_row["summary"] == "Another agent withdrew this agent's memory"
+    assert author_row["reason"] == "wrong port"
+    assert author_row["by"] == "another_agent" and author_row["entry_id"] == mine.id
+    assert "pat" not in json.dumps({k: v for k, v in author_row.items() if k != "id"})
+    acted = {r["reason"]: r for r in await _history(app, PAT)}
+    assert acted["wrong port"]["summary"] == "Withdrew a memory by another agent"
+    assert acted["dup"]["summary"] == "Withdrew a memory by another agent"
+    assert acted["dup"]["by"] == "agent" and acted["dup"]["agent"] == "pat"
+
+
 async def test_a_cli_operator_named_like_an_inherited_agent_is_not_named() -> None:
     app, _blue, _red = await _seed()
     await _row(app, ActorKind.CLI, "old", AuditAction.AGENT_REVOKE, "carol", {"from": "active"})

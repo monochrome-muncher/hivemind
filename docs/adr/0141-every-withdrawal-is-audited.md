@@ -4,7 +4,7 @@ Amends [ADR 0027](0027-audit-log-of-admin-actions.md) (the audit log of admin ac
 author's own withdrawal out) and builds on [ADR 0095](0095-agent-portal.md) (portal withdrawals are
 audited) and [ADR 0113](0113-retire-an-agent-with-a-successor.md) (a successor's withdrawal is audited).
 
-Status: Accepted.
+Status: Accepted. [ADR 0196](0196-privileged-agents-withdraw-fleet-memories-from-the-portal.md) adds `via: "fleet"`: a privileged agent's portal withdrawal of a fleet-mate's memory.
 
 ## Context
 

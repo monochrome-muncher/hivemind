@@ -14,7 +14,7 @@
 // (h()) and never through an HTML-parsing sink; the agent key lives in
 // sessionStorage for this tab only, in its own slot; one key at a time.
 
-import { $, h, api, hooks, hasKey, setKey, clearKey, closeModal, openModal, guarded, refusedMessage, showLogin, showShell, renderPage, parseHash, state, refusal, isMine, fleetName, levelName, viewHref, canPin, PIN_REMINDER } from "./session.js";
+import { $, h, api, hooks, hasKey, setKey, clearKey, closeModal, openModal, guarded, refusedMessage, showLogin, showShell, renderPage, parseHash, state, refusal, isMine, fleetName, levelName, viewHref, canPin, canWithdraw, PIN_REMINDER } from "./session.js";
 import { closeDrawer, configureDrawer, initDrawer } from "./drawer.js";
 import { viewMemories, viewAttention, viewGiven, viewReceived, viewFleet, viewSearch, viewHistory, viewRelied, viewTags } from "./views.js";
 import { viewCleanup } from "./cleanup.js";
@@ -152,11 +152,12 @@ async function pinStatus(entry) {
   return pins.pins.some((p) => p.id === entry.id) ? "pinned" : "pinnable";
 }
 
-// The drawer as an agent sees it: what its key can read, its own memories withdrawable or movable to self with a reason.
+// The drawer as an agent sees it: what its key can read, withdrawable with a reason (its own, or its fleet's for a privileged agent) and its own movable to self.
 configureDrawer({
   fetchEntry: (id) => guarded(() => api("GET", `entries/${encodeURIComponent(id)}`, { query: { history: "true" } })),
   withdrawEntry: (id, reason) => guarded(() => api("POST", `portal/entries/${encodeURIComponent(id)}/withdraw`, { body: { reason } })),
-  canWithdraw: isMine,
+  canWithdraw,
+  canMoveToSelf: isMine,
   moveToSelf: (id, reason) => guarded(() => api("POST", `portal/entries/${encodeURIComponent(id)}/move-to-self`, { body: { reason } })),
   pinStatus: pinStatus,
   pinEntry: (id) => guarded(() => api("PUT", `portal/entries/${encodeURIComponent(id)}/pin`)),

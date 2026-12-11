@@ -16,6 +16,7 @@ from typing import Literal
 
 from hivemind.domain.access import TrustLevel, Visibility
 from hivemind.domain.audit import ActorKind, AuditAction, AuditRecord
+from hivemind.domain.fleet_withdraw import FLEET_WITHDRAW_VIA
 
 OTHER_FLEET = "another fleet"
 OTHER_AGENT = "another agent"
@@ -264,7 +265,13 @@ def _summary(
         case AuditAction.ENTRY_WITHDRAW:
             reason = _text(d.get("reason"))
             author = d.get("author")
-            if agent_acted and record.actor not in ctx.agents:
+            # A fleet-mate's reason about the author's memory is the author's to read.
+            if d.get("via") == FLEET_WITHDRAW_VIA:
+                if agent_acted and record.actor in ctx.agents:
+                    text = f"Withdrew a memory by {ctx.agent(author)}"
+                else:
+                    text = f"{OTHER_AGENT.capitalize()} withdrew {ctx.agent(author)}'s memory"
+            elif agent_acted and record.actor not in ctx.agents:
                 reason = None  # another agent's words
                 text = f"A memory by {ctx.agent(author)} was withdrawn"
             elif d.get("via") == "succession":

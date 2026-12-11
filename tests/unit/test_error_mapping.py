@@ -29,7 +29,7 @@ from hivemind.ports import Credential, EntryNotActiveConflict, UnknownEntry
 from hivemind.services.fleet_merge import FleetMergeService
 from hivemind.services.governance import GovernanceService
 from hivemind.services.pins import PinService
-from tests.builders import mcp_app
+from tests.builders import make_draft, mcp_app
 from tests.fakes import (
     FakeAuthenticator,
     agent_credential,
@@ -577,10 +577,26 @@ PORTAL_WITHDRAW_CASES: list[tuple[str, str, str, dict[str, str], tuple[int, str,
     ),
     (
         "non-author",
-        "k-lead",
-        "{fleet_entry}",
+        "k-dev",
+        "{org_entry}",
         {"reason": "old"},
-        (403, "forbidden", "only the author may withdraw an entry from the agent portal"),
+        (
+            403,
+            "forbidden",
+            "from the agent portal, only the author may withdraw a memory, or a privileged "
+            "agent a fleet memory of its home fleet",
+        ),
+    ),
+    (
+        "lurker's own memory",
+        "k-lurker",
+        "{lurker_entry}",
+        {"reason": "old"},
+        (
+            403,
+            "forbidden",
+            "withdrawing from the agent portal needs trust level 2 (contributor) or higher",
+        ),
     ),
     (
         "twice",
@@ -614,6 +630,11 @@ PORTAL_WITHDRAW_CASES: list[tuple[str, str, str, dict[str, str], tuple[int, str,
 ]
 
 
+async def _lurker_entry(world: World) -> str:
+    entry = await world.store.create_entry(make_draft("lurker note", author="lurker"))
+    return entry.id
+
+
 @pytest.mark.parametrize(
     ("key", "target", "body", "expected"),
     [pytest.param(*case[1:], id=case[0]) for case in PORTAL_WITHDRAW_CASES],
@@ -621,7 +642,13 @@ PORTAL_WITHDRAW_CASES: list[tuple[str, str, str, dict[str, str], tuple[int, str,
 async def test_the_portal_withdraw_reads_its_failures_on_the_wire(
     world: World, key: str, target: str, body: dict[str, str], expected: tuple[int, str, str]
 ) -> None:
-    fill = {"withdrawn": world.withdrawn, "fleet_entry": world.fleet_entry}
+    lurker_entry = await _lurker_entry(world)
+    fill = {
+        "withdrawn": world.withdrawn,
+        "fleet_entry": world.fleet_entry,
+        "org_entry": world.org_entry,
+        "lurker_entry": lurker_entry,
+    }
     resp = await world.client.post(
         f"/v1/portal/entries/{target.format(**fill)}/withdraw", json=body, headers=_h(key)
     )

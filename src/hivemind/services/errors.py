@@ -45,3 +45,8 @@ class AgentIdentityRequired(ValueError):
 class NameTaken(ValueError):
     """The name belongs to another registration (ADR 0039); says nothing about it. 409
     ``name_conflict``."""
+
+
+class FleetWithdrawLimit(Exception):
+    """The agent has withdrawn its daily share of fleet-mates' memories from the portal (ADR 0196).
+    429 ``fleet_withdraw_limit``; the portal route is REST only."""

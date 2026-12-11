@@ -15,7 +15,7 @@
 // the drawer shows no pin controls (ADR 0116). Redacting a withdrawn memory
 // (ADR 0125) is likewise offered only when the app passes redactEntry: the
 // admin panel does, the agent portal never does. Moving a fleet memory to
-// `self` (ADR 0145) needs moveToSelf, and canWithdraw decides who sees it.
+// `self` (ADR 0145) needs moveToSelf, and canMoveToSelf decides who sees it.
 // Dismissing the flags on an active memory (ADR 0193) needs dismissFlags,
 // which only the admin side passes.
 
@@ -27,6 +27,7 @@ const config = {
   fetchEntry: async () => { throw new Error("The memory drawer is not configured."); },
   withdrawEntry: null, // (id, reason) => truthy when done
   canWithdraw: () => true, // (entry) => whether to offer Withdraw
+  canMoveToSelf: () => true, // (entry) => whether to offer Move to self
   reasonRequired: false, // whether a withdrawal needs a reason
   redactEntry: null, // (id, reason, confirm) => the answer ({feedback_notes, flag_notes}) when done
   restoreEntry: null, // (id, reason) => truthy when restored; without it there is no Restore button
@@ -146,7 +147,7 @@ function render(e) {
     ? h("button", { type: "button", class: "btn btn-danger", text: "Withdraw…", onclick: () => withdrawDialog(e) })
     : null;
 
-  const moveToSelf = e.state === "active" && e.scope === "fleet" && config.moveToSelf && config.canWithdraw(e)
+  const moveToSelf = e.state === "active" && e.scope === "fleet" && config.moveToSelf && config.canMoveToSelf(e)
     ? h("button", { type: "button", class: "btn", text: "Move to self…", onclick: () => moveToSelfDialog(e) })
     : null;
 

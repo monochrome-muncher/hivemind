@@ -39,6 +39,7 @@ from hivemind.services.errors import (
     AgentIdentityRequired,
     EntryNotActive,
     EntryNotFound,
+    FleetWithdrawLimit,
     NameTaken,
     PermissionDenied,
     SupersedeDenied,
@@ -77,6 +78,7 @@ BUILDERS: dict[type[Exception], Callable[[], Exception]] = {
     AgentRetired: lambda: AgentRetired("a", "b"),
     NameTaken: lambda: NameTaken("name taken"),
     AgentIdentityRequired: lambda: AgentIdentityRequired("who are you"),
+    FleetWithdrawLimit: lambda: FleetWithdrawLimit("too many withdrawals today"),
 }
 
 

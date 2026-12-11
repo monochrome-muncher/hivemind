@@ -41,6 +41,7 @@ from hivemind.services.errors import (
     AgentIdentityRequired,
     EntryNotActive,
     EntryNotFound,
+    FleetWithdrawLimit,
     NameTaken,
     PermissionDenied,
     SupersedeDenied,
@@ -80,6 +81,7 @@ ERROR_ANSWERS: Final[dict[type[Exception], tuple[int, str]]] = {
     AgentRetired: (409, "agent_retired"),  # ADR 0113
     NameTaken: (409, "name_conflict"),
     AgentIdentityRequired: (422, "agent_identity_required"),
+    FleetWithdrawLimit: (429, "fleet_withdraw_limit"),  # ADR 0196
 }
 
 # 502 with a fixed message (SPEC §7, ADR 0005); the detail is logged, never returned.

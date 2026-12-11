@@ -183,11 +183,13 @@ async def portal_feedback(
 async def portal_withdraw(
     entry_id: str, request: PortalWithdrawRequest, credential: CredentialDep, app: AppDep
 ) -> EntryOut:
-    """Withdraw one of the agent's own entries from the portal (ADR
-    0095): a reason is required and the withdrawal is audited as
-    ``entry.withdraw`` with ``via: "portal"``."""
+    """Withdraw an entry from the portal (ADRs 0095, 0196): the agent's own (contributor and up) or,
+    for a privileged agent, a fleet memory of its home fleet, at most 20 a day. A reason is
+    required; audited as ``entry.withdraw`` with ``via: "portal"`` or ``"fleet"``."""
     return EntryOut.from_entry(
-        await app.services.governance_service.withdraw_own(credential, entry_id, request.reason)
+        await app.services.governance_service.withdraw_from_portal(
+            credential, entry_id, request.reason
+        )
     )
 
 

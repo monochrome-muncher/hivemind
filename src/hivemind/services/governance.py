@@ -3,26 +3,45 @@ dismissal of an entry's flags."""
 
 from __future__ import annotations
 
-from hivemind.domain.audit import AuditAction
+from collections.abc import Callable
+from datetime import datetime
+
+from hivemind.domain.audit import AuditAction, AuditFilters
 from hivemind.domain.entry import Entry, EntryState
 from hivemind.domain.feedback import FlagDismissal
+from hivemind.domain.fleet_withdraw import (
+    FLEET_WITHDRAW_DAILY_LIMIT,
+    FLEET_WITHDRAW_VIA,
+    FLEET_WITHDRAW_WINDOW,
+    PORTAL_OWN_WITHDRAW_FLOOR,
+    may_withdraw_fleet_memory,
+)
 from hivemind.domain.redaction import RedactOutcome
 from hivemind.domain.self_move import SelfMove
-from hivemind.domain.validation import MAX_REASON_CHARS, InvalidInput, check_text
+from hivemind.domain.validation import MAX_REASON_CHARS, InvalidInput, check_text, utcnow
 from hivemind.ports import Credential, EntryNotActiveConflict, Store, UnknownEntry
 from hivemind.services.audit import audit_unpins, record_admin_action
 from hivemind.services.chain import get_visible_entry
-from hivemind.services.errors import EntryNotActive, EntryNotFound, PermissionDenied
+from hivemind.services.errors import (
+    EntryNotActive,
+    EntryNotFound,
+    FleetWithdrawLimit,
+    PermissionDenied,
+)
 from hivemind.services.pins import PinService
 
 
 class GovernanceService:
-    """Withdrawal (SPEC.md §8.1): the author, a successor (ADR 0113) or an admin. A withdrawal
-    unpins the entry through the ``PinService`` it is given."""
+    """Withdrawal (SPEC.md §8.1): the author, a successor (ADR 0113) or an admin, and from the
+    portal a privileged agent for its fleet's memories (ADR 0196). A withdrawal unpins the entry
+    through the ``PinService`` it is given."""
 
-    def __init__(self, store: Store, pins: PinService) -> None:
+    def __init__(
+        self, store: Store, pins: PinService, clock: Callable[[], datetime] = utcnow
+    ) -> None:
         self._store = store
         self._pins = pins
+        self._clock = clock
 
     async def withdraw(
         self, credential: Credential, entry_id: str, reason: str | None = None
@@ -44,25 +63,58 @@ class GovernanceService:
         await self._pins.unpin_withdrawn(credential, entry)
         return withdrawn
 
-    async def withdraw_own(self, credential: Credential, entry_id: str, reason: str) -> Entry:
-        """A portal withdrawal (ADR 0095): the caller's own entry only, even for the admin key,
-        with a reason, audited with ``via: "portal"``."""
+    async def withdraw_from_portal(
+        self, credential: Credential, entry_id: str, reason: str
+    ) -> Entry:
+        """A portal withdrawal (ADRs 0095, 0196) by an agent key, with a reason. The
+        caller's own or inherited memory needs a contributor (``via: "portal"``); a fleet-mate's
+        fleet memory needs a privileged agent in that fleet and counts against a daily cap
+        (``via: "fleet"``)."""
         check_text(reason, "reason", MAX_REASON_CHARS)
         if not reason.strip():
             raise InvalidInput("reason is required")
         entry = await self._visible(credential, entry_id)
-        if not credential.owns(entry.author):
-            raise PermissionDenied("only the author may withdraw an entry from the agent portal")
+        if credential.owns(entry.author):
+            if credential.trust_level < PORTAL_OWN_WITHDRAW_FLOOR:
+                raise PermissionDenied(
+                    "withdrawing from the agent portal needs trust level 2 (contributor) or higher"
+                )
+            via = "portal"
+        elif may_withdraw_fleet_memory(credential.trust_level, credential.home_fleet_id, entry):
+            self._require_active(entry)
+            await self._require_fleet_withdrawals_left(credential)
+            via = FLEET_WITHDRAW_VIA
+        else:
+            raise PermissionDenied(
+                "from the agent portal, only the author may withdraw a memory, or a privileged "
+                "agent a fleet memory of its home fleet"
+            )
         withdrawn = await self._withdraw(credential, entry, reason)
         await record_admin_action(
             self._store,
             credential,
             AuditAction.ENTRY_WITHDRAW,
             entry.id,
-            {"author": entry.author, "reason": reason, "via": "portal"},
+            {"author": entry.author, "reason": reason, "via": via},
         )
         await self._pins.unpin_withdrawn(credential, entry)
         return withdrawn
+
+    async def _require_fleet_withdrawals_left(self, credential: Credential) -> None:
+        recent = await self._store.list_audit(
+            AuditFilters(
+                actor=credential.audit_actor(),
+                action=AuditAction.ENTRY_WITHDRAW,
+                since=self._clock() - FLEET_WITHDRAW_WINDOW,
+                via=FLEET_WITHDRAW_VIA,
+            ),
+            FLEET_WITHDRAW_DAILY_LIMIT,
+        )
+        if len(recent) >= FLEET_WITHDRAW_DAILY_LIMIT:
+            raise FleetWithdrawLimit(
+                f"you may withdraw at most {FLEET_WITHDRAW_DAILY_LIMIT} memories of other agents "
+                "from the agent portal in 24 hours; try again later"
+            )
 
     async def move_to_self(
         self, credential: Credential, entry_id: str, reason: str, via: str | None = None
@@ -203,15 +255,19 @@ class GovernanceService:
             raise EntryNotFound(f"unknown entry: {entry_id}")
         return entry
 
-    async def _withdraw(self, credential: Credential, entry: Entry, reason: str | None) -> Entry:
-        """Withdraw ``entry`` once the caller's right is checked. Callers then run
-        ``unpin_withdrawn`` (ADR 0096) after the audit row: its failure propagates but leaves the
-        withdrawal in place."""
-        if entry.state.value != "active":
+    @staticmethod
+    def _require_active(entry: Entry) -> None:
+        if entry.state is not EntryState.ACTIVE:
             raise EntryNotActive(
                 f"entry {entry.id} is already {entry.state.value}; "
                 "only active entries can be withdrawn"
             )
+
+    async def _withdraw(self, credential: Credential, entry: Entry, reason: str | None) -> Entry:
+        """Withdraw ``entry`` once the caller's right is checked. Callers then run
+        ``unpin_withdrawn`` (ADR 0096) after the audit row: its failure propagates but leaves the
+        withdrawal in place."""
+        self._require_active(entry)
         try:
             return await self._store.withdraw_entry(entry.id, reason, by_user=credential.user_id)
         except UnknownEntry as exc:
