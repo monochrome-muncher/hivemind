@@ -4,6 +4,8 @@ Builds on [ADR 0027](0027-audit-log-of-admin-actions.md) (the audit log), [ADR 0
 
 Status: Accepted.
 
+> **Status note:** amended by [ADR 0196](0196-privileged-agents-withdraw-fleet-memories-from-the-portal.md): a withdrawal by another agent with `via: "fleet"` shows its reason to the memory's author, and the acting agent reads its own fleet withdrawals.
+>
 > **Status note:** amended by [ADR 0159](0159-admin-renames-an-agent.md): the history of a renamed agent includes the rows written under its former names (and those of the agents it inherits from), and shows the rename.
 
 ## Context
@@ -70,7 +72,7 @@ Agent keys only (403 for the admin and org keys, and for a dormant level 0 agent
 The rows are `subjects = (the agent, *inherits_from)`. The row is turned into `{id, occurred_at, action, by, agent, about, summary, reason, entry_id}` through an allowlist (`domain/history.py`, no I/O):
 
 - **Who.** `by` is `agent` for the agent key as actor, else `admin`: the admin, org and CLI actors collapse to "an admin", and the actor string is never copied. `agent` names which of the agent and its predecessors acted; the UI says "this agent" for the agent itself. An agent name appears only if it is the agent, an agent it inherits from, and for a successor named in a retirement only if that successor is one of those too (an undone retirement may name an agent the key does not own: "another agent").
-- **Other agents.** A row can still match through `detail.author` after a retirement was undone and the memory's author handed to someone else, so an agent key outside the caller's own set may be the actor. That is `by: "another_agent"`: never named, never "this agent", and its withdrawal reason is hidden (it is that agent's words). The row's `actor` is read only for an `agent_key` actor, so a CLI operator whose OS user is named like an agent is never shown as, or linked to, that agent.
+- **Other agents.** A row can still match through `detail.author` after a retirement was undone and the memory's author handed to someone else, so an agent key outside the caller's own set may be the actor. That is `by: "another_agent"`: never named, never "this agent", and its withdrawal reason is hidden (it is that agent's words), except for a fleet withdrawal (`via: "fleet"`, ADR 0196), whose reason the memory's author reads. The row's `actor` is read only for an `agent_key` actor, so a CLI operator whose OS user is named like an agent is never shown as, or linked to, that agent.
 - **Paging.** With a `subject`, the `before` cursor row must itself be about the subject, else nothing matches.
 - **Fleets.** A fleet is named only if the key can read it: its home fleet, or any fleet for a privileged agent (ADR 0011). Otherwise "another fleet". Fleet ids are never sent.
 - **Entries.** `entry_id` is set only if the key can still read the entry (the visibility matrix, a withdrawn entry included); otherwise it is null. The portal links the id to the memory drawer.
@@ -94,6 +96,7 @@ Per action, the line and what is read from `detail`:
 | `agent.cleanup` | Cleanup of `<since>` to `<until>`: N memories withdrawn, N ratings set aside, N restored, N pins removed | `since`, `until`, `withdrawn`, `ratings_set_aside`, `restored`, `pins_removed` |
 | `agent.cleanup_undo` | Cleanup undone: N memories reactivated, N ratings put back, N pins restored | `reactivated`, `ratings_cleared`, `pins_restored` |
 | `entry.withdraw` | Withdrew a memory; "A memory by `<agent>` was withdrawn" when an admin did; "Withdrew a memory inherited from `<agent>`" for a succession withdrawal | `reason` (shown as `reason`), `author`, `via` |
+| `entry.withdraw`, `via: "fleet"` | "Another agent withdrew this agent's memory" for the author, with the reason; "Withdrew a memory by `<agent>`" for the acting agent (ADR 0196) | `reason`, `author`, `via` |
 | `entry.pin` | Pinned a memory, in `<fleet>` | `fleet_id` |
 | `entry.unpin` | Unpinned a memory, with the reason when it is one of the known codes (withdrawn, cleanup, fleet move or merge undo) | `reason` |
 | `fleet.move_agents` | Moved from `<fleet>` to `<fleet>` | the row's target and `target_fleet_id` (as fleet names) |

@@ -98,7 +98,7 @@ export async function viewMemories(root) {
 
   fill(root,
     statusCard(me),
-    pageHead("Its memories", `Everything ${me.name} wrote${inherited(me)}, newest first, withdrawn and superseded ones included unless you pick a state. Open one to read it in full, withdraw it, or move a fleet memory to self.`, refreshButton()),
+    pageHead("Its memories", `Everything ${me.name} wrote${inherited(me)}, newest first, withdrawn and superseded ones included unless you pick a state. Open one to read it in full${me.trust_level >= 2 ? ", withdraw it, or move a fleet memory to self" : ""}.`, refreshButton()),
     card(null, form, { className: "card-filters" }),
     memories.el);
   await memories.load(true);
@@ -173,7 +173,7 @@ export async function viewAttention(root) {
   });
   fill(root,
     pageHead("Needs attention",
-      `Active memories of ${me.name}${inherited(me)} that another agent rated stale or wrong, the longest-flagged first. Open one to read the verdicts. If it is out of date, withdraw it with a reason, or ask the agent to supersede it with a corrected memory.`,
+      `Active memories of ${me.name}${inherited(me)} that another agent rated stale or wrong, the longest-flagged first. Open one to read the verdicts. If it is out of date, ${me.trust_level >= 2 ? "withdraw it with a reason, or " : ""}ask the agent to supersede it with a corrected memory.`,
       refreshButton()),
     list.el);
   await list.load(true);

@@ -60,6 +60,25 @@ async def test_audit_log_is_newest_first_and_filters(adapter: Adapter) -> None:
     assert await store.list_audit(AuditFilters(before=NO_SUCH_ID), 10) == []
 
 
+async def test_audit_log_via_filter(adapter: Adapter) -> None:
+    store = adapter.store
+
+    def withdraw(via: str | None) -> AuditEvent:
+        detail: dict[str, object] = {"author": "bob"} if via is None else {"via": via}
+        return AuditEvent(ActorKind.AGENT_KEY, "lead", AuditAction.ENTRY_WITHDRAW, "e1", detail)
+
+    fleet_one = await store.record_audit(withdraw("fleet"))
+    for _ in range(3):
+        await store.record_audit(withdraw("portal"))
+    await store.record_audit(withdraw(None))
+    fleet_two = await store.record_audit(withdraw("fleet"))
+    await store.record_audit(withdraw("portal"))
+    rows = await store.list_audit(AuditFilters(actor="lead", via="fleet"), 10)
+    assert [r.id for r in rows] == [fleet_two.id, fleet_one.id]
+    assert [r.id for r in await store.list_audit(AuditFilters(via="fleet"), 1)] == [fleet_two.id]
+    assert await store.list_audit(AuditFilters(via="succession"), 10) == []
+
+
 async def test_audit_log_target_and_subject_filters(adapter: Adapter) -> None:
     """ADR 0123: ``target`` is exact; ``subjects`` keeps the rows about an
     agent in every shape that names it, and nothing that merely spells like it."""

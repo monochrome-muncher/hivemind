@@ -159,6 +159,7 @@ class AuditFilters:
     since: datetime | None = None  # inclusive lower bound on occurred_at
     target: str | None = None  # exact
     subjects: tuple[str, ...] = ()
+    via: str | None = None  # exact ``detail.via``; internal, not exposed by the API
     # Paging cursor (ADR 0028): rows strictly older than this id (occurred_at, then id); an
     # unknown id matches nothing. Positional, so the store applies it, not ``matches``.
     before: str | None = None
@@ -171,6 +172,8 @@ class AuditFilters:
         if self.target is not None and record.target != self.target:
             return False
         if self.since is not None and record.occurred_at < self.since:
+            return False
+        if self.via is not None and record.detail.get("via") != self.via:
             return False
         return not self.subjects or self._about_a_subject(record)
 

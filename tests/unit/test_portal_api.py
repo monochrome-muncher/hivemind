@@ -13,12 +13,14 @@ from hivemind.domain.access import TrustLevel
 from hivemind.domain.audit import ActorKind, AuditAction, AuditFilters
 from hivemind.domain.entry import EntryState
 from hivemind.domain.feedback import Feedback, Verdict
+from hivemind.domain.fleet_withdraw import FLEET_WITHDRAW_DAILY_LIMIT
 from hivemind.ports import Credential
 from tests.builders import (
     ADMIN_HEADERS,
     CAROL_HEADERS,
     PAT_HEADERS,
     add_entry,
+    make_app_with_clock,
     make_hivemind_app,
     seed_portal,
 )
@@ -362,6 +364,45 @@ async def test_portal_withdraw_takes_own_entries_with_a_reason_and_audits_them()
             {"author": "carol", "reason": "the port moved", "via": "portal"},
         ),
     ]
+
+
+async def test_portal_withdraw_of_a_fleet_mates_memory_stops_at_the_daily_cap() -> None:
+    """Pat is privileged in blue: bob's blue memories are hers to withdraw, 20 in 24 hours (ADR
+    0196); the 21st is a 429 and an own withdrawal is not counted."""
+    app = make_app_with_clock(lambda: datetime.now(UTC))
+    blue = await app.store.create_fleet("blue")
+    app.authenticator.add_key(  # type: ignore[attr-defined]
+        "key-pat",
+        Credential(
+            user_id="pat",
+            agent_name="pat",
+            access_controlled=True,
+            trust_level=TrustLevel.PRIVILEGED,
+            home_fleet_id=blue.id,
+        ),
+    )
+    memories = [
+        await add_entry(app, f"bob note {i}", scope="fleet", fleet_id=blue.id, author="bob")
+        for i in range(FLEET_WITHDRAW_DAILY_LIMIT + 1)
+    ]
+    own = await add_entry(app, "pat note", scope="fleet", fleet_id=blue.id, author="pat")
+    async with make_client(app) as client:
+
+        async def withdraw(entry_id: str):  # type: ignore[no-untyped-def]
+            return await client.post(
+                f"/v1/portal/entries/{entry_id}/withdraw",
+                json={"reason": "tidy"},
+                headers=PAT_HEADERS,
+            )
+
+        assert (await withdraw(own.id)).status_code == 200
+        allowed = [(await withdraw(m.id)).status_code for m in memories[:-1]]
+        refused = await withdraw(memories[-1].id)
+    assert allowed == [200] * FLEET_WITHDRAW_DAILY_LIMIT
+    assert refused.status_code == 429
+    assert refused.json()["error"]["code"] == "fleet_withdraw_limit"
+    stored = await app.store.get_entry(memories[-1].id)
+    assert stored is not None and stored.state is EntryState.ACTIVE
 
 
 async def _relied_seed():  # type: ignore[no-untyped-def]

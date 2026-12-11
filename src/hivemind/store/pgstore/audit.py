@@ -31,6 +31,9 @@ def audit_query(filters: AuditFilters, limit: int) -> tuple[str, list[Any]]:
     if filters.since is not None:
         params.append(filters.since)
         conditions.append(f"occurred_at >= ${len(params)}")
+    if filters.via is not None:
+        params.append(filters.via)
+        conditions.append(f"detail->>'via' = ${len(params)}")
     subject_condition = ""
     if filters.subjects:
         params.append(list(filters.subjects))
