@@ -1,6 +1,6 @@
 # The agent portal: a browser front end for agent-key holders
 
-> **Amended by [ADR 0192](0192-proxy-refuses-cross-site-calls-and-opt-in-host-allowlist.md):** the proxy refuses a state-changing call a browser marks cross-site, and `HIVEMIND_PORTAL_ALLOWED_HOSTS` limits the Host names the portal answers.
+> **Amended by [ADR 0194](0194-proxy-refuses-cross-site-calls-and-opt-in-host-allowlist.md):** the proxy refuses a state-changing call a browser marks cross-site, and `HIVEMIND_PORTAL_ALLOWED_HOSTS` limits the Host names the portal answers.
 > **Amended by [ADR 0188](0188-request-an-agent-key-from-the-portal-and-rejecting-frees-the-name.md):** the sign-in screen can request an agent key (`POST /v1/portal/register`), the one portal route that takes no key; the proxy forwards it without an `X-API-Key`.
 > **Amended by [ADR 0165](0165-portal-fleet-activity-chart.md):** the home page shows a chart of the fleet's writes or ratings per agent and day (`GET /v1/portal/fleet-activity`).
 > **Amended by [ADR 0140](0140-memory-browser-filters.md):** the memory list and the Search page filter by exact state, tags, entity and date ranges (`GET /v1/portal/entries` takes `entities`, the date ranges and `state`; `POST /v1/portal/search` takes `state`).

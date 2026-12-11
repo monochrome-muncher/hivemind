@@ -229,7 +229,7 @@ class Settings(BaseSettings):
     # `hivemind-portal` only (ADR 0095): same meaning as the admin pair.
     portal_api_url: str = ""
     portal_api_ca_bundle: str = ""
-    # Host allowlist of each front end (ADR 0192): comma-separated ``name``, ``name:port`` or
+    # Host allowlist of each front end (ADR 0194): comma-separated ``name``, ``name:port`` or
     # ``name:*``. Empty = any Host, which keeps an ingress-fronted deployment working.
     admin_allowed_hosts: str = ""
     portal_allowed_hosts: str = ""

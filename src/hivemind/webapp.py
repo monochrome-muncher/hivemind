@@ -5,7 +5,7 @@ injected script from using it.
 
 The proxy forwards ``X-API-Key`` and never logs a header or a body: some responses carry a raw key.
 It refuses a state-changing call a browser marks as cross-site, and an opt-in Host allowlist
-refuses a request addressed to any other name (ADR 0192).
+refuses a request addressed to any other name (ADR 0194).
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""The proxy's browser-facing checks (ADR 0192): cross-site state-changing calls are refused, and an
+"""The proxy's browser-facing checks (ADR 0194): cross-site state-changing calls are refused, and an
 opt-in Host allowlist refuses any other name. Driven through both front ends."""
 
 from __future__ import annotations

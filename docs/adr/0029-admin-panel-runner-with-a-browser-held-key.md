@@ -4,7 +4,7 @@ Status: Accepted; amended by [ADR 0080](0080-admin-memory-browser-and-activity.m
 which adds a read-only memory browser and activity figures and five more
 admin paths to the proxy allowlist, and by [ADR 0091](0091-admin-panel-shared-front-end-modules.md),
 which splits the static UI into app-neutral modules and the admin half, and by
-[ADR 0192](0192-proxy-refuses-cross-site-calls-and-opt-in-host-allowlist.md),
+[ADR 0194](0194-proxy-refuses-cross-site-calls-and-opt-in-host-allowlist.md),
 which makes the proxy refuse cross-site state-changing calls and adds an opt-in
 Host allowlist.
 

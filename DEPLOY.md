@@ -755,7 +755,7 @@ kubectl -n hivemind port-forward svc/hivemind-admin 8080:8080
 ```
 
 Or route an **internal-only** ingress host to `hivemind-admin:8080`.
-If you set `HIVEMIND_ADMIN_ALLOWED_HOSTS` (an opt-in Host allowlist, ADR 0192),
+If you set `HIVEMIND_ADMIN_ALLOWED_HOSTS` (an opt-in Host allowlist, ADR 0194),
 add `localhost:*` and `127.0.0.1:*` to it for the port-forward, or the panel
 answers 421. That is safe: a DNS-rebinding page always sends its own name as
 Host, never `localhost`.
@@ -860,7 +860,7 @@ Host with no port; case is ignored). Any other Host then gets 421, except
 existing ingress keeps working. It is what stops a DNS-rebinding page from
 using the key request where something other than a host-routed ingress can
 deliver it, such as a default backend, a Service or pod IP or a NodePort
-(ADR 0192). `HIVEMIND_ADMIN_ALLOWED_HOSTS` does
+(ADR 0194). `HIVEMIND_ADMIN_ALLOWED_HOSTS` does
 the same for the admin panel. With the example NetworkPolicies (§2
 step 6), edit the `hivemind-portal` policy's namespace when the internal
 controller runs somewhere other than `ingress-nginx`. For a quick look (with

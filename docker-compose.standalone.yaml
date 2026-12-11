@@ -125,7 +125,7 @@ services:
       HIVEMIND_HOST: "0.0.0.0"
       HIVEMIND_PORT: "8080"
       HIVEMIND_ADMIN_API_URL: http://api:8000
-      # Loopback names only (ADR 0192); the healthcheck needs no entry.
+      # Loopback names only (ADR 0194); the healthcheck needs no entry.
       HIVEMIND_ADMIN_ALLOWED_HOSTS: "localhost:*,127.0.0.1:*"
     ports:
       - "127.0.0.1:8189:8080"
