@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -14,6 +15,7 @@ from hivemind.api.routes.params import (
     ActorQuery,
     AppDep,
     CredentialDep,
+    FlagAgeDays,
     FleetActivityDays,
     IdQuery,
     NameParam,
@@ -54,7 +56,7 @@ from hivemind.api.schemas import (
 )
 from hivemind.api.schemas.common import to_utc
 from hivemind.domain.entry import EntryFilters, EntryState, Kind
-from hivemind.domain.feedback import FeedbackLogFilters, Verdict
+from hivemind.domain.feedback import FeedbackLogFilters, FlaggedEntry, Verdict
 from hivemind.domain.tags import DEFAULT_TAG_DIRECTORY_LIMIT, MAX_TAG_DIRECTORY_LIMIT
 from hivemind.domain.validation import (
     DEFAULT_PAGE_LIMIT,
@@ -223,6 +225,12 @@ async def portal_move_to_self(
     )
 
 
+def _portal_flagged_row(item: FlaggedEntry) -> FlaggedEntryOut:
+    """The shared row with ``orphaned`` off: whether an author is revoked or idle is the admin's
+    to see, not a fleet-mate's."""
+    return FlaggedEntryOut.from_flagged(replace(item, orphaned=False))
+
+
 @router.get("/portal/flagged", response_model=list[FlaggedEntryOut])
 async def portal_flagged(
     credential: CredentialDep,
@@ -237,7 +245,28 @@ async def portal_flagged(
     items = await app.services.feedback_service.flag_backlog(
         credential, own=True, limit=limit, offset=offset
     )
-    return [FlaggedEntryOut.from_flagged(i) for i in items]
+    return [_portal_flagged_row(i) for i in items]
+
+
+@router.get("/portal/fleet-flagged", response_model=list[FlaggedEntryOut])
+async def portal_fleet_flagged(
+    credential: CredentialDep,
+    app: AppDep,
+    older_than_days: FlagAgeDays = 0,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
+) -> list[FlaggedEntryOut]:
+    """The flag backlog of the key's home fleet's ``fleet`` memories, whoever wrote them (ADR
+    0198), oldest flag first; ``older_than_days`` keeps entries first flagged more than that many
+    days ago. Any trust level may read it; acting stays with the memory's own rules. Empty when
+    the key has no home fleet or reads nothing (level 0)."""
+    items = await app.services.feedback_service.fleet_flag_backlog(
+        credential,
+        older_than=timedelta(days=older_than_days),
+        limit=limit,
+        offset=offset,
+    )
+    return [_portal_flagged_row(i) for i in items]
 
 
 @router.get("/portal/relied-on", response_model=list[PortalReliedOnOut])
