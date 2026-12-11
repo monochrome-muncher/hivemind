@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
 from hivemind.domain.access import (
@@ -23,6 +24,7 @@ from hivemind.domain.access import (
     AgentNotActive,
     AgentStatus,
     Fleet,
+    FleetBusy,
     FleetMerged,
     InvalidAgentStatus,
     KeyKind,
@@ -38,6 +40,7 @@ from hivemind.domain.agent_role import AgentRole
 from hivemind.domain.audit import ActorKind, AuditAction, AuditEvent, AuditFilters, AuditRecord
 from hivemind.domain.fleet_phase import FleetPhase, PhaseName
 from hivemind.domain.validation import (
+    MAX_BULK_REJECT_NAMES,
     RESERVED_AGENT_NAMES,  # noqa: F401  (re-exported: ADR 0033 names, ADR 0040 rules)
     InvalidInput,
     canonical_uuid,
@@ -70,6 +73,29 @@ class Registration:
     agent: Agent
     already_registered: bool
     message: str
+
+
+class RejectSkip(StrEnum):
+    """Why one name of a bulk rejection was left alone; the values are the single route's codes.
+    ``FLEET_BUSY`` is the retryable one."""
+
+    NOT_FOUND = "not_found"
+    INVALID_STATUS = "invalid_status"
+    FLEET_BUSY = "fleet_busy"
+
+
+@dataclass(frozen=True, slots=True)
+class SkippedRejection:
+    name: str
+    code: RejectSkip
+
+
+@dataclass(frozen=True, slots=True)
+class BulkRejection:
+    """What a bulk rejection did: every name asked for is in exactly one list."""
+
+    rejected: list[str]
+    skipped: list[SkippedRejection]
 
 
 def _refuse_to_revoke_pending(agent: Agent) -> None:
@@ -489,6 +515,33 @@ class AccessService:
         agent = await self._store.reject_agent(name)
         detail = {"owner_alias": agent.owner_alias} if agent.owner_alias is not None else None
         await self._audit(credential, AuditAction.AGENT_REJECT, name, detail)
+
+    async def reject_many(self, names: list[str], credential: Credential) -> BulkRejection:
+        """Reject each of ``names`` as ``reject`` does (ADR 0193), one at a time and in order.
+        A name that cannot be rejected is reported and the rest go on; other failures (the store
+        is down) end the call, and a retry finds the names already done as not found.
+        ``InvalidInput`` for no names, more than ``MAX_BULK_REJECT_NAMES`` or a name twice."""
+        require_admin(credential)
+        if not names:
+            raise InvalidInput("names must name at least one agent")
+        if len(names) > MAX_BULK_REJECT_NAMES:
+            raise InvalidInput(f"names must name at most {MAX_BULK_REJECT_NAMES} agents")
+        if len(set(names)) != len(names):
+            raise InvalidInput("names must not repeat a name")
+        rejected: list[str] = []
+        skipped: list[SkippedRejection] = []
+        for name in names:
+            try:
+                await self.reject(name, credential)
+            except UnknownAgent:
+                skipped.append(SkippedRejection(name, RejectSkip.NOT_FOUND))
+            except InvalidAgentStatus:
+                skipped.append(SkippedRejection(name, RejectSkip.INVALID_STATUS))
+            except FleetBusy:
+                skipped.append(SkippedRejection(name, RejectSkip.FLEET_BUSY))
+            else:
+                rejected.append(name)
+        return BulkRejection(rejected, skipped)
 
     async def revocable(self, name: str, credential: Credential) -> bool:
         """Whether ``revoke`` would revoke ``name`` now: ``False`` if it is already revoked,

@@ -24,6 +24,8 @@ from hivemind.api.schemas import (
     KeyIssuedOut,
     OffboardingOut,
     OffboardRequest,
+    RejectAgentsRequest,
+    RejectedAgentsOut,
     RenameAgentRequest,
     RetiredOut,
     RetirePreviewOut,
@@ -186,6 +188,19 @@ async def reject_agent(name: NameParam, credential: CredentialDep, app: AppDep) 
     again. 404 for an unknown name, 409 ``invalid_status`` unless the
     agent is pending (an activation that won the race stands)."""
     await app.services.access_service.reject(name, credential)
+
+
+@router.post("/admin/agents/reject", response_model=RejectedAgentsOut)
+async def reject_agents(
+    payload: RejectAgentsRequest, credential: CredentialDep, app: AppDep
+) -> RejectedAgentsOut:
+    """Reject up to 100 pending registrations in one call (admin-gated, ADR 0193), each exactly as
+    ``POST /v1/admin/agents/{name}/reject`` does, with its own ``agent.reject`` audit row. Answers
+    200 with ``rejected`` and ``skipped`` (``not_found``, ``invalid_status``, or the retryable
+    ``fleet_busy``); one name failing does not stop the others. 422 for no names, more than 100
+    or a repeated name."""
+    result = await app.services.access_service.reject_many(payload.names, credential)
+    return RejectedAgentsOut.from_result(result)
 
 
 @router.post(

@@ -2,11 +2,12 @@
 // Everything API-sourced is rendered with textContent (see core.js).
 
 import {
-  api, guarded, h, LEVELS, hooks, state, toast, openModal, closeModal, showKeyOnce, fleetName, fmtAgo, fmtTime, fmtNum, plural, levelBadge, statusBadge, loadAgentsAndFleets, pageHead, refreshButton, table, card, link, fetchActivity, fetchMetrics, miniBar, parseHash, viewHref, unavailable, agentHref, ownerHref, optional, fill, fleetHref,
+  api, guarded, h, LEVELS, hooks, state, toast, openModal, closeModal, typedConfirm, showKeyOnce, fleetName, fmtAgo, fmtTime, fmtNum, plural, levelBadge, statusBadge, loadAgentsAndFleets, pageHead, refreshButton, table, card, link, fetchActivity, fetchMetrics, miniBar, parseHash, viewHref, unavailable, agentHref, ownerHref, optional, fill, fleetHref,
 } from "./core.js";
 import { cleanupDialog, cleanupsCard } from "./cleanup.js";
 import { retireDialog, successionsCard } from "./retire.js";
 import { menu } from "./menu.js";
+import { pageWindow, pager } from "./pager.js";
 
 // --- shared agent actions --------------------------------------------------------
 
@@ -359,44 +360,155 @@ export function agentActions(agent, refresh) {
     inMenu.length ? menu("More", inMenu) : null);
 }
 
+const BULK_REJECT_MAX = 100; // names per call, as the API allows
+const TYPED_CONFIRM_FROM = 20; // from this many requests the admin types the count to confirm
+
+/**
+ * Requests picked in the waiting queue, name to created_at. It outlives a refresh, so a row action
+ * does not clear it; the created_at tells a request from a later one filed under the same name.
+ */
+const queueSelection = new Map();
+
+export const clearQueueSelection = () => queueSelection.clear();
+
+/** Reject `names` in calls of at most BULK_REJECT_MAX; a call that fails stops the rest. */
+async function rejectInChunks(names) {
+  const outcome = { rejected: [], skipped: [], error: null, signedOut: false };
+  try {
+    for (let i = 0; i < names.length; i += BULK_REJECT_MAX) {
+      const reply = await guarded(() => api("POST", "admin/agents/reject", { body: { names: names.slice(i, i + BULK_REJECT_MAX) } }));
+      if (!reply) {
+        outcome.signedOut = true;
+        break;
+      }
+      outcome.rejected.push(...reply.rejected);
+      outcome.skipped.push(...reply.skipped);
+    }
+  } catch (err) {
+    outcome.error = err;
+  }
+  return outcome;
+}
+
+function rejectionSummary({ rejected, skipped, error }) {
+  const busy = skipped.filter((s) => s.code === "fleet_busy").length;
+  return [`Rejected ${fmtNum(rejected.length)}`,
+    skipped.length ? `${fmtNum(skipped.length)} skipped${busy ? ` (${fmtNum(busy)} busy, still selected, press Reject again to retry them)` : ""}` : null,
+    error ? `stopped early: ${error.message}` : null].filter(Boolean).join("; ");
+}
+
+function rejectSelectedDialog(names, onDone) {
+  const confirm = names.length >= TYPED_CONFIRM_FROM
+    ? typedConfirm({ id: "rj-confirm", expected: String(names.length), label: `Type the number of requests (${fmtNum(names.length)}) to confirm` })
+    : null;
+  openModal({
+    title: `Reject ${plural(names.length, "request")}?`,
+    body: [
+      h("p", {}, "These requests are deleted and their names become free: the same names can be requested or registered again. Nothing is kept except the audit log entries."),
+      h("p", { class: "muted small", text: names.length <= 5 ? names.join(", ") : `${names.slice(0, 5).join(", ")} and ${fmtNum(names.length - 5)} more` }),
+      confirm ? confirm.field : null,
+    ],
+    actions: [
+      { label: "Cancel" },
+      {
+        label: `Reject ${fmtNum(names.length)}`,
+        class: "btn-danger-solid",
+        submit: true,
+        onClick: async () => {
+          if (confirm) confirm.check();
+          const outcome = await rejectInChunks(names);
+          if (outcome.signedOut) return;
+          // Nothing went through: stay in the dialog with the error, so the admin can retry.
+          if (outcome.error && !outcome.rejected.length && !outcome.skipped.length) throw outcome.error;
+          closeModal();
+          toast(rejectionSummary(outcome), Boolean(outcome.error));
+          onDone();
+        },
+      },
+    ],
+  });
+}
+
+const matchesRequest = (agent, q) => !q || [agent.name, agent.owner_alias || "", agent.note || ""].some((v) => v.toLowerCase().includes(q));
+
+/**
+ * The "Waiting for activation" card: oldest request first, PAGE_SIZE rows a page. The filter
+ * matches name, owner and note; the header checkbox picks everything the filter matches, on
+ * every page, and "Reject selected" rejects the picked requests in bulk. Rows are not grouped by
+ * owner: a page cuts a group in two and its count would be wrong.
+ */
 export function pendingQueue(refresh) {
   const pending = state.agents
     .filter((a) => a.status === "pending")
     .sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""));
-  const filter = h("input", { type: "search", placeholder: "Filter by name or owner…" });
+  const pendingSince = new Map(pending.map((a) => [a.name, a.created_at]));
+  for (const [name, createdAt] of queueSelection) if (pendingSince.get(name) !== createdAt) queueSelection.delete(name);
+
+  const filter = h("input", { type: "search", placeholder: "Filter by name, owner or note…", "aria-label": "Filter waiting requests" });
   const tbody = h("tbody");
-  const render = () => {
-    const q = filter.value.trim().toLowerCase();
-    const shown = pending.filter((a) => !q || a.name.toLowerCase().includes(q) || (a.owner_alias || "").toLowerCase().includes(q));
-    // Group by owner alias: one owner often registers several agents.
-    const groups = new Map();
-    for (const agent of shown) {
-      const owner = agent.owner_alias || "(no owner alias)";
-      if (!groups.has(owner)) groups.set(owner, []);
-      groups.get(owner).push(agent);
-    }
-    const rows = [];
-    for (const [owner, agents] of groups) {
-      rows.push(h("tr", { class: "group-row" }, h("td", { colspan: 3, text: `${owner} · ${plural(agents.length, "agent")}` })));
-      for (const agent of agents) {
-        rows.push(h("tr", {},
-          h("td", {}, h("strong", { text: agent.name }),
-            agent.note ? h("div", { class: "plain small request-note", text: agent.note }) : null),
-          h("td", { title: fmtTime(agent.created_at), text: `registered ${fmtAgo(agent.created_at)}` }),
-          agentActions(agent, refresh)));
-      }
-    }
-    tbody.replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { class: "empty", colspan: 3,
-      text: pending.length ? "No pending agents match the filter." : "No agents are waiting for activation." }))]));
+  const headerCheck = h("input", { type: "checkbox" });
+  const rejectButton = h("button", { type: "button", class: "btn btn-sm btn-danger", onclick: () => rejectSelectedDialog([...queueSelection.keys()], refresh) });
+  const selectedNote = h("span", { class: "muted small" });
+  const pagerHolder = h("div");
+  let matching = pending;
+  let page = 0;
+
+  const toggleSelected = (agent, on) => (on ? queueSelection.set(agent.name, agent.created_at) : queueSelection.delete(agent.name));
+
+  const syncSelection = () => {
+    const picked = matching.filter((a) => queueSelection.has(a.name)).length;
+    headerCheck.checked = matching.length > 0 && picked === matching.length;
+    headerCheck.indeterminate = picked > 0 && picked < matching.length;
+    headerCheck.disabled = matching.length === 0;
+    const label = `Select all ${fmtNum(matching.length)} matching`;
+    headerCheck.title = label;
+    headerCheck.setAttribute("aria-label", label);
+    const hidden = queueSelection.size - picked;
+    selectedNote.textContent = queueSelection.size
+      ? `${fmtNum(queueSelection.size)} selected${hidden ? `, ${fmtNum(hidden)} of them hidden by the filter` : ""}`
+      : "Nothing selected";
+    rejectButton.textContent = `Reject selected (${fmtNum(queueSelection.size)})`;
+    rejectButton.disabled = queueSelection.size === 0;
   };
-  filter.addEventListener("input", render);
+
+  const render = () => {
+    const span = pageWindow(matching.length, page);
+    page = span.page;
+    const rows = matching.slice(span.start, span.end).map((agent) => h("tr", {},
+      h("td", { class: "select-col" }, h("input", {
+        type: "checkbox", "aria-label": `Select ${agent.name}`, checked: queueSelection.has(agent.name),
+        onchange: (event) => { toggleSelected(agent, event.target.checked); syncSelection(); },
+      })),
+      h("td", {}, h("strong", { text: agent.name }),
+        agent.note ? h("div", { class: "plain small request-note", text: agent.note }) : null),
+      h("td", { text: agent.owner_alias || "—" }),
+      h("td", { title: fmtTime(agent.created_at), text: `registered ${fmtAgo(agent.created_at)}` }),
+      agentActions(agent, refresh)));
+    tbody.replaceChildren(...(rows.length ? rows : [h("tr", {}, h("td", { class: "empty", colspan: 5,
+      text: pending.length ? "No pending agents match the filter." : "No agents are waiting for activation." }))]));
+    pagerHolder.replaceChildren(...[pager(matching.length, span, (next) => { page = next; render(); })].filter(Boolean));
+    syncSelection();
+  };
+  const refilter = () => {
+    const q = filter.value.trim().toLowerCase();
+    matching = pending.filter((a) => matchesRequest(a, q));
+    page = 0;
+    render();
+  };
+  filter.addEventListener("input", refilter);
+  headerCheck.addEventListener("change", () => {
+    for (const agent of matching) toggleSelected(agent, headerCheck.checked);
+    render();
+  });
   render();
   return h("div", { class: "card" },
     h("div", { class: "card-head" }, h("h2", {}, "Waiting for activation ", h("span", { class: "badge badge-pending", text: pending.length })), filter),
-    h("div", { class: "card-body" }, h("p", { class: "muted small", text: "Agents that registered with the org key or asked for a key in the agent portal, and have not been issued one yet, grouped by the owner they named. A note says which part of the organization the agent is for." })),
+    h("div", { class: "card-body" }, h("p", { class: "muted small", text: "Agents that registered with the org key or asked for a key in the agent portal, and have not been issued one yet, oldest first. A note says which part of the organization the agent is for." })),
+    h("div", { class: "bulk-bar" }, rejectButton, selectedNote),
     h("div", { class: "table-wrap" }, h("table", {},
-      h("thead", {}, h("tr", {}, h("th", { text: "Agent" }), h("th", { text: "Registered" }), h("th", {}))),
-      tbody)));
+      h("thead", {}, h("tr", {}, h("th", { class: "select-col" }, headerCheck), h("th", { text: "Agent" }), h("th", { text: "Owner" }), h("th", { text: "Registered" }), h("th", {}))),
+      tbody)),
+    pagerHolder);
 }
 
 // --- agents ---------------------------------------------------------------------------------
@@ -427,6 +539,7 @@ export async function viewAgents(root) {
     h("option", { value: "idle", text: `Idle ${idleDays}+ days (${idleCount})` }));
   if (["locked", "idle"].includes(params.get("activity"))) idleFilter.value = params.get("activity");
   const holder = h("div");
+  let page = 0;
   const syncHash = () => {
     const next = viewHref("agents", {
       status: statusFilter.value === "all" ? "" : statusFilter.value, activity: idleFilter.value === "all" ? "" : idleFilter.value,
@@ -440,9 +553,11 @@ export async function viewAgents(root) {
       (statusFilter.value === "all" || a.status === statusFilter.value) &&
       (idleFilter.value === "all" || (idleFilter.value === "locked" ? a.key_locked && a.status === "active" : a.idle)) &&
       (!q || [a.name, a.owner_alias || "", fleetName(a.home_fleet_id)].some((v) => v.toLowerCase().includes(q))));
+    const span = pageWindow(shown.length, page);
+    page = span.page;
     holder.replaceChildren(table(
       ["Agent", "Status", "Trust level", "Home fleet", "Owner", "Entries", `Writes (${state.days}d)`, "Last write", "Flags confirmed", "Activated", "Last active", ""],
-      shown.map((a) => {
+      shown.slice(span.start, span.end).map((a) => {
         const x = act.get(a.name);
         const badge = scoutBadge(a);
         return h("tr", {},
@@ -461,11 +576,13 @@ export async function viewAgents(root) {
           agentActions(a, refresh));
       }),
       state.agents.length ? "No agents match the filter." : "No agents have registered yet.",
-      { className: "agents-table" }));
+      { className: "agents-table" }),
+    pager(shown.length, span, (next) => { page = next; render(); }));
   };
-  search.addEventListener("input", render);
-  statusFilter.addEventListener("change", () => { render(); syncHash(); });
-  idleFilter.addEventListener("change", () => { render(); syncHash(); });
+  const refilter = () => { page = 0; render(); };
+  search.addEventListener("input", refilter);
+  statusFilter.addEventListener("change", () => { refilter(); syncHash(); });
+  idleFilter.addEventListener("change", () => { refilter(); syncHash(); });
   render();
   fill(root, 
     pageHead("Agents", `${state.agents.length} registered`,

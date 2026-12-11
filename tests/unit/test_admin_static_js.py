@@ -198,6 +198,7 @@ def test_the_shared_modules_import_nothing_admin_specific() -> None:
         "explain.js",
         "memfilters.js",
         "since.js",
+        "pager.js",
     }
     for name in shared:
         js = (STATIC_DIR / name).read_text()
@@ -696,3 +697,74 @@ def test_a_pending_agent_is_rejected_through_the_reject_route_and_shows_its_note
     assert "stays reserved — it cannot be registered again" not in agents
     assert "agent.note" in agents.split("export function pendingQueue", 1)[1]
     assert "agent.note" in (STATIC_DIR / "agent.js").read_text()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_the_pager_windows_a_list_and_shows_its_range_only_when_there_is_more_than_a_page() -> None:
+    script = r"""
+    class Element {
+      constructor(tag) { this.tag = tag; this.kids = []; this.attrs = {}; this.listeners = {} }
+      setAttribute(k, v) { this.attrs[k] = v }
+      addEventListener(type, fn) { this.listeners[type] = fn }
+      append(...kids) { this.kids.push(...kids) }
+      set textContent(v) { this.text = v }
+      set className(v) { this.cls = v }
+    }
+    globalThis.Node = Element
+    globalThis.document = { createElement: (tag) => new Element(tag), createTextNode: (t) => t }
+    const { pageWindow, pager, PAGE_SIZE } = await import(process.argv[1])
+    const flat = (el) => (el.kids || []).flatMap((k) => (typeof k === "string" ? [k] : [k.text, ...flat(k)])).filter(Boolean)
+    const asked = []
+    const line = (total, page) => {
+      const bar = pager(total, pageWindow(total, page), (n) => asked.push(n))
+      return bar && { text: bar.kids[0].text, buttons: bar.kids.slice(1).map((b) => [b.text, "disabled" in b.attrs]) }
+    }
+    const next = pager(312, pageWindow(312, 0), (n) => asked.push(n)).kids[2]
+    next.listeners.click()
+    console.log(JSON.stringify({
+      size: PAGE_SIZE,
+      empty: pageWindow(0, 0), one: pageWindow(50, 0), two: pageWindow(51, 1), clamped: pageWindow(312, 99), negative: pageWindow(312, -3),
+      none: line(0, 0), fits: line(50, 0), first: line(312, 0), middle: line(312, 3), last: line(312, 6), asked,
+    }))
+    """
+    got = run_module_json(script, (STATIC_DIR / "pager.js").as_uri())
+    assert got["size"] == 50
+    assert got["empty"] == {"page": 0, "start": 0, "end": 0, "last": 0}
+    assert got["one"] == {"page": 0, "start": 0, "end": 50, "last": 0}
+    assert got["two"] == {"page": 1, "start": 50, "end": 51, "last": 1}
+    assert got["clamped"] == {"page": 6, "start": 300, "end": 312, "last": 6}
+    assert got["negative"]["page"] == 0
+    assert got["none"] is None and got["fits"] is None
+    assert got["first"]["text"] == "1\u201350 of 312"
+    assert got["first"]["buttons"] == [["Previous", True], ["Next", False]]
+    assert got["middle"]["text"] == "151\u2013200 of 312"
+    assert got["middle"]["buttons"] == [["Previous", False], ["Next", False]]
+    assert got["last"]["text"] == "301\u2013312 of 312"
+    assert got["last"]["buttons"] == [["Previous", False], ["Next", True]]
+    assert got["asked"] == [1]
+
+
+def test_the_waiting_queue_rejects_in_bulk_over_every_page_of_what_the_filter_matches() -> None:
+    agents = (STATIC_DIR / "agents.js").read_text()
+    queue = agents.split("export function pendingQueue", 1)[1].split("\n// --- agents ---", 1)[0]
+    assert 'api("POST", "admin/agents/reject"' in agents
+    assert "BULK_REJECT_MAX = 100" in agents and "names.slice(i, i + BULK_REJECT_MAX)" in agents
+    matcher = agents.split("const matchesRequest", 1)[1].split("\n", 1)[0]
+    assert "agent.name" in matcher and "agent.owner_alias" in matcher and "agent.note" in matcher
+    # The header checkbox acts on everything the filter matches, not on the page, and says so.
+    assert "for (const agent of matching)" in queue
+    assert "`Select all ${fmtNum(matching.length)} matching`" in queue
+    assert "pageWindow(matching.length, page)" in queue
+    assert "Reject selected (" in queue
+    # A large rejection is typed out; the selection survives a refresh but never names a gone agent.
+    assert "typedConfirm(" in agents and "TYPED_CONFIRM_FROM" in agents
+    assert (
+        "pendingSince.get(name) !== createdAt" in queue and "queueSelection.delete(name)" in queue
+    )
+    assert "queueSelection.set(agent.name, agent.created_at)" in queue
+    # Signing out forgets the picks and a signed-out rejection says nothing more.
+    assert "clearQueueSelection()" in (STATIC_DIR / "admin.js").read_text()
+    assert "if (outcome.signedOut) return;" in agents
+    # The agents page pages as the queue does.
+    page = agents.split("export async function viewAgents", 1)[1]
+    assert "pageWindow(shown.length, page)" in page and "shown.slice(span.start, span.end)" in page
