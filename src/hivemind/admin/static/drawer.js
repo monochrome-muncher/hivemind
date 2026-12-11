@@ -16,6 +16,8 @@
 // (ADR 0125) is likewise offered only when the app passes redactEntry: the
 // admin panel does, the agent portal never does. Moving a fleet memory to
 // `self` (ADR 0145) needs moveToSelf, and canWithdraw decides who sees it.
+// Dismissing the flags on an active memory (ADR 0193) needs dismissFlags,
+// which only the admin side passes.
 
 import {
   $, h, toast, openModal, closeModal, fmtTime, fmtAgo, kindBadge, stateBadge, copyText, link, verdictBadge, chipButton, typedConfirm, plural,
@@ -28,6 +30,7 @@ const config = {
   reasonRequired: false, // whether a withdrawal needs a reason
   redactEntry: null, // (id, reason, confirm) => the answer ({feedback_notes, flag_notes}) when done
   restoreEntry: null, // (id, reason) => truthy when restored; without it there is no Restore button
+  dismissFlags: null, // (id, reason) => truthy when dismissed; without it there is no "Keep it" button
   moveToSelf: null, // (id, reason) => the answer ({earlier_versions, unpinned}) when moved
   pinStatus: null, // async (entry) => "pinnable" | "pinned" | null (no pin controls)
   pinEntry: null, // (id) => truthy when pinned
@@ -150,6 +153,9 @@ function render(e) {
   const redact = e.state !== "active" && !e.redacted_at && config.redactEntry
     ? h("button", { type: "button", class: "btn btn-danger", text: "Redact…", onclick: () => redactDialog(e) })
     : null;
+  const keep = e.state === "active" && fb.stale + fb.wrong > 0 && config.dismissFlags
+    ? h("button", { type: "button", class: "btn", text: "Keep it…", onclick: () => dismissFlagsDialog(e) })
+    : null;
   const restore = e.state === "withdrawn" && !e.redacted_at && config.restoreEntry
     ? h("button", { type: "button", class: "btn", text: "Restore…", onclick: () => restoreDialog(e) })
     : null;
@@ -205,6 +211,9 @@ function render(e) {
             h("span", { class: "muted small", text: ` ${r.reporter} · ${fmtAgo(r.updated_at)}` })),
           r.note ? h("div", { class: "plain", text: r.note }) : null)))
         : h("p", { class: "muted small", text: "No verdicts yet." }),
+      e.flags_dismissed ? h("p", { class: "small" },
+        h("span", { class: "muted", title: e.flags_dismissed.at, text: `Flags dismissed ${fmtTime(e.flags_dismissed.at)}: ` }),
+        h("span", { class: "plain", text: e.flags_dismissed.reason })) : null,
       fb.helpful + fb.stale + fb.wrong > (fb.recent || []).length && config.feedbackHref(e.id, e)
         ? h("p", { class: "small" }, link(`All ${fb.helpful + fb.stale + fb.wrong} verdicts`, config.feedbackHref(e.id, e)))
         : null),
@@ -225,6 +234,11 @@ function render(e) {
       h("h3", { text: "Withdraw" }),
       h("p", { class: "muted small", text: "Withdrawing removes this memory from every agent's search. It stays here and in the audit log." }),
       withdraw) : null,
+
+    keep ? h("section", { class: "drawer-sec" },
+      h("h3", { text: "Keep it" }),
+      h("p", { class: "muted small", text: "Checked the flags and the memory is fine? Dismissing them takes it off the flag backlog. The reports stay and agents still see them." }),
+      keep) : null,
 
     restore ? h("section", { class: "drawer-sec" },
       h("h3", { text: "Restore" }),
@@ -361,6 +375,23 @@ function moveToSelfDialog(e) {
       if (p) extra.push(`${plural(p, "pin")} removed`);
       return extra.length ? `Moved to self: ${extra.join(", ")}` : "Moved to self";
     },
+  });
+}
+
+function dismissFlagsDialog(e) {
+  reasonDialog(e, {
+    title: "Keep this memory and dismiss its flags?",
+    intro: [
+      h("p", { class: "plain", text: e.summary }),
+      h("p", { class: "muted small", text: "The flags leave the flag backlog and the health counts. The reports stay visible on the memory and agents still see them. If someone flags it again, it goes back on the backlog. The reason is kept in the audit log." }),
+    ],
+    reasonId: "f-keep-reason",
+    placeholder: "Why are the flags wrong or no longer a problem?",
+    missingReason: "Say why the flags are being dismissed: the reason is kept in the audit log.",
+    confirmLabel: "Keep it",
+    confirmClass: "btn-primary",
+    act: (text) => config.dismissFlags(e.id, text),
+    doneText: () => "Flags dismissed",
   });
 }
 

@@ -189,6 +189,18 @@ ORPHAN_SILENCE_DAYS = 30
 
 
 @dataclass(frozen=True, slots=True)
+class FlagDismissal:
+    """An admin's decision that an entry's standing flags are wrong or settled (ADR 0193). It covers the
+    ``stale``/``wrong`` verdicts last filed at or before ``dismissed_at``; a newer one stands."""
+
+    dismissed_at: datetime
+    reason: str
+
+    def covers(self, flagged_at: datetime) -> bool:
+        return flagged_at <= self.dismissed_at
+
+
+@dataclass(frozen=True, slots=True)
 class FlagBacklogFilters:
     """Flag backlog narrowing (ADR 0093). ``flagged_before``: first standing flag older than it;
     ``orphaned``: author revoked or silent for ``ORPHAN_SILENCE_DAYS``; ``authors``: the

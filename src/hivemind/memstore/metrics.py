@@ -267,6 +267,9 @@ class MetricsStore(MemoryState):
         first_flag: dict[str, datetime] = {}
         for fb in flagged:
             at = fb.updated_at or now
+            dismissal = self._flag_dismissals.get(fb.entry_id)
+            if dismissal is not None and dismissal.covers(at):
+                continue
             if fb.entry_id not in first_flag or at < first_flag[fb.entry_id]:
                 first_flag[fb.entry_id] = at
         fresh = {fb.entry_id for fb in live if now - _DAYS_90 <= (fb.updated_at or now) <= now}

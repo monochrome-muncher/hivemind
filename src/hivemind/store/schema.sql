@@ -112,7 +112,7 @@ CREATE TABLE public.audit_log (
     action text NOT NULL,
     target text,
     detail jsonb DEFAULT '{}'::jsonb NOT NULL,
-    CONSTRAINT audit_log_action_check CHECK ((action = ANY (ARRAY['agent.register'::text, 'agent.activate'::text, 'agent.trust_level_set'::text, 'agent.home_fleet_set'::text, 'agent.revoke'::text, 'fleet.create'::text, 'org_key.rotate'::text, 'entry.withdraw'::text, 'admin_key.issue'::text, 'admin_key.revoke'::text, 'agent_key.issue'::text, 'entry.pin'::text, 'entry.unpin'::text, 'fleet.merge'::text, 'fleet.unmerge'::text, 'fleet.rename'::text, 'agent_key.replace'::text, 'agent.cleanup'::text, 'agent.cleanup_undo'::text, 'fleet.move_agents'::text, 'fleet.move_undo'::text, 'agent.retire'::text, 'agent.retire_undo'::text, 'agent_key.lock'::text, 'schema.rollback'::text, 'agent.owner_set'::text, 'entry.restore'::text, 'entry.redact'::text, 'fleet.phase_set'::text, 'fleet.phase_clear'::text, 'agent.role_set'::text, 'agent.role_clear'::text, 'entry.move_to_self'::text, 'agent.rename'::text, 'agent.reject'::text]))),
+    CONSTRAINT audit_log_action_check CHECK ((action = ANY (ARRAY['agent.register'::text, 'agent.activate'::text, 'agent.trust_level_set'::text, 'agent.home_fleet_set'::text, 'agent.revoke'::text, 'fleet.create'::text, 'org_key.rotate'::text, 'entry.withdraw'::text, 'admin_key.issue'::text, 'admin_key.revoke'::text, 'agent_key.issue'::text, 'entry.pin'::text, 'entry.unpin'::text, 'fleet.merge'::text, 'fleet.unmerge'::text, 'fleet.rename'::text, 'agent_key.replace'::text, 'agent.cleanup'::text, 'agent.cleanup_undo'::text, 'fleet.move_agents'::text, 'fleet.move_undo'::text, 'agent.retire'::text, 'agent.retire_undo'::text, 'agent_key.lock'::text, 'schema.rollback'::text, 'agent.owner_set'::text, 'entry.restore'::text, 'entry.redact'::text, 'fleet.phase_set'::text, 'fleet.phase_clear'::text, 'agent.role_set'::text, 'agent.role_clear'::text, 'entry.move_to_self'::text, 'agent.rename'::text, 'agent.reject'::text, 'entry.dismiss_flags'::text]))),
     CONSTRAINT audit_log_actor_kind_check CHECK ((actor_kind = ANY (ARRAY['admin_key'::text, 'cli'::text, 'org_key'::text, 'agent_key'::text, 'portal'::text])))
 );
 
@@ -178,6 +178,12 @@ CREATE TABLE public.feedbacks (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     set_aside_by uuid,
     CONSTRAINT feedbacks_verdict_check CHECK ((verdict = ANY (ARRAY['helpful'::text, 'stale'::text, 'wrong'::text])))
+);
+
+CREATE TABLE public.flag_dismissals (
+    entry_id uuid NOT NULL,
+    dismissed_at timestamp with time zone NOT NULL,
+    reason text NOT NULL
 );
 
 CREATE TABLE public.fleet_merge_entries (
@@ -255,6 +261,9 @@ ALTER TABLE ONLY public.entry_links
 
 ALTER TABLE ONLY public.feedbacks
     ADD CONSTRAINT feedbacks_pkey PRIMARY KEY (entry_id, "user", agent);
+
+ALTER TABLE ONLY public.flag_dismissals
+    ADD CONSTRAINT flag_dismissals_pkey PRIMARY KEY (entry_id);
 
 ALTER TABLE ONLY public.fleet_merge_entries
     ADD CONSTRAINT fleet_merge_entries_pkey PRIMARY KEY (merge_id, entry_id);
@@ -342,4 +351,7 @@ ALTER TABLE ONLY public.agents
 
 ALTER TABLE ONLY public.feedbacks
     ADD CONSTRAINT feedbacks_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.entries(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY public.flag_dismissals
+    ADD CONSTRAINT flag_dismissals_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.entries(id) ON DELETE CASCADE;
 

@@ -475,6 +475,10 @@ curl -s -H "X-API-Key: $ADMIN_KEY" \
   previous_reason, reason}`). Rolling back `0031` deletes those rows (it
   needs `--discard-audit-rows`). The restored memories stay active.
   (ADR 0124, migration `0031`.)
+- **Flag dismissals are audited.** When the admin dismisses the flags on a
+  memory, `entry.dismiss_flags` is written (target: the entry id, detail
+  `{author, reason, flags}`). Rolling back `0040` deletes those rows (it needs
+  `--discard-audit-rows`). (ADR 0193, migration `0040`.)
 - **Moves to self are audited.** Moving a fleet memory to `self` from the
   admin panel or the portal writes `entry.move_to_self` (target: the entry
   id, detail `{author, fleet_id, reason, earlier_versions}`, with
@@ -585,6 +589,28 @@ The call answers 409 when it should not go ahead:
 
 A fleet merge, a move or a retirement never withdraws memories, so their
 undos have no say here.
+
+### Dismissing the flags on a memory you are keeping
+
+A memory with a standing `stale` or `wrong` report stays in the flag backlog
+(Health page, Overview **Needs you**, `GET /v1/admin/flagged`, the portal's
+Needs attention page) until it is superseded or withdrawn. When you have
+checked and the memory is fine, open it in the panel's **Memories** page and
+press **Keep it** (it asks for a reason), or call
+`POST /v1/admin/entries/{id}/dismiss-flags` with `{"reason": "..."}` and the
+admin key (ADR 0193).
+
+The flags up to that moment leave the backlog and the two health counts
+(flagged more than 14 days ago, flagged with no owner), so the Needs you row
+and the Prometheus gauges drop with them. The reports stay on the memory and
+agents still see them, and ranking does not change. A flag filed after the
+dismissal puts the memory back in the backlog, and its 14 days start from
+that flag. Dismissing again replaces the earlier dismissal. The reason is
+kept in the audit log as `entry.dismiss_flags` (target: the entry id, detail
+`{author, reason, flags}`); the drawer shows the latest one. Only an active
+memory can be kept; the call answers 409 otherwise. Rolling back `0040` drops
+the dismissals (the flags are back in the backlog) and deletes those audit
+rows (it needs `--discard-audit-rows`).
 
 ## 5. Disaster recovery
 
