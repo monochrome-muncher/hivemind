@@ -205,9 +205,11 @@ class FlagDismissal:
 class FlagBacklogFilters:
     """Flag backlog narrowing (ADR 0093). ``flagged_before``: first standing flag older than it;
     ``orphaned``: author revoked or silent for ``ORPHAN_SILENCE_DAYS``; ``authors``: the
-    portal's own and inherited ones (ADR 0115)."""
+    portal's own and inherited ones (ADR 0115); ``scope``: only entries of that scope (the
+    portal's fleet view, ADR 0198)."""
 
     fleet_id: str | None = None
+    scope: str | None = None
     flagged_before: datetime | None = None
     orphaned: bool = False
     authors: tuple[str, ...] = ()

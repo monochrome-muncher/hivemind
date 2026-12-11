@@ -263,6 +263,10 @@ async def test_flag_backlog_lists_flagged_active_entries_oldest_flag_first(
     assert await backlog(authors=("bob",)) == ["old flag"]
     assert await backlog(authors=("carol", "Gone")) == ["gone author", "recent flag"]
     assert await backlog(authors=("nobody",)) == []
+    # The scope filter (ADR 0198), alone and with a fleet.
+    assert await backlog(scope="fleet") == ["old flag", "gone author"]
+    assert await backlog(scope="fleet", fleet_id=blue.id) == ["old flag"]
+    assert await backlog(scope="self") == []
     assert await backlog(fleet_id=blue.id.upper()) == ["old flag"]
     assert await backlog(fleet_id="not-a-uuid") == []
     assert await backlog(fleet_id="{" + blue.id + "}") == []

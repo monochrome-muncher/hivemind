@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from hivemind.config import SearchConfig
-from hivemind.domain.access import may_supersede
+from hivemind.domain.access import SCOPE_FLEET, may_supersede
 from hivemind.domain.entry import Entry
 from hivemind.domain.feedback import (
     FEEDBACK_RECENT_LIMIT,
@@ -293,6 +293,30 @@ class FeedbackService:
         )
         return await self._store.list_flag_backlog(
             filters, now, limit, offset, visibility=visibility
+        )
+
+    async def fleet_flag_backlog(
+        self,
+        credential: Credential,
+        *,
+        older_than: timedelta | None = None,
+        limit: int,
+        offset: int = 0,
+    ) -> list[FlaggedEntry]:
+        """The flag backlog of the caller's home fleet's ``fleet`` memories, whoever wrote them
+        (ADR 0198), oldest flag first, on entries the caller can read. Empty without a home
+        fleet."""
+        credential = credential.effective(self._require_stored_keys)
+        if credential.home_fleet_id is None:
+            return []
+        now = self._now_fn()
+        filters = FlagBacklogFilters(
+            fleet_id=credential.home_fleet_id,
+            scope=SCOPE_FLEET,
+            flagged_before=now - older_than if older_than else None,
+        )
+        return await self._store.list_flag_backlog(
+            filters, now, limit, offset, visibility=credential.visibility()
         )
 
     async def flag_dismissal(self, entry_id: str) -> FlagDismissal | None:

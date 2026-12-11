@@ -451,6 +451,9 @@ class FeedbackStore(PgConnections):
                 entry_filter.append(f"fleet_id = ${len(params)}")
             else:
                 inner.append("FALSE")
+        if filters.scope is not None:
+            params.append(filters.scope)
+            entry_filter.append(f"scope = ${len(params)}")
         if filters.authors:
             params.append(list(filters.authors))
             entry_filter.append(f"author = ANY(${len(params)}::text[])")
