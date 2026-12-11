@@ -132,21 +132,18 @@ export async function viewOverview(root) {
     : null;
 
   const sinceLine = await sinceCard(visit);
-  fill(root, 
+  fill(root,
     pageHead("Overview", "Registrations waiting on you, and how the agents are using the pool.",
       windowSelector(() => hooks.refresh()), refreshButton()),
-    needsYou(state.agents, metrics),
-    sinceLine,
-    queue,
-    h("div", { class: "stats" },
+    h("div", { class: "stats kpis" },
       stat("Active agents", fmtNum(active)),
       stat("Fleets", fmtNum(state.fleets.length)),
       stat("Active entries", metrics ? fmtNum(metrics.entries.active) : "—"),
       stat(`Writes, ${state.days}d`, activity ? fmtNum(activity.totals.writes) : "—"),
       stat(`Verdicts, ${state.days}d`, activity ? fmtNum(activity.totals.verdicts) : "—"),
       searches && searches.total ? stat("Searches finding nothing", fmtPct(searches.empty / searches.total), { hint: `${fmtNum(searches.empty)} of ${fmtNum(searches.total)}, all time` }) : null),
-    activityCard(activity),
-    h("div", { class: "grid-2" }, topAgents(activity), recentActions(audit)),
-    newest(entries));
+    h("div", { class: "overview-grid" },
+      h("div", { class: "overview-main" }, queue, activityCard(activity), newest(entries)),
+      h("aside", { class: "overview-rail" }, needsYou(state.agents, metrics), sinceLine, topAgents(activity), recentActions(audit))));
   visit.commit();
 }

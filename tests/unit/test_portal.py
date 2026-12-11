@@ -572,7 +572,7 @@ def test_the_portal_shows_fleet_ratings_in_the_nav_only_to_a_privileged_agent() 
     """ADR 0200: the nav link starts hidden and ``paintWho`` reveals it at level 3; the page reads
     the fleet route and reuses the shared feedback table; the server decides."""
     index = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    assert 'id="nav-fleet-ratings"' in index and "hidden>Fleet ratings" in index
+    assert re.search(r'id="nav-fleet-ratings"[^>]* hidden>.*Fleet ratings</a>', index)
     portal = (STATIC_DIR / "portal.js").read_text(encoding="utf-8")
     assert '$("nav-fleet-ratings").hidden = me.trust_level < 3' in portal
     assert '"fleet-ratings": viewFleetRatings' in portal
