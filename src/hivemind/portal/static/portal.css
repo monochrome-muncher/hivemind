@@ -5,9 +5,11 @@
 
 .who { display: grid; gap: 2px; padding: 0 8px; }
 .who-name { font-weight: 600; overflow-wrap: anywhere; }
+
+/* The status card on the portal home (ADR 0114): its tiles sit edge to edge inside the card. */
+.status-card .stats { border-width: 1px 0; border-radius: 0; margin: 4px -18px 14px; }
+.status-card .stat-value { font-size: 16px; }
 @media (max-width: 760px) {
   .who { padding: 0; }
+  .status-card .stats { margin-left: -14px; margin-right: -14px; }
 }
-
-/* The status card on the portal home: compact tiles (ADR 0114). */
-.status-card .stat-value { font-size: 18px; }
