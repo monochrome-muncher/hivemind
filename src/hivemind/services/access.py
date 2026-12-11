@@ -517,7 +517,7 @@ class AccessService:
         await self._audit(credential, AuditAction.AGENT_REJECT, name, detail)
 
     async def reject_many(self, names: list[str], credential: Credential) -> BulkRejection:
-        """Reject each of ``names`` as ``reject`` does (ADR 0193), one at a time and in order.
+        """Reject each of ``names`` as ``reject`` does (ADR 0195), one at a time and in order.
         A name that cannot be rejected is reported and the rest go on; other failures (the store
         is down) end the call, and a retry finds the names already done as not found.
         ``InvalidInput`` for no names, more than ``MAX_BULK_REJECT_NAMES`` or a name twice."""

@@ -211,7 +211,7 @@ async def test_http_audit_log_pages_back_with_before() -> None:
     assert malformed.status_code == 422
 
 
-# -- bulk rejection (ADR 0193) ------------------------------------------------
+# -- bulk rejection (ADR 0195) ------------------------------------------------
 
 
 async def _flood(service: AccessService, count: int) -> list[str]:

@@ -73,7 +73,7 @@ class RenameAgentRequest(BaseModel):
 
 
 class RejectAgentsRequest(BaseModel):
-    """``POST /v1/admin/agents/reject`` (ADR 0193): the pending agents to reject. A stored name
+    """``POST /v1/admin/agents/reject`` (ADR 0195): the pending agents to reject. A stored name
     is checked as the path of the single route is, so a legacy name stays rejectable."""
 
     names: list[AgentNameStr] = Field(min_length=1, max_length=MAX_BULK_REJECT_NAMES)

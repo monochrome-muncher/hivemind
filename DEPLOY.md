@@ -692,7 +692,7 @@ can do the following.
 - Work the pending-agent queue (registrations and the portal's key
   requests, with their notes), and activate an agent with its key shown
   once, or reject it, which deletes it and frees the name; select many
-  requests to reject them in bulk. (ADRs 0188, 0193)
+  requests to reject them in bulk. (ADRs 0188, 0195)
 - Create an agent for its owner. (ADR 0120)
 - Manage agents:
   - replace a key (ADR 0108);

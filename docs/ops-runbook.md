@@ -439,7 +439,7 @@ The portal's key request needs no key and has no cap (ADR 0188), so anyone who r
 - **In the admin panel**, filter the queue (the filter matches name, owner and note), tick the box in the header to pick every request the filter matches on all pages (its label says how many), or tick rows one by one, then press "Reject selected (N)". From 20 requests on you type the number to confirm. The panel sends the names 100 at a time and reports "Rejected 298; 2 skipped".
 - **Over the API**, `POST /v1/admin/agents/reject` with `{"names": ["bot-1", "bot-2"]}` takes 1 to 100 names, none repeated, and rejects each one exactly as the single route does, with one `agent.reject` audit row per agent. The answer is `{"rejected": [...], "skipped": [{"name": "...", "code": "..."}]}`. A skipped name is `not_found` (gone already), `invalid_status` (no longer pending: someone activated it) or `fleet_busy` (a fleet merge or rename held it for a moment; send it again). If the store itself is down the whole call answers 503 and some names may already be rejected: send the list again and those come back as `not_found`.
 
-Rejecting frees the names, so a flood from one source keeps its names free for the next honest requester. To cut a flood at the source, take the portal off the network path (DEPLOY.md, the agent portal section); there is no per-request cap or claim code by the owner's decision (ADR 0193).
+Rejecting frees the names, so a flood from one source keeps its names free for the next honest requester. To cut a flood at the source, take the portal off the network path (DEPLOY.md, the agent portal section); there is no per-request cap or claim code by the owner's decision (ADR 0195).
 
 ### Audit trail of key and admin actions
 
