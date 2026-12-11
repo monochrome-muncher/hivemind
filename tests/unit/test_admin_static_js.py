@@ -202,6 +202,7 @@ def test_the_shared_modules_import_nothing_admin_specific() -> None:
         "memfilters.js",
         "since.js",
         "pager.js",
+        "nearcopyrows.js",
     }
     for name in shared:
         js = (STATIC_DIR / name).read_text()
@@ -361,6 +362,7 @@ def test_the_echo_rate_row_links_to_the_near_copy_list_on_the_health_page() -> N
     assert "echo_rate" in health and 'viewHref("health", { near: 1 })' in health
     assert "...nearCopies.els" in health
     near = (STATIC_DIR / "nearcopies.js").read_text()
+    assert "nearCopyTable(" in near
     assert re.findall(r'api\("([A-Z]+)", "(admin/[a-z-]+)"', near) == [("GET", "admin/near-copies")]
     assert "openEntry(id" in near  # both memories open in the drawer; withdrawing stays there
 

@@ -13,6 +13,7 @@ import { column } from "./csv.js";
 import { filterFields, memoryFilterFields, parseNames } from "./memfilters.js";
 import { fleetActivityCard } from "./fleetchart.js";
 import { tagDirectory } from "./tagdir.js";
+import { nearCopyTable } from "./nearcopyrows.js";
 import { PORTAL_LIMIT, beginVisit, portalParts, sinceHead } from "./since.js";
 
 const select = (label, values, selected, anyText) => h("select", { "aria-label": label },
@@ -385,6 +386,13 @@ export async function viewFleet(root) {
     csvName: `${fleetName(me.home_fleet_id)}-fleet-memories`,
   });
   onlyUnverified.addEventListener("change", () => memories.load(true));
+  const nearCopies = nearCopyTable({
+    fetchPage: ({ limit, offset }) => guarded(() => api("GET", "portal/near-copies", { query: { limit, offset } })),
+    onOpen: (id) => openEntry(id, () => { nearCopies.load(true); memories.load(true); }),
+    fleetName,
+    emptyText: "No recent write to this fleet repeats an earlier memory this agent can read.",
+    csvName: `${fleetName(me.home_fleet_id)}-near-copies`,
+  });
   const unverifiedToggle = h("label", { class: "check", for: "f-unverified", title: "Memories tagged unverified that no other agent has confirmed yet" },
     onlyUnverified, " Unverified only", unverifiedCount);
 
@@ -393,8 +401,12 @@ export async function viewFleet(root) {
     sinceLine,
     activity.el,
     pinsCard,
-    h("section", { class: "agent-sec" }, h("div", { class: "section-head" }, h("h2", { text: "Fleet memories" }), unverifiedToggle), memories.el));
-  await Promise.all([loadPins().catch((err) => toast(err.message, true)), memories.load(true), activity.load(), countUnverified()]);
+    h("section", { class: "agent-sec" }, h("div", { class: "section-head" }, h("h2", { text: "Fleet memories" }), unverifiedToggle), memories.el),
+    me.trust_level > 0 ? h("section", { class: "agent-sec" },
+      h("div", { class: "section-head" }, h("h2", { text: "Near-copies" })),
+      h("p", { class: "muted small", text: "Recent writes to this fleet that repeat an earlier active memory (cosine 0.9 or more), each beside the memory it repeats. A pair appears only when this agent can read both. Open one to read it; acting on it follows the same rules as any memory." }),
+      nearCopies.el) : null);
+  await Promise.all([loadPins().catch((err) => toast(err.message, true)), memories.load(true), me.trust_level > 0 ? nearCopies.load(true) : null, activity.load(), countUnverified()]);
   await paintSince();
   visit.commit();
 }

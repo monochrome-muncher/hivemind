@@ -16,6 +16,7 @@
 //   explain.js    "Explain ranking": a hit's score as plain lines
 //   since.js      "since you last looked" (last visit in browser storage)
 //   tagdir.js     the tag directory table
+//   nearcopyrows.js the near-copy table (the admin's and the portal's)
 //   pager.js      paging a list held in memory: the window and its Previous / Next line
 //
 // The admin session and core:
@@ -33,7 +34,7 @@
 //   audit.js      the audit log and its rows
 //   keys.js       rotating the org key
 //   health.js     fleet health (observation only), with the flagged and near-copy lists
-//   nearcopies.js the near-copy list behind the echo rate (a section of Health)
+//   nearcopies.js the near-copy list behind the echo rate (a section of Health), with its fleet filter
 //   agent.js      one agent's page
 //   owner.js      one owner's page
 //   fleet.js      one fleet's page
