@@ -523,7 +523,12 @@ class MetricsStore(MemoryState):
         return max(candidates, key=lambda pair: pair[1], default=None)
 
     async def near_copies(
-        self, now: datetime, fleet_id: str | None, limit: int, offset: int = 0
+        self,
+        now: datetime,
+        fleet_id: str | None,
+        limit: int,
+        offset: int = 0,
+        visibility: Visibility | None = None,
     ) -> list[NearCopy]:
         if fleet_id is not None:
             if not is_valid_uuid(fleet_id):
@@ -537,7 +542,17 @@ class MetricsStore(MemoryState):
                 ):
                     continue
                 nearest = self._nearest_earlier(w)
-                if nearest is not None and nearest[1] >= ECHO_THRESHOLD:
+                if (
+                    nearest is not None
+                    and nearest[1] >= ECHO_THRESHOLD
+                    and (
+                        visibility is None
+                        or (
+                            entry_is_visible(w, visibility)
+                            and entry_is_visible(nearest[0], visibility)
+                        )
+                    )
+                ):
                     found.append(
                         NearCopy(_near_copy_entry(w), _near_copy_entry(nearest[0]), nearest[1])
                     )

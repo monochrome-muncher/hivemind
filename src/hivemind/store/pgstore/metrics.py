@@ -361,7 +361,7 @@ SELECT count(*) AS sampled, count(*) FILTER (WHERE nn.sim >= $3::float8 AND nn.s
 """
 
 # The echoes that are still active, newest first, with the entry each echoes; $4 is an optional
-# fleet of the newer write.
+# fleet of the newer write; ``{visible}`` is the optional visibility of both entries.
 NEAR_COPIES = f"""
 WITH {_ECHO_SAMPLE}
 SELECT n.id AS newer_id, n.summary AS newer_summary, n.author AS newer_author,
@@ -374,7 +374,7 @@ SELECT n.id AS newer_id, n.summary AS newer_summary, n.author AS newer_author,
   JOIN LATERAL {_NEAREST_EARLIER} ON true
   JOIN entries p ON p.id = nn.id
  WHERE n.state = 'active' AND ($4::uuid IS NULL OR n.fleet_id = $4::uuid)
-   AND nn.sim >= $3::float8 AND nn.sim <> 'NaN'::float8
+   AND nn.sim >= $3::float8 AND nn.sim <> 'NaN'::float8{{visible}}
  ORDER BY w.created_at DESC, w.id DESC
  LIMIT $5 OFFSET $6
 """
@@ -690,16 +690,22 @@ class MetricsStore(PgConnections):
         )
 
     async def near_copies(
-        self, now: datetime, fleet_id: str | None, limit: int, offset: int = 0
+        self,
+        now: datetime,
+        fleet_id: str | None,
+        limit: int,
+        offset: int = 0,
+        visibility: Visibility | None = None,
     ) -> list[NearCopy]:
         if fleet_id is not None and not is_valid_uuid(fleet_id):
             return []
+        params: list[object] = [now, ECHO_SAMPLE, ECHO_THRESHOLD, fleet_id, limit, offset]
+        clauses = [visibility_clause(visibility, params, side) for side in ("n.", "p.")]
+        visible = "".join(f" AND {clause}" for clause in clauses if clause)
         async with self._transaction() as conn:
             await conn.execute(DISABLE_JIT)
             await conn.execute(VECTOR_SEARCH_SETTINGS)
-            rows = await conn.fetch(
-                NEAR_COPIES, now, ECHO_SAMPLE, ECHO_THRESHOLD, fleet_id, limit, offset
-            )
+            rows = await conn.fetch(NEAR_COPIES.format(visible=visible), *params)
         return [
             NearCopy(
                 newer=_near_copy_entry(row, "newer"),

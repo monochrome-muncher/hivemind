@@ -26,6 +26,7 @@ from hivemind.domain.access import (
     AgentStatus,
     Fleet,
     TrustLevel,
+    Visibility,
 )
 from hivemind.domain.agent_role import AgentRole
 from hivemind.domain.entry import ImportanceSource, Kind, SearchCount, UsageCount
@@ -173,6 +174,17 @@ class MetricsService:
         """The recent writes behind the echo rate with the earlier entry each echoes (ADR 0173),
         newest first. Read live, not from the cached report: it is the admin's list, not a gauge."""
         return await self._store.near_copies(self._wall_clock(), fleet_id, limit, offset)
+
+    async def home_fleet_near_copies(
+        self, visibility: Visibility, *, limit: int, offset: int = 0
+    ) -> list[NearCopy]:
+        """The near copies written in the reader's home fleet, only those where it can read both
+        the new write and the earlier entry it echoes (ADR 0199). None without a home fleet."""
+        if visibility.home_fleet_id is None:
+            return []
+        return await self._store.near_copies(
+            self._wall_clock(), visibility.home_fleet_id, limit, offset, visibility
+        )
 
     async def usage_report(self) -> usage.UsageReport:
         """The full usage report: a fixed handful of queries however large the pool."""

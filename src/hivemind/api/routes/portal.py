@@ -42,6 +42,7 @@ from hivemind.api.schemas import (
     KeyLockedOut,
     MoveToSelfOut,
     MoveToSelfRequest,
+    NearCopyOut,
     PinOut,
     PortalCleanupOut,
     PortalCleanupRecordOut,
@@ -375,6 +376,24 @@ async def portal_fleet_activity(
     (level 0). Agent keys only."""
     report = await app.services.fleet_activity_service.report(credential.visibility(), days)
     return PortalFleetActivityOut(**report)
+
+
+@router.get("/portal/near-copies", response_model=list[NearCopyOut])
+async def portal_near_copies(
+    credential: CredentialDep,
+    app: AppDep,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
+) -> list[NearCopyOut]:
+    """The near copies behind the echo rate (ADR 0173) written in the key's
+    home fleet, newest first (ADR 0199). A row is listed only when the key
+    can read both the new write and the earlier entry it echoes; the rest
+    are left out, not masked. Any trust level above dormant may read; none
+    without a home fleet. Agent keys only."""
+    items = await app.services.metrics_service.home_fleet_near_copies(
+        credential.visibility(), limit=limit, offset=offset
+    )
+    return [NearCopyOut.from_near_copy(i) for i in items]
 
 
 @router.get("/portal/history", response_model=list[PortalHistoryItemOut])

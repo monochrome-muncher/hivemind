@@ -8,7 +8,7 @@
 //   request.js  the sign-in screen's "Request an agent key" form (ADR 0188)
 // and the admin panel's shared modules, served as they are (ADR 0091):
 //   ui.js client.js lists.js memfilters.js csv.js drawer.js charts.js
-//   fleetchart.js cleanupblocks.js explain.js since.js tagdir.js
+//   fleetchart.js cleanupblocks.js explain.js since.js tagdir.js nearcopyrows.js
 //
 // Rules every module keeps: API data reaches the page through textContent
 // (h()) and never through an HTML-parsing sink; the agent key lives in
