@@ -94,6 +94,7 @@ def create_admin_app(
     verify: bool | str = True,
     transport: httpx.AsyncBaseTransport | None = None,
     timeout: float = 30.0,
+    allowed_hosts: str = "",
 ) -> Starlette:
     return create_proxy_app(
         api_url,
@@ -104,4 +105,6 @@ def create_admin_app(
         verify=verify,
         transport=transport,
         timeout=timeout,
+        allowed_hosts=allowed_hosts,
+        allowed_hosts_setting="HIVEMIND_ADMIN_ALLOWED_HOSTS",
     )

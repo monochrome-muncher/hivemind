@@ -4,6 +4,8 @@ headers. The key lives in ``sessionStorage``, so the Content-Security-Policy is 
 injected script from using it.
 
 The proxy forwards ``X-API-Key`` and never logs a header or a body: some responses carry a raw key.
+It refuses a state-changing call a browser marks as cross-site, and an opt-in Host allowlist
+refuses a request addressed to any other name (ADR 0192).
 """
 
 from __future__ import annotations
@@ -13,11 +15,11 @@ import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 from starlette.applications import Starlette
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
@@ -42,6 +44,12 @@ _RELAYED_RESPONSE_HEADERS = (
 )
 # The allowlisted calls the API answers without a key (SPEC §5.1, ADR 0188).
 _PUBLIC_PATHS = frozenset({"health", "portal/register"})
+_STATE_CHANGING_METHODS = frozenset({"POST", "PATCH", "PUT", "DELETE"})
+_DEFAULT_PORTS = (":80", ":443")
+# One allowed Host entry: ``name``, ``name:port`` or ``name:*`` (``[::1]:8090`` for IPv6).
+_HOST_ENTRY = re.compile(r"(\[[0-9a-f:.]+\]|[^\s/@*:\[\]]+)(:(\d+|\*))?")
+# The probe kubelet calls with the pod IP as its Host.
+_HOST_EXEMPT_PATH = "/healthz"
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
@@ -72,6 +80,57 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
 
 
+def parse_allowed_hosts(value: str, *, setting: str) -> tuple[str, ...]:
+    """The lower-cased entries of the comma-separated ``value``; a malformed one is a startup error."""
+    entries = tuple(item.strip().lower() for item in value.split(",") if item.strip())
+    for entry in entries:
+        if not _HOST_ENTRY.fullmatch(entry):
+            raise ValueError(f"{setting}: {entry!r} is not a host (use name, name:port or name:*)")
+    return entries
+
+
+def host_is_allowed(allowed_hosts: Iterable[str], host: str) -> bool:
+    """Whether ``host`` equals an entry, or starts with ``name:`` for a ``name:*`` entry."""
+    host = host.lower()
+    return any(
+        host == entry or (entry.endswith(":*") and host.startswith(entry[:-1]))
+        for entry in allowed_hosts
+    )
+
+
+def _authority(value: str) -> str:
+    """``host[:port]`` lower-cased, without a default port."""
+    value = value.lower()
+    for port in _DEFAULT_PORTS:
+        value = value.removesuffix(port)
+    return value
+
+
+def _is_cross_site(method: str, headers: Mapping[str, str]) -> bool:
+    """Whether a browser marked this state-changing call as coming from another site.
+
+    ``Sec-Fetch-Site`` decides when present. Otherwise ``Origin`` must name the ``Host`` the request
+    was sent to (the scheme is ignored: TLS usually ends at the ingress). A call with neither header
+    is not from a browser.
+    """
+    if method not in _STATE_CHANGING_METHODS:
+        return False
+    fetch_site = headers.get("sec-fetch-site")
+    if fetch_site is not None:
+        return fetch_site != "same-origin"
+    origin = headers.get("origin")
+    if origin is None:
+        return False
+    try:
+        origin_authority = urlsplit(origin).netloc
+    except ValueError:
+        return True
+    # An opaque origin (``null``) has no authority and matches no Host.
+    return not origin_authority or _authority(origin_authority) != _authority(
+        headers.get("host", "")
+    )
+
+
 def create_proxy_app(
     api_url: str,
     *,
@@ -83,21 +142,28 @@ def create_proxy_app(
     verify: bool | str = True,
     transport: httpx.AsyncBaseTransport | None = None,
     timeout: float = 30.0,
+    allowed_hosts: str = "",
+    allowed_hosts_setting: str,
 ) -> Starlette:
     """Build a web app serving ``static_dir`` and proxying ``allowed`` calls to ``api_url``.
 
     ``shared_static`` also serves the named files of another folder (ADR 0091). ``name`` appears in
     refusals, ``api_url_setting`` in the startup error. ``verify`` and ``transport`` go to httpx
-    (a CA bundle path; tests route straight into an API app).
+    (a CA bundle path; tests route straight into an API app). ``allowed_hosts`` is a comma-separated
+    Host allowlist (empty: any Host); ``allowed_hosts_setting`` names it in the startup error.
     """
     base = api_url.rstrip("/")
     if not base:
         raise ValueError(f"{api_url_setting} is required")
     client = httpx.AsyncClient(base_url=base, verify=verify, transport=transport, timeout=timeout)
+    hosts = parse_allowed_hosts(allowed_hosts, setting=allowed_hosts_setting)
     proxy = _ApiProxy(client, allowed, refusal=f"{name} does not forward this call")
+    middleware = [Middleware(SecurityHeaders), Middleware(StaticCacheHeaders)]
+    if hosts:
+        middleware.append(Middleware(HostAllowlist, allowed_hosts=hosts))
     return Starlette(
         routes=_routes(proxy, static_dir, shared_static),
-        middleware=[Middleware(SecurityHeaders), Middleware(StaticCacheHeaders)],
+        middleware=middleware,
         lifespan=_closing(client),
     )
 
@@ -167,6 +233,8 @@ class _ApiProxy:
         upstream_path = _upstream_path(path)
         if upstream_path is None:
             return _error(404, "not_proxied", self._refusal)
+        if _is_cross_site(request.method, request.headers):
+            return _error(403, "cross_site_request", "cross-site requests are not accepted")
         # The API's pre-auth guard (ADR 0040) applies here too: otherwise any body would be
         # buffered, with no key at all, before the API could refuse it.
         if path not in _PUBLIC_PATHS and "x-api-key" not in request.headers:
@@ -262,6 +330,25 @@ class SecurityHeaders:
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
+
+
+class HostAllowlist:
+    """Pure-ASGI middleware: answer 421 to an HTTP request whose ``Host`` matches none of
+    ``allowed_hosts`` (a DNS-rebinding page reaches the app under its own name). ``/healthz`` is
+    exempt."""
+
+    def __init__(self, app: ASGIApp, allowed_hosts: tuple[str, ...]) -> None:
+        self.app = app
+        self.allowed_hosts = allowed_hosts
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"] != _HOST_EXEMPT_PATH:
+            host = Headers(scope=scope).get("host", "")
+            if not host_is_allowed(self.allowed_hosts, host):
+                refusal = _error(421, "misdirected_host", "this host name is not served here")
+                await refusal(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 class StaticCacheHeaders:

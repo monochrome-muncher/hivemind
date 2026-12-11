@@ -821,6 +821,7 @@ def test_compose_runs_the_portal_on_loopback_without_a_database(
     assert not any("DATABASE" in name for name in env)
     (published,) = service["ports"]
     assert published.startswith("127.0.0.1:") and port in published
+    assert env["HIVEMIND_PORTAL_ALLOWED_HOSTS"] == "localhost:*,127.0.0.1:*"
 
 
 def test_service_monitors_scrape_the_api_and_the_mcp_runner() -> None:

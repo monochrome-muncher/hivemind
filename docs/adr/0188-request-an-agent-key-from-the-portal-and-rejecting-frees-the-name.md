@@ -2,7 +2,7 @@
 
 Amends [ADR 0095](0095-agent-portal.md) (one portal route needs no key), [ADR 0028](0028-revoked-agent-status-and-an-activation-guard.md) (reject is no longer revoke from `pending`), [ADR 0012](0012-shared-org-key-with-admin-issued-agent-keys.md) and [ADR 0039](0039-key-lifecycle-is-atomic-and-registration-is-owned.md) (who may register, and what a rejected name does).
 
-Status: Accepted; decision 6 amended by [ADR 0189](0189-a-rejection-also-leaves-fleet-merge-records.md): a rejection also takes the name out of fleet merge and move records, and `hivemind-keys reject` takes the per-name lock too.
+Status: Accepted; decision 6 amended by [ADR 0189](0189-a-rejection-also-leaves-fleet-merge-records.md): a rejection also takes the name out of fleet merge and move records, and `hivemind-keys reject` takes the per-name lock too. The key-less `POST /v1/portal/register` is also guarded by [ADR 0192](0192-proxy-refuses-cross-site-calls-and-opt-in-host-allowlist.md): the proxy refuses it when a browser marks the call cross-site.
 
 ## Context
 
