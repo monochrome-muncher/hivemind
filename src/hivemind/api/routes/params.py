@@ -44,4 +44,5 @@ def _no_nul(value: str | None) -> str | None:
 NameParam = Annotated[str, Path(), AfterValidator(_no_nul)]
 ActorQuery = Annotated[str | None, Query(max_length=MAX_IDENTITY_CHARS), AfterValidator(_no_nul)]
 IdQuery = Annotated[str | None, Query(max_length=MAX_ID_CHARS), AfterValidator(_no_nul)]
+FlagAgeDays = Annotated[int, Query(ge=0, le=3650)]  # the flag backlog's age filter: ten years
 FleetActivityDays = Annotated[int, Query(ge=1, le=fleet_activity.MAX_DAYS)]

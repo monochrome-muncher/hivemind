@@ -162,22 +162,55 @@ export const viewReceived = feedbackView("received");
 
 // --- memories that need attention -----------------------------------------------------------
 
+const ATTENTION_TABS = [["own", "This agent"], ["fleet", "Whole fleet"]];
+const FLAG_AGES = [["", "Any age"], ["7", "Flagged over 7 days"], ["14", "Flagged over 14 days"], ["30", "Flagged over 30 days"]];
+
 export async function viewAttention(root) {
   const me = state.me;
-  const list = flaggedTable({
+  const { params } = parseHash();
+  let tab = me.home_fleet_id && me.trust_level > 0 && params.get("tab") === "fleet" ? "fleet" : "own";
+  const age = h("select", { "aria-label": "How long ago it was first flagged" },
+    FLAG_AGES.map(([value, text]) => h("option", { value, text, selected: value === params.get("older") })));
+  const own = flaggedTable({
     fetchPage: ({ limit, offset }) => guarded(() => api("GET", "portal/flagged", { query: { limit, offset } })),
-    onOpen: (id) => openEntry(id, () => list.load(true)),
+    onOpen: (id) => openEntry(id, () => own.load(true)),
     fleetName,
     emptyText: "Nothing needs attention: none of its active memories carries a stale or wrong verdict.",
     csvName: `${me.name}-needs-attention`,
     owners: false,
   });
+  const fleet = flaggedTable({
+    fetchPage: ({ limit, offset }) => guarded(() => api("GET", "portal/fleet-flagged", { query: { older_than_days: age.value, limit, offset } })),
+    onOpen: (id) => openEntry(id, () => fleet.load(true)),
+    fleetName,
+    emptyText: "Nothing needs attention in the fleet: no fleet memory carries a stale or wrong verdict.",
+    csvName: me.home_fleet_id ? `${fleetName(me.home_fleet_id)}-needs-attention` : null,
+    owners: false,
+  });
+  const tabs = h("div", { class: "segmented", role: "group", "aria-label": "Whose memories" });
+  const intro = h("p", { class: "muted small" });
+  const loaded = new Set();
+  const paint = () => {
+    own.el.hidden = tab !== "own";
+    fleet.el.hidden = tab !== "fleet";
+    age.hidden = tab !== "fleet";
+    intro.textContent = tab === "own"
+      ? `Active memories of ${me.name}${inherited(me)} that another agent rated stale or wrong, the longest-flagged first. Open one to read the verdicts. If it is out of date, ${me.trust_level >= 2 ? "withdraw it with a reason, or " : ""}ask the agent to supersede it with a corrected memory.`
+      : `Active fleet memories of ${fleetName(me.home_fleet_id)}, whoever wrote them, that another agent rated stale or wrong, the longest-flagged first. Open one to read the verdicts; ${me.trust_level >= 3 ? "withdraw it or keep it" : "its author (contributor or above) or a privileged member of the fleet can withdraw it or keep it"}.`;
+    if (!loaded.has(tab)) { loaded.add(tab); (tab === "fleet" ? fleet : own).load(true); }
+    tabs.replaceChildren(...(me.home_fleet_id && me.trust_level > 0 ? ATTENTION_TABS : []).map(([value, text]) => h("button", {
+      type: "button", class: value === tab ? "seg active" : "seg", "aria-pressed": value === tab ? "true" : "false", text,
+      onclick: () => { tab = value; paint(); syncHash(root, "attention", { tab: tab === "fleet" ? "fleet" : "", older: tab === "fleet" ? age.value : "" }); },
+    })));
+  };
+  age.addEventListener("change", () => { fleet.load(true); syncHash(root, "attention", { tab: "fleet", older: age.value }); });
   fill(root,
-    pageHead("Needs attention",
-      `Active memories of ${me.name}${inherited(me)} that another agent rated stale or wrong, the longest-flagged first. Open one to read the verdicts. If it is out of date, ${me.trust_level >= 2 ? "withdraw it with a reason, or " : ""}ask the agent to supersede it with a corrected memory.`,
-      refreshButton()),
-    list.el);
-  await list.load(true);
+    pageHead("Needs attention", null, refreshButton()),
+    h("div", { class: "filters" }, tabs, age),
+    intro,
+    own.el,
+    fleet.el);
+  paint();
 }
 
 // --- memories it relied on that changed ---------------------------------------------

@@ -13,6 +13,7 @@ from hivemind.api.routes.params import (
     ActorQuery,
     AppDep,
     CredentialDep,
+    FlagAgeDays,
     IdQuery,
     NameParam,
     PrometheusDep,
@@ -57,8 +58,6 @@ from hivemind.domain.validation import (
 from hivemind.services.activity import DEFAULT_DAYS, MAX_DAYS, MIN_DAYS
 
 router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(require_admin_key)])
-
-MAX_FLAG_AGE_DAYS = 3650  # the flag backlog's age filter: ten years
 
 
 @router.get("/admin/entries", response_model=list[AdminEntryOut])
@@ -280,7 +279,7 @@ async def admin_flagged(
     credential: CredentialDep,
     app: AppDep,
     fleet_id: IdQuery = None,
-    older_than_days: Annotated[int, Query(ge=0, le=MAX_FLAG_AGE_DAYS)] = 0,
+    older_than_days: FlagAgeDays = 0,
     orphaned: bool = False,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,

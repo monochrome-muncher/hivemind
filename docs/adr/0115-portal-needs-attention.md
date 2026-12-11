@@ -2,7 +2,7 @@
 
 Amends [ADR 0095](0095-agent-portal.md) (a fifth agent-key route, a sixth page, one more allowlist entry). Builds on [ADR 0093](0093-admin-flag-backlog.md) (the flag backlog) and [ADR 0113](0113-retire-an-agent-with-a-successor.md) (ownership), and SPEC §5.1.
 
-Status: Accepted.
+Status: Accepted; amended by [ADR 0198](0198-fleet-flag-backlog-in-the-portal.md) (a "Whole fleet" tab lists the home fleet's flagged `fleet` memories, whoever wrote them).
 
 ## Context
 

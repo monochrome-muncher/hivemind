@@ -58,6 +58,7 @@ _ALLOWED = allowlist(
         ("GET", r"portal/tags"),
         ("GET", r"portal/feedback"),
         ("GET", r"portal/flagged"),
+        ("GET", r"portal/fleet-flagged"),
         ("GET", r"portal/relied-on"),
         ("POST", r"portal/entries/[^/]+/withdraw"),
         ("POST", r"portal/entries/[^/]+/dismiss-flags"),
