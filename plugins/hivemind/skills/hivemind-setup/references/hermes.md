@@ -24,7 +24,9 @@ in the hivemind-setup skill.
   rates it CAUTION (mostly false alarms) and asks "Install anyway?
   [y/N]". With no terminal it refuses and says to use `--force`. Ask the
   user to confirm, or to run it themselves; use `--force` only after
-  they agree.
+  they agree. Hermes 1.0 also asks whether to install the plugin's Node
+  dependencies (its `package.json` is for Pi and DeepSeek Harness):
+  answer N, Hermes needs none, and without a terminal it skips them.
 - **The MCP server**: add this to `~/.hermes/config.yaml` (the default
   profile) and to each named profile's own
   `~/.hermes/profiles/<name>/config.yaml` (a profile reads only its own),
@@ -53,7 +55,7 @@ in the hivemind-setup skill.
 - After editing the MCP config or the env file, `/reload-mcp` reloads the
   servers without a full restart. If `hive_whoami` still shows the old
   key, run `hermes gateway stop` and start Hermes again: sessions run in a
-  gateway that keeps the key it connected with (checked with v0.23.6), so
+  gateway that keeps the key it connected with (checked with v1.0.2), so
   restarting the chat alone is not enough. Don't use
   `hermes -p <name> gateway stop`, which parks that profile in the gateway
   instead (`hermes -p <name> gateway start` undoes it).

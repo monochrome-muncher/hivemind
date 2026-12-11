@@ -39,15 +39,37 @@ note() { echo "hivemind-incognito: $*" >&2; }
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 home_dir=${HOME:-}
 
+# The real path of folder $1, as Hermes and its gateway see it (`.`, `..`
+# and links applied); for a missing one, its parent's real path and its
+# name. Fails when it cannot be told.
+real_dir() {
+  case "$1" in /*) dir=$1 ;; *) dir=./$1 ;; esac
+  if [ -d "$dir" ]; then
+    (CDPATH= cd -P -- "$dir" && pwd -P)
+    return
+  fi
+  case "/$1/" in */./*|*/../*) return 1 ;; esac
+  parent=$(dirname -- "$dir")
+  [ -d "$parent" ] || return 1
+  parent=$(CDPATH= cd -P -- "$parent" && pwd -P) || return 1
+  echo "${parent%/}/$(basename -- "$dir")"
+}
+
 # The Hermes root (~/.hermes or $HERMES_HOME) when the session runs on the
 # default profile, else nothing. The profile is the one named by
 # -p/--profile, else the one `hermes profile use` saved; names are
-# case-insensitive, and "default" is the root. A HERMES_HOME inside
-# profiles/ is that profile unless -p names another, and a `~` or `$` in it
-# (Hermes expands both) counts as named, so anything unclear fails closed.
+# case-insensitive, and "default" is the root. A HERMES_HOME inside a
+# profile's folder is that profile unless -p names another; any other
+# folder inside ~/.hermes means ~/.hermes, as in Hermes. Anything unclear
+# fails closed: a `~` or `$` (Hermes expands both), white space at either
+# end (Hermes strips it), a missing folder with `.` or `..`, and
+# HERMES_DATA_DIR_SUFFIX, which moves the root.
 hermes_default_root() {
-  root=${HERMES_HOME:-${home_dir:-.}/.hermes}
-  case "$root" in *'~'*|*'$'*) return 0 ;; esac
+  [ -z "${HERMES_DATA_DIR_SUFFIX:-}" ] || return 0
+  native=$(real_dir "${home_dir:-.}/.hermes") || return 0
+  root=${HERMES_HOME:-$native}
+  case "$root" in *'~'*|*'$'*|[[:space:]]*|*[[:space:]]) return 0 ;; esac
+  root=$(real_dir "$root") || return 0
   profile=
   given=0
   while [ "$#" -gt 0 ]; do
@@ -58,10 +80,19 @@ hermes_default_root() {
     esac
     shift
   done
-  if [ "$(basename "$(dirname "$root")")" = profiles ]; then
-    [ "$given" = 1 ] || return 0
-    root=$(dirname "$(dirname "$root")")
-  fi
+  case "$root/" in
+    "$native"/profiles/?*)
+      [ "$given" = 1 ] || return 0
+      root=$native
+      ;;
+    "$native"/*) root=$native ;;
+    *)
+      if [ "$(basename "$(dirname "$root")")" = profiles ]; then
+        [ "$given" = 1 ] || return 0
+        root=$(dirname "$(dirname "$root")")
+      fi
+      ;;
+  esac
   if [ "$given" = 0 ] && [ -r "$root/active_profile" ]; then
     profile=$(tr -d '[:space:]' < "$root/active_profile")
   fi
