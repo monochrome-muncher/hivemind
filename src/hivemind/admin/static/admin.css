@@ -551,3 +551,9 @@ body.drawer-open { overflow: hidden; }
 @media (max-width: 760px) {
   .activity-parts { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* --- paging and bulk selection (waiting queue, agents list) ---------------- */
+.pager { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 18px; border-top: 1px solid var(--border); }
+.pager > span { margin-right: auto; font-variant-numeric: tabular-nums; }
+.bulk-bar { display: flex; align-items: center; gap: 12px; padding: 8px 18px; border-top: 1px solid var(--border); background: var(--surface-2); }
+th.select-col, td.select-col { width: 1%; padding-right: 0; }

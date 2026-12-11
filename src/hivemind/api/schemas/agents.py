@@ -7,10 +7,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from hivemind.api.schemas.common import RefStr
+from hivemind.api.schemas.common import AgentNameStr, RefStr
 from hivemind.api.schemas.fleets import FleetPhaseOut
 from hivemind.domain.access import KEY_LOCKED_MESSAGE, Agent, Standing, is_idle
 from hivemind.domain.agent_role import AgentRole
+from hivemind.domain.validation import MAX_BULK_REJECT_NAMES
+from hivemind.services.access import BulkRejection
 from hivemind.wire import standing_dict
 
 
@@ -68,6 +70,30 @@ class RenameAgentRequest(BaseModel):
     service checks it as a registration's name."""
 
     name: str
+
+
+class RejectAgentsRequest(BaseModel):
+    """``POST /v1/admin/agents/reject`` (ADR 0195): the pending agents to reject. A stored name
+    is checked as the path of the single route is, so a legacy name stays rejectable."""
+
+    names: list[AgentNameStr] = Field(min_length=1, max_length=MAX_BULK_REJECT_NAMES)
+
+
+class SkippedRejectionOut(BaseModel):
+    name: str
+    code: Literal["not_found", "invalid_status", "fleet_busy"]
+
+
+class RejectedAgentsOut(BaseModel):
+    rejected: list[str]
+    skipped: list[SkippedRejectionOut]
+
+    @classmethod
+    def from_result(cls, result: BulkRejection) -> RejectedAgentsOut:
+        return cls(
+            rejected=result.rejected,
+            skipped=[SkippedRejectionOut(name=s.name, code=s.code.value) for s in result.skipped],
+        )
 
 
 class SetAgentRoleRequest(BaseModel):

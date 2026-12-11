@@ -132,7 +132,9 @@ key and agent keys cannot sign in here.
 - **Activate or reject** the agents that registered or asked for a key in
   the agent portal (their note says which part of the organization the
   agent is for), each with a fleet and a trust level; the new agent key is
-  shown once. A rejected request is deleted and its name is free again. You can also
+  shown once. A rejected request is deleted and its name is free again; a flood of
+  requests is cleared by selecting rows (or everything a filter matches) and
+  rejecting them in one step. You can also
   **create an agent** for someone yourself and hand them its key, and
   rename an agent or correct its owner alias.
 - **Replace an agent's key** when it leaks; the old key stops at once and

@@ -16,6 +16,7 @@
 //   explain.js    "Explain ranking": a hit's score as plain lines
 //   since.js      "since you last looked" (last visit in browser storage)
 //   tagdir.js     the tag directory table
+//   pager.js      paging a list held in memory: the window and its Previous / Next line
 //
 // The admin session and core:
 //   admin.js      this file: entry point, routing, login
@@ -63,7 +64,7 @@ import { viewMemories } from "./memories.js";
 import { viewFeedback } from "./feedback.js";
 import { viewTags } from "./tags.js";
 import { viewStats } from "./stats.js";
-import { viewAgents } from "./agents.js";
+import { viewAgents, clearQueueSelection } from "./agents.js";
 import { viewFleets } from "./fleets.js";
 import { viewAudit } from "./audit.js";
 import { viewKeys } from "./keys.js";
@@ -94,6 +95,7 @@ async function route() {
 
 function signOut(message) {
   clearKey();
+  clearQueueSelection();
   closeModal();
   closeDrawer();
   renderToken += 1; // drop any view still loading

@@ -39,6 +39,7 @@ _ALLOWED = allowlist(
         ("POST", r"admin/fleets"),
         ("GET", r"admin/audit-log"),
         ("POST", r"admin/agents/[^/]+/activate"),
+        ("POST", r"admin/agents/reject"),
         ("POST", r"admin/agents/[^/]+/reject"),
         ("POST", r"admin/agents/[^/]+/revoke"),
         ("POST", r"admin/agents/[^/]+/key"),

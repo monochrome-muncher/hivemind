@@ -7,7 +7,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field
 
-from hivemind.domain.validation import MAX_ID_CHARS, as_utc, check_no_nul
+from hivemind.domain.validation import MAX_ID_CHARS, MAX_IDENTITY_CHARS, as_utc, check_no_nul
 
 
 def _no_nul(value: str) -> str:
@@ -16,6 +16,12 @@ def _no_nul(value: str) -> str:
 
 # A reference to a stored record (a fleet id): bounded, NUL-free (ADR 0040).
 RefStr = Annotated[str, Field(max_length=MAX_ID_CHARS), AfterValidator(_no_nul)]
+
+# The name of a stored agent: bounded and NUL-free, but not held to today's naming rule, so an
+# older name stays manageable (ADR 0040).
+AgentNameStr = Annotated[
+    str, Field(min_length=1, max_length=MAX_IDENTITY_CHARS), AfterValidator(_no_nul)
+]
 
 
 def to_utc(value: datetime | None) -> datetime | None:

@@ -148,6 +148,33 @@ async def test_reject_refuses_an_active_agent_and_an_unknown_one(world: World) -
     assert (await world.reject("billing-bot")).status_code == 409
 
 
+async def test_bulk_reject_deletes_each_pending_agent_and_reports_the_rest(world: World) -> None:
+    flood = [f"junk-{n}" for n in range(100)]
+    for name in flood:
+        await world.request(name=name)
+    await world.request(name="keeper")
+    await world.service.activate("keeper", TrustLevel.LURKER, world.fleet, await _admin(world))
+    resp = await world.client.post(
+        "/v1/admin/agents/reject",
+        json={"names": ["nobody", *flood[:98], "keeper"]},
+        headers=world.admin,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "rejected": flood[:98],
+        "skipped": [
+            {"name": "nobody", "code": "not_found"},
+            {"name": "keeper", "code": "invalid_status"},
+        ],
+    }
+    listed = await world.client.get("/v1/admin/agents", headers=world.admin)
+    assert sorted(a["name"] for a in listed.json()) == ["junk-98", "junk-99", "keeper"]
+    rows = await world.audit("agent.reject")
+    assert sorted(r["target"] for r in rows) == sorted(flood[:98])
+    assert all('"owner_alias": "Dana"' in r["detail"] for r in rows)
+    assert (await world.request(name="junk-0", owner_alias="Mallory")).status_code == 201
+
+
 async def test_revoke_refuses_a_pending_agent_and_points_to_reject(world: World) -> None:
     await world.request()
     resp = await world.client.post("/v1/admin/agents/billing-bot/revoke", headers=world.admin)

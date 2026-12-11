@@ -22,6 +22,7 @@ class InvalidInput(ValueError):
 DEFAULT_PAGE_LIMIT = 50
 MAX_LIMIT = 100
 MAX_OFFSET = 10_000
+MAX_BULK_REJECT_NAMES = 100
 
 # -- entry fields (SPEC §4.1) -------------------------------------------------
 MAX_BODY_CHARS = 100_000
