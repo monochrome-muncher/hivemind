@@ -20,6 +20,8 @@ from hivemind.domain.feedback import (
     Verdict,
     is_contested,
 )
+from hivemind.domain.health import FleetHealth
+from hivemind.ports import UnknownEntry
 
 # -- feedback (SPEC §4.2, ADRs 0051, 0059) ---------------------------------------------
 
@@ -296,6 +298,106 @@ async def test_flag_backlog_lists_flagged_active_entries_oldest_flag_first(
     assert (last.first_flag_at, last.last_flag_at) == (now - 3 * day, now - day)
     assert (last.helpful, last.stale, last.wrong, last.fleet_id) == (0, 1, 1, None)
     assert rows[1].orphaned is True
+
+
+async def test_a_flag_dismissal_covers_the_flags_filed_up_to_it(adapter: Adapter) -> None:
+    """ADR 0192: covered flags leave the backlog and the health counts, a newer one brings the
+    entry back with its own date, and the verdict rows are untouched."""
+    store = adapter.store
+    kept = await write(adapter, "kept", author="bob")
+    other = await write(adapter, "other", author="bob")
+    now = kept.created_at + timedelta(hours=1)
+    day = timedelta(days=1)
+    await store.record_feedback(
+        Feedback(kept.id, "Scout", "s", Verdict.WRONG, None, now - 20 * day)
+    )
+    await store.record_feedback(
+        Feedback(kept.id, "Rival", "r", Verdict.STALE, None, now - 16 * day)
+    )
+    await store.record_feedback(
+        Feedback(other.id, "Scout", "s", Verdict.STALE, None, now - 3 * day)
+    )
+
+    async def standing(at: datetime = now) -> dict[str, datetime]:
+        rows = await store.list_flag_backlog(FlagBacklogFilters(), at, 10)
+        return {r.summary: r.first_flag_at for r in rows}
+
+    def counted(health: FleetHealth, field: str) -> int:
+        return sum(getattr(r, field) for r in health.by_fleet)
+
+    assert await store.get_flag_dismissal(kept.id) is None
+    assert await standing() == {"kept": now - 20 * day, "other": now - 3 * day}
+    assert counted(await store.fleet_health(now), "flagged_backlog_14d") == 1
+
+    dismissal = await store.dismiss_flags(kept.id, "checked, it is right", now - day)
+
+    assert (dismissal.dismissed_at, dismissal.reason) == (now - day, "checked, it is right")
+    assert await store.get_flag_dismissal(kept.id) == dismissal
+    assert await standing() == {"other": now - 3 * day}
+    health = await store.fleet_health(now)
+    assert counted(health, "flagged_backlog_14d") == 0
+    assert await store.feedback_counts(kept.id) == (0, 1, 1)
+    assert len(await store.list_feedback(kept.id, 10)) == 2
+    assert [e.id for e in await store.list_entries(EntryFilters(flagged=True))] == [
+        other.id,
+        kept.id,
+    ]
+    orphaned_health = await store.fleet_health(now + 30 * day)
+    assert counted(orphaned_health, "orphaned_flagged") == 1  # only `other`
+
+    await store.record_feedback(Feedback(kept.id, "Rival", "r", Verdict.WRONG, None, now))
+    assert await standing() == {"other": now - 3 * day, "kept": now}
+    assert counted(await store.fleet_health(now + 15 * day), "flagged_backlog_14d") == 2
+    assert counted(await store.fleet_health(now + 13 * day), "flagged_backlog_14d") == 1
+    rows = await store.list_flag_backlog(FlagBacklogFilters(), now, 10)
+    kept_row = next(r for r in rows if r.summary == "kept")
+    assert (kept_row.stale, kept_row.wrong, kept_row.last_flag_at) == (0, 2, now)
+
+    replaced = await store.dismiss_flags(kept.id, "and again", now + day)
+    assert await store.get_flag_dismissal(kept.id) == replaced
+    assert await standing() == {"other": now - 3 * day}
+
+
+async def test_a_flag_dismissal_covers_a_flag_filed_at_the_same_instant(adapter: Adapter) -> None:
+    store = adapter.store
+    kept = await write(adapter, "kept", author="bob")
+    at = kept.created_at + timedelta(hours=1)
+    await store.record_feedback(Feedback(kept.id, "Scout", "s", Verdict.WRONG, None, at))
+    await store.dismiss_flags(kept.id, "checked", at)
+    assert await store.list_flag_backlog(FlagBacklogFilters(), at, 10) == []
+
+
+async def test_a_flag_dismissal_also_narrows_an_authors_backlog(adapter: Adapter) -> None:
+    store = adapter.store
+    kept = await write(adapter, "kept", author="bob")
+    other = await write(adapter, "other", author="bob")
+    at = kept.created_at + timedelta(hours=1)
+    for entry in (kept, other):
+        await store.record_feedback(Feedback(entry.id, "Scout", "s", Verdict.STALE, None, at))
+    await store.dismiss_flags(kept.id, "checked", at)
+    rows = await store.list_flag_backlog(FlagBacklogFilters(authors=("bob",)), at, 10)
+    assert [r.summary for r in rows] == ["other"]
+
+
+async def test_a_flag_dismissal_stamped_by_the_store_leaves_a_later_flag_standing(
+    adapter: Adapter,
+) -> None:
+    store = adapter.store
+    kept = await write(adapter, "kept", author="bob")
+    await store.record_feedback(Feedback(kept.id, "Scout", "s", Verdict.WRONG, None, None))
+    dismissal = await store.dismiss_flags(kept.id, "checked")
+    later = await store.record_feedback(Feedback(kept.id, "Rival", "r", Verdict.STALE, None, None))
+    assert later.updated_at is not None and later.updated_at > dismissal.dismissed_at
+    rows = await store.list_flag_backlog(FlagBacklogFilters(), later.updated_at, 10)
+    assert [(r.summary, r.first_flag_at) for r in rows] == [("kept", later.updated_at)]
+
+
+async def test_dismissing_the_flags_of_an_unknown_entry_is_refused(adapter: Adapter) -> None:
+    store = adapter.store
+    for entry_id in (NO_SUCH_ID, "not-a-uuid"):
+        with pytest.raises(UnknownEntry):
+            await store.dismiss_flags(entry_id, "x", T0)
+        assert await store.get_flag_dismissal(entry_id) is None
 
 
 async def test_feedback_lists_informative_reports_before_bare_helpful_ones(

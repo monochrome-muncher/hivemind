@@ -17,6 +17,7 @@ from pydantic import (
 from hivemind.api.schemas.common import to_utc
 from hivemind.api.schemas.feedback import CorrectionOut, FeedbackCountsOut, FeedbackSummaryOut
 from hivemind.domain.entry import EntityKind, Entry, EntryState, ImportanceSource, Kind, SourceType
+from hivemind.domain.feedback import FlagDismissal
 from hivemind.domain.recency import RecencyHint
 from hivemind.domain.redaction import RedactOutcome
 from hivemind.domain.self_move import SelfMove
@@ -255,6 +256,17 @@ class EntryOut(BaseModel):
         )
 
 
+class FlagDismissalOut(BaseModel):
+    """When an admin dismissed an entry's flags, and why (ADR 0192)."""
+
+    at: datetime
+    reason: str
+
+    @classmethod
+    def from_dismissal(cls, dismissal: FlagDismissal) -> FlagDismissalOut:
+        return cls(at=dismissal.dismissed_at, reason=dismissal.reason)
+
+
 class AdminEntryOut(EntryOut):
     """An entry as the admin panel reads it (ADR 0125): ``EntryOut`` plus
     whether and when an admin redacted it. Agents never get these fields, so
@@ -263,6 +275,7 @@ class AdminEntryOut(EntryOut):
 
     redacted: bool = False
     redacted_at: datetime | None = None
+    flags_dismissed: FlagDismissalOut | None = None  # the entry read only, ADR 0192
     history: dict[str, list[AdminEntryOut]] | None = None  # type: ignore[assignment]
 
     @classmethod
@@ -586,6 +599,13 @@ class RestoreRequest(BaseModel):
     """Putting a withdrawn memory back (ADR 0124). The reason is required; it
     defaults to empty so the service refuses a missing one after the admin
     check (a non-admin gets 403, never 422)."""
+
+    reason: str = ""
+
+
+class DismissFlagsRequest(BaseModel):
+    """Dismissing the flags on an entry (ADR 0192). The reason is required; it defaults to empty
+    so the service refuses a missing one after the admin check, as for a restore."""
 
     reason: str = ""
 

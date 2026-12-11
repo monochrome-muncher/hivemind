@@ -443,6 +443,16 @@ def test_the_memory_browser_reads_an_id_through_the_admin_entry_read() -> None:
     assert 'api("GET", `admin/entries/${encodeURIComponent(id)}`)' in script
 
 
+def test_the_drawer_offers_keep_it_only_when_the_app_passes_dismiss_flags() -> None:
+    """The admin panel hands the drawer ``dismissFlags`` (the shared drawer shows the button only
+    for an active memory with stale or wrong verdicts and only with that callback, ADR 0192)."""
+    drawer = (STATIC_DIR / "drawer.js").read_text()
+    assert 'e.state === "active" && fb.stale + fb.wrong > 0 && config.dismissFlags' in drawer
+    assert "Keep this memory and dismiss its flags?" in drawer
+    admin = (STATIC_DIR / "admin.js").read_text()
+    assert 'api("POST", `admin/entries/${encodeURIComponent(id)}/dismiss-flags`' in admin
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_search_as_an_agent_says_why_each_hidden_memory_is_hidden() -> None:
     """ADR 0136: asagent.js run as it ships: the banner, the reason for each

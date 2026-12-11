@@ -19,6 +19,7 @@ from hivemind.domain.feedback import (
     FeedbackSignals,
     FlagBacklogFilters,
     FlagCount,
+    FlagDismissal,
     FlaggedEntry,
     ReliedOnChange,
     Verdict,
@@ -27,6 +28,7 @@ from hivemind.domain.feedback import (
 from hivemind.domain.validation import canonical_uuid, canonical_uuids, is_valid_uuid
 from hivemind.memstore.helpers import EPOCH, canonical_or_same, count_for, last_confirmed_at
 from hivemind.memstore.state import MemoryState
+from hivemind.ports import UnknownEntry
 
 
 def _signals_for(feedback: dict[tuple[str, str, str], Feedback], entry_id: str) -> FeedbackSignals:
@@ -218,7 +220,13 @@ class FeedbackStore(MemoryState):
             items: list[FlaggedEntry] = []
             for entry_id, rows in by_entry.items():
                 entry = self._entries.get(entry_id)
-                flags = [fb.updated_at or now for fb in rows if fb.verdict is not Verdict.HELPFUL]
+                dismissal = self._flag_dismissals.get(entry_id)
+                flags = [
+                    fb.updated_at or now
+                    for fb in rows
+                    if fb.verdict is not Verdict.HELPFUL
+                    and not (dismissal and dismissal.covers(fb.updated_at or now))
+                ]
                 if (
                     entry is None
                     or not flags
@@ -278,3 +286,22 @@ class FeedbackStore(MemoryState):
                 if successor is not None:
                     confirmed[fb.user] = confirmed.get(fb.user, 0) + 1
             return [FlagCount(u, n, confirmed.get(u, 0)) for u, n in flags.items()]
+
+    async def dismiss_flags(
+        self, entry_id: str, reason: str, at: datetime | None = None
+    ) -> FlagDismissal:
+        if not is_valid_uuid(entry_id):
+            raise UnknownEntry(f"unknown entry: {entry_id}")
+        key = str(uuid.UUID(entry_id))
+        with self._lock:
+            if key not in self._entries:
+                raise UnknownEntry(f"unknown entry: {entry_id}")
+            dismissal = FlagDismissal(at or self._clock(), reason)
+            self._flag_dismissals[key] = dismissal
+            return dismissal
+
+    async def get_flag_dismissal(self, entry_id: str) -> FlagDismissal | None:
+        if not is_valid_uuid(entry_id):
+            return None
+        with self._lock:
+            return self._flag_dismissals.get(str(uuid.UUID(entry_id)))

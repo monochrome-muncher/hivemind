@@ -74,6 +74,10 @@ F_RATING_COUNTS = rating_counts("f")
 
 FLAG_VERDICTS = "('stale', 'wrong')"
 
+# A flag no dismissal covers (ADR 0192): reads the ``feedbacks`` row as ``f`` joined to
+# ``flag_dismissals`` as ``d``.
+UNDISMISSED_FLAG = "f.updated_at > coalesce(d.dismissed_at, '-infinity'::timestamptz)"
+
 
 def verdict_counts(verdict: str = "verdict", cast: str = "") -> str:
     """The helpful, stale and wrong tallies of the ``feedbacks`` rows a statement groups, as

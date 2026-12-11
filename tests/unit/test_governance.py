@@ -449,8 +449,11 @@ class _GoneAtTheWrite(MemoryStore):
     async def redact_entry(self, entry_id: str):  # type: ignore[no-untyped-def]
         raise UnknownEntry(entry_id)
 
+    async def dismiss_flags(self, entry_id: str, reason: str, at=None):  # type: ignore[no-untyped-def]
+        raise UnknownEntry(entry_id)
 
-@pytest.mark.parametrize("action", ["move_to_self", "restore", "redact"])
+
+@pytest.mark.parametrize("action", ["move_to_self", "restore", "redact", "dismiss_flags"])
 async def test_a_memory_gone_at_the_write_is_not_found_and_nothing_is_audited(
     action: str,
 ) -> None:
@@ -462,13 +465,14 @@ async def test_a_memory_gone_at_the_write_is_not_found_and_nothing_is_audited(
     entry = await store.create_entry(
         make_draft("gone soon", scope="fleet", fleet_id=fleet), [1.0, 0.0], "m"
     )
-    if action != "move_to_self":
+    if action in ("restore", "redact"):
         await store.withdraw_entry(entry.id, "obsolete", by_user="alice")
     governance = GovernanceService(store, PinService(store))
     calls = {
         "move_to_self": lambda: governance.move_to_self(admin, entry.id, "private after all"),
         "restore": lambda: governance.restore(admin, entry.id, "put back"),
         "redact": lambda: governance.redact(admin, entry.id, "leaked a secret", entry.id),
+        "dismiss_flags": lambda: governance.dismiss_flags(admin, entry.id, "it is right"),
     }
     with pytest.raises(EntryNotFound):
         await calls[action]()

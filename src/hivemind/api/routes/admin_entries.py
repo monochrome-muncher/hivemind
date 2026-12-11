@@ -27,9 +27,11 @@ from hivemind.api.schemas import (
     ActivityOut,
     AdminEntryOut,
     AdminSearchRequest,
+    DismissFlagsRequest,
     EntryOut,
     ExplainedHitOut,
     FeedbackLogItemOut,
+    FlagDismissalOut,
     FlaggedEntryOut,
     HitOut,
     MoveToSelfOut,
@@ -130,7 +132,11 @@ async def admin_tags(
 async def admin_get_entry(entry_id: str, credential: CredentialDep, app: AppDep) -> EntryOut:
     """One entry with its feedback, links and history always filled
     (ADR 0080): ``GET /v1/entries/{id}?history=true`` for the admin."""
-    return await entry_detail(app, entry_id, credential, history=True, model=AdminEntryOut)
+    out = await entry_detail(app, entry_id, credential, history=True, model=AdminEntryOut)
+    assert isinstance(out, AdminEntryOut)
+    dismissal = await app.services.feedback_service.flag_dismissal(out.id)
+    out.flags_dismissed = FlagDismissalOut.from_dismissal(dismissal) if dismissal else None
+    return out
 
 
 @router.post("/admin/search", response_model=list[ExplainedHitOut])
@@ -186,6 +192,19 @@ async def admin_restore(
     two current versions in a chain. Audited as ``entry.restore``."""
     return EntryOut.from_entry(
         await app.services.governance_service.restore(credential, entry_id, request.reason)
+    )
+
+
+@router.post("/admin/entries/{entry_id}/dismiss-flags", response_model=FlagDismissalOut)
+async def admin_dismiss_flags(
+    entry_id: str, request: DismissFlagsRequest, credential: CredentialDep, app: AppDep
+) -> FlagDismissalOut:
+    """Keep an active memory and take its standing flags out of the flag backlog and the health
+    counts (ADR 0192). The reason is required; the reports stay and a flag filed later stands;
+    a second dismissal replaces the first; 409 for a memory that is not active. Audited as
+    ``entry.dismiss_flags``."""
+    return FlagDismissalOut.from_dismissal(
+        await app.services.governance_service.dismiss_flags(credential, entry_id, request.reason)
     )
 
 

@@ -21,6 +21,7 @@ from hivemind.domain.feedback import (
     FeedbackSignals,
     FeedbackSummary,
     FlagBacklogFilters,
+    FlagDismissal,
     FlaggedEntry,
     Verdict,
 )
@@ -269,6 +270,10 @@ class FeedbackService:
         return await self._store.list_flag_backlog(
             filters, now, limit, offset, visibility=visibility
         )
+
+    async def flag_dismissal(self, entry_id: str) -> FlagDismissal | None:
+        """The latest dismissal of the entry's flags (ADR 0192), for the admin's entry read."""
+        return await self._store.get_flag_dismissal(entry_id)
 
     async def quality(self, entry_id: str) -> float:
         """An entry's current quality multiplier."""
