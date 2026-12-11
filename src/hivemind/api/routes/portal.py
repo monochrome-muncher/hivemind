@@ -14,6 +14,7 @@ from hivemind.api.routes.params import (
     ActorQuery,
     AppDep,
     CredentialDep,
+    FleetActivityDays,
     IdQuery,
     NameParam,
     PrometheusDep,
@@ -59,11 +60,9 @@ from hivemind.domain.validation import (
     MAX_OFFSET,
     utcnow,
 )
+from hivemind.services import fleet_activity
 
 router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(require_agent_key)])
-
-DEFAULT_FLEET_ACTIVITY_DAYS = 30
-MAX_FLEET_ACTIVITY_DAYS = 90
 
 
 @router.get("/portal/entries", response_model=list[EntryOut])
@@ -299,7 +298,7 @@ async def portal_cleanups(credential: CredentialDep, app: AppDep) -> list[Portal
 async def portal_fleet_activity(
     credential: CredentialDep,
     app: AppDep,
-    days: Annotated[int, Query(ge=1, le=MAX_FLEET_ACTIVITY_DAYS)] = DEFAULT_FLEET_ACTIVITY_DAYS,
+    days: FleetActivityDays = fleet_activity.DEFAULT_DAYS,
 ) -> PortalFleetActivityOut:
     """Per agent of the key's home fleet and UTC day, the memories it wrote and the verdicts it
     gave, on entries this key can read (ADR 0165). Activity only: agents by name, never ranked.

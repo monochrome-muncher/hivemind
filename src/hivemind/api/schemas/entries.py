@@ -257,7 +257,7 @@ class EntryOut(BaseModel):
 
 
 class FlagDismissalOut(BaseModel):
-    """When an admin dismissed an entry's flags, and why (ADR 0192)."""
+    """When an admin dismissed an entry's flags, and why (ADR 0193)."""
 
     at: datetime
     reason: str
@@ -275,7 +275,7 @@ class AdminEntryOut(EntryOut):
 
     redacted: bool = False
     redacted_at: datetime | None = None
-    flags_dismissed: FlagDismissalOut | None = None  # the entry read only, ADR 0192
+    flags_dismissed: FlagDismissalOut | None = None  # the entry read only, ADR 0193
     history: dict[str, list[AdminEntryOut]] | None = None  # type: ignore[assignment]
 
     @classmethod
@@ -604,7 +604,7 @@ class RestoreRequest(BaseModel):
 
 
 class DismissFlagsRequest(BaseModel):
-    """Dismissing the flags on an entry (ADR 0192). The reason is required; it defaults to empty
+    """Dismissing the flags on an entry (ADR 0193). The reason is required; it defaults to empty
     so the service refuses a missing one after the admin check, as for a restore."""
 
     reason: str = ""

@@ -477,7 +477,7 @@ curl -s -H "X-API-Key: $ADMIN_KEY" \
 - **Flag dismissals are audited.** When the admin dismisses the flags on a
   memory, `entry.dismiss_flags` is written (target: the entry id, detail
   `{author, reason, flags}`). Rolling back `0040` deletes those rows (it needs
-  `--discard-audit-rows`). (ADR 0192, migration `0040`.)
+  `--discard-audit-rows`). (ADR 0193, migration `0040`.)
 - **Moves to self are audited.** Moving a fleet memory to `self` from the
   admin panel or the portal writes `entry.move_to_self` (target: the entry
   id, detail `{author, fleet_id, reason, earlier_versions}`, with
@@ -597,7 +597,7 @@ Needs attention page) until it is superseded or withdrawn. When you have
 checked and the memory is fine, open it in the panel's **Memories** page and
 press **Keep it** (it asks for a reason), or call
 `POST /v1/admin/entries/{id}/dismiss-flags` with `{"reason": "..."}` and the
-admin key (ADR 0192).
+admin key (ADR 0193).
 
 The flags up to that moment leave the backlog and the two health counts
 (flagged more than 14 days ago, flagged with no owner), so the Needs you row

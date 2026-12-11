@@ -121,7 +121,7 @@ def test_the_portal_routes_are_forwarded(method: str, path: str) -> None:
         ("POST", "admin/entries/x/withdraw"),
         ("POST", "admin/entries/x/redact"),
         ("POST", "admin/entries/x/restore"),  # restoring is the admin's (ADR 0124)
-        ("POST", "admin/entries/x/dismiss-flags"),  # so is dismissing flags (ADR 0192)
+        ("POST", "admin/entries/x/dismiss-flags"),  # so is dismissing flags (ADR 0193)
         ("GET", "admin/agents"),
         # Right path, wrong method, or one segment too many.
         ("GET", "portal/search"),
@@ -520,7 +520,7 @@ async def test_a_data_plane_pin_is_audited_without_via() -> None:
 def test_the_portal_never_hands_the_drawer_a_restore_or_dismiss_action() -> None:
     """The drawer is shared (ADR 0091); only the admin side passes
     ``restoreEntry`` and ``dismissFlags``, so the portal shows no Restore or Keep it button
-    (ADRs 0124, 0192)."""
+    (ADRs 0124, 0193)."""
     for page in STATIC_DIR.glob("*.js"):
         text = page.read_text(encoding="utf-8")
         assert "restoreEntry" not in text, page.name

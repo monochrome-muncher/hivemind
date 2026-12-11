@@ -59,7 +59,9 @@ def test_the_fleet_page_is_routed_and_reads_only_allowlisted_fleet_routes() -> N
     assert "fleet: viewFleet" in admin
     assert 'fleet: "fleets"' in admin  # the Fleets nav item stays lit
     page = (STATIC_DIR / "fleet.js").read_text()
-    routes = set(re.findall(r'api\("GET", ["`](admin/[a-z-]+(?:/\$\{[^}]+\}/pins)?)', page))
+    routes = set(
+        re.findall(r'api\("GET", ["`](admin/[a-z-]+(?:/\$\{[^}]+\}/(?:pins|activity))?)', page)
+    )
     assert routes == {
         "admin/entries",
         "admin/flagged",
@@ -67,6 +69,7 @@ def test_the_fleet_page_is_routed_and_reads_only_allowlisted_fleet_routes() -> N
         "admin/fleets",
         "admin/fleet-merges",
         "admin/fleets/${encodeURIComponent(id)}/pins",
+        "admin/fleets/${encodeURIComponent(id)}/activity",
     }
     for name in ("agent.js", "owner.js", "agents.js", "stats.js"):
         assert "fleetHref(" in (STATIC_DIR / name).read_text(), name
@@ -445,7 +448,7 @@ def test_the_memory_browser_reads_an_id_through_the_admin_entry_read() -> None:
 
 def test_the_drawer_offers_keep_it_only_when_the_app_passes_dismiss_flags() -> None:
     """The admin panel hands the drawer ``dismissFlags`` (the shared drawer shows the button only
-    for an active memory with stale or wrong verdicts and only with that callback, ADR 0192)."""
+    for an active memory with stale or wrong verdicts and only with that callback, ADR 0193)."""
     drawer = (STATIC_DIR / "drawer.js").read_text()
     assert 'e.state === "active" && fb.stale + fb.wrong > 0 && config.dismissFlags' in drawer
     assert "Keep this memory and dismiss its flags?" in drawer

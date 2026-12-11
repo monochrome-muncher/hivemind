@@ -301,7 +301,7 @@ async def test_flag_backlog_lists_flagged_active_entries_oldest_flag_first(
 
 
 async def test_a_flag_dismissal_covers_the_flags_filed_up_to_it(adapter: Adapter) -> None:
-    """ADR 0192: covered flags leave the backlog and the health counts, a newer one brings the
+    """ADR 0193: covered flags leave the backlog and the health counts, a newer one brings the
     entry back with its own date, and the verdict rows are untouched."""
     store = adapter.store
     kept = await write(adapter, "kept", author="bob")

@@ -1233,7 +1233,7 @@ async def test_rolling_back_0039_is_guarded_by_its_own_rows() -> None:
     await migrate(dsn, dim)
 
 
-# ADR 0192: 0040 adds the flag dismissals and the `entry.dismiss_flags` audit action.
+# ADR 0193: 0040 adds the flag dismissals and the `entry.dismiss_flags` audit action.
 
 
 async def test_0040_adds_the_flag_dismissals_and_the_audit_action() -> None:

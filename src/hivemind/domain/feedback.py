@@ -190,7 +190,7 @@ ORPHAN_SILENCE_DAYS = 30
 
 @dataclass(frozen=True, slots=True)
 class FlagDismissal:
-    """An admin's decision that an entry's standing flags are wrong or settled (ADR 0192). It covers the
+    """An admin's decision that an entry's standing flags are wrong or settled (ADR 0193). It covers the
     ``stale``/``wrong`` verdicts last filed at or before ``dismissed_at``; a newer one stands."""
 
     dismissed_at: datetime

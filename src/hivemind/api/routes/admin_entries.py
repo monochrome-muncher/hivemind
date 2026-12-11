@@ -200,7 +200,7 @@ async def admin_dismiss_flags(
     entry_id: str, request: DismissFlagsRequest, credential: CredentialDep, app: AppDep
 ) -> FlagDismissalOut:
     """Keep an active memory and take its standing flags out of the flag backlog and the health
-    counts (ADR 0192). The reason is required; the reports stay and a flag filed later stands;
+    counts (ADR 0193). The reason is required; the reports stay and a flag filed later stands;
     a second dismissal replaces the first; 409 for a memory that is not active. Audited as
     ``entry.dismiss_flags``."""
     return FlagDismissalOut.from_dismissal(

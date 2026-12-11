@@ -272,7 +272,7 @@ class FeedbackService:
         )
 
     async def flag_dismissal(self, entry_id: str) -> FlagDismissal | None:
-        """The latest dismissal of the entry's flags (ADR 0192), for the admin's entry read."""
+        """The latest dismissal of the entry's flags (ADR 0193), for the admin's entry read."""
         return await self._store.get_flag_dismissal(entry_id)
 
     async def quality(self, entry_id: str) -> float:

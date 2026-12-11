@@ -19,7 +19,7 @@ from hivemind.domain.entry import EntryState, Kind
 from hivemind.domain.feedback import Verdict
 from hivemind.domain.fleet_phase import PhaseName
 from hivemind.domain.offboarding import OffboardAction
-from hivemind.portal.app import STATIC_DIR as PORTAL_STATIC
+from tests.node import run_module_json
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
@@ -94,15 +94,8 @@ def test_the_verdicts_are_the_verdict_enum() -> None:
     assert [row["key"] for row in overview] == _values(Verdict)
 
 
-def test_the_portal_chart_verdicts_are_the_verdict_enum(tmp_path: Path) -> None:
-    """fleetchart.js is run from a copy beside the shared modules it imports, as the portal serves it."""
-    for source in (
-        PORTAL_STATIC / "fleetchart.js",
-        ADMIN_STATIC / "ui.js",
-        ADMIN_STATIC / "charts.js",
-    ):
-        shutil.copy(source, tmp_path / source.name)
-    verdicts = _export(tmp_path / "fleetchart.js", "VERDICTS")
+def test_the_fleet_chart_verdicts_are_the_verdict_enum() -> None:
+    verdicts = _admin("fleetchart.js", "VERDICTS")
     assert isinstance(verdicts, list)
     assert [key for key, _label in verdicts] == _values(Verdict)
 
@@ -132,3 +125,17 @@ def test_the_status_badges_are_styled_for_every_agent_status_and_entry_state() -
     css = (ADMIN_STATIC / "admin.css").read_text()
     for value in (*_values(AgentStatus), *_values(EntryState)):
         assert f".badge-{value}" in css, value
+
+
+def test_every_fleet_chart_series_is_styled_in_the_shared_stylesheet() -> None:
+    """Both the portal and the admin panel draw fleetchart.js, so its colours live in admin.css."""
+    css = (ADMIN_STATIC / "admin.css").read_text()
+    script = """
+    const { MAX_SERIES } = await import(process.argv[1])
+    console.log(JSON.stringify(MAX_SERIES))
+    """
+    max_series = run_module_json(script, (ADMIN_STATIC / "fleetchart.js").as_uri())
+    assert isinstance(max_series, int)
+    for slot in (*map(str, range(1, max_series + 1)), "other"):
+        assert f".bar-seg.series-{slot} " in css, slot
+        assert f".bar-fill.series-fill-{slot} " in css, slot

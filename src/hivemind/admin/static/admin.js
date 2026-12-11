@@ -12,6 +12,7 @@
 //   drawer.js     the memory detail drawer (configured below)
 //   cleanupblocks.js the preview blocks of the cleanup dialog
 //   charts.js     the SVG activity chart
+//   fleetchart.js a fleet's activity: daily bars stacked by agent
 //   explain.js    "Explain ranking": a hit's score as plain lines
 //   since.js      "since you last looked" (last visit in browser storage)
 //   tagdir.js     the tag directory table

@@ -168,7 +168,7 @@ An entry with at least one `stale` or `wrong` feedback report. While it is activ
 _Avoid_: disputed, reported (as a state)
 
 **Flag dismissal**:
-The admin's decision, with a reason, to keep an active entry whose flags are wrong or settled. The flags filed up to then leave the flag backlog and the health counts; the reports stay and nothing else changes. A flag filed later stands (ADR 0192).
+The admin's decision, with a reason, to keep an active entry whose flags are wrong or settled. The flags filed up to then leave the flag backlog and the health counts; the reports stay and nothing else changes. A flag filed later stands (ADR 0193).
 _Avoid_: resolve, clear, ignore, mute (the reports are not cleared)
 
 ### Time

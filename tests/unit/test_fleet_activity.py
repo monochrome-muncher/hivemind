@@ -1,10 +1,11 @@
-"""The portal's fleet activity chart (ADR 0165): ``GET /v1/portal/fleet-activity``."""
+"""The fleet activity chart: the portal's for the key's home fleet (ADR 0165, ``GET
+/v1/portal/fleet-activity``) and the admin fleet page's for any fleet (ADR 0192, ``GET
+/v1/admin/fleets/{id}/activity``)."""
 
 from __future__ import annotations
 
 import shutil
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 
@@ -13,13 +14,13 @@ from hivemind.domain.access import TrustLevel, Visibility
 from hivemind.domain.entry import EntryDraft, Kind
 from hivemind.domain.feedback import Feedback, Verdict
 from hivemind.memstore import MemoryStore
-from hivemind.portal.app import STATIC_DIR as PORTAL_STATIC
 from hivemind.ports import Credential
 from hivemind.services.fleet_activity import CACHE_SIZE, FleetActivityService
 from tests.builders import make_hivemind_app
 from tests.fakes import FIXED_NOW, make_client, make_clock, make_embedder
 from tests.node import run_module_json
 
+ADMIN = {"X-API-Key": "key-admin"}
 CAROL = {"X-API-Key": "key-carol"}
 LONE = {"X-API-Key": "key-lone"}  # no home fleet
 TODAY = FIXED_NOW.date().isoformat()
@@ -166,18 +167,54 @@ async def test_days_is_one_to_ninety(days: object) -> None:
     assert resp.status_code == 422
 
 
+# -- the admin fleet page: any fleet, everything readable ------------------------------
+
+
+async def test_the_admin_sees_any_fleets_activity_private_memories_included() -> None:
+    app, blue = await _app()
+    await _write(app, "bob", scope="self")
+    await _write(app, "alice")
+    async with make_client(app) as client:
+        resp = await client.get(
+            f"/v1/admin/fleets/{blue.id}/activity", params={"days": 7}, headers=ADMIN
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert (body["fleet_id"], body["days"], body["quiet"]) == (blue.id, 7, 2)
+    assert [(a["name"], a["writes"]) for a in body["agents"]] == [("alice", 1), ("bob", 1)]
+
+
+async def test_the_admin_reports_of_two_fleets_are_cached_apart() -> None:
+    app, blue = await _app()
+    red = await app.store.create_fleet("red")
+    await app.store.register_agent("rita")
+    await app.store.activate_agent("rita", trust_level=TrustLevel.CONTRIBUTOR, home_fleet_id=red.id)
+    await _write(app, "rita")
+    async with make_client(app) as client:
+        blue_body = (await client.get(f"/v1/admin/fleets/{blue.id}/activity", headers=ADMIN)).json()
+        red_body = (await client.get(f"/v1/admin/fleets/{red.id}/activity", headers=ADMIN)).json()
+    assert (blue_body["fleet_id"], blue_body["agents"]) == (blue.id, [])
+    assert [a["name"] for a in red_body["agents"]] == ["rita"]
+
+
+async def test_an_unknown_fleet_is_404_and_an_agent_key_is_refused() -> None:
+    app, blue = await _app()
+    async with make_client(app) as client:
+        unknown = await client.get(
+            "/v1/admin/fleets/00000000-0000-4000-8000-000000000001/activity", headers=ADMIN
+        )
+        agent = await client.get(f"/v1/admin/fleets/{blue.id}/activity", headers=CAROL)
+        too_long = await client.get(
+            f"/v1/admin/fleets/{blue.id}/activity", params={"days": 91}, headers=ADMIN
+        )
+    assert (unknown.status_code, agent.status_code, too_long.status_code) == (404, 403, 422)
+
+
 # -- the chart's series (fleetchart.js, run as it ships) --------------------------------
 
 
-def _chart_script(tmp_path: Path, script: str) -> object:
-    """Run ``script`` against a copy of fleetchart.js beside the shared modules it imports."""
-    for source in (
-        PORTAL_STATIC / "fleetchart.js",
-        ADMIN_STATIC / "ui.js",
-        ADMIN_STATIC / "charts.js",
-    ):
-        shutil.copy(source, tmp_path / source.name)
-    return run_module_json(script, (tmp_path / "fleetchart.js").as_uri())
+def _chart_script(script: str) -> object:
+    return run_module_json(script, (ADMIN_STATIC / "fleetchart.js").as_uri())
 
 
 AGENTS_JS = """
@@ -187,7 +224,7 @@ const agent = (name, writes, ratings) => ({ name, writes, ratings, daily: [
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_every_agent_keeps_its_colour_when_the_measure_flips(tmp_path: Path) -> None:
+def test_every_agent_keeps_its_colour_when_the_measure_flips() -> None:
     script = (
         AGENTS_JS
         + """
@@ -197,12 +234,12 @@ def test_every_agent_keeps_its_colour_when_the_measure_flips(tmp_path: Path) -> 
     console.log(JSON.stringify({ writes: slots("writes"), ratings: slots("ratings") }))
     """
     )
-    got = _chart_script(tmp_path, script)
+    got = _chart_script(script)
     assert got["writes"] == got["ratings"] == {"amy": "1", "bob": "2", "zed": "3"}  # type: ignore[call-overload]
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_more_than_seven_agents_fold_the_least_active_into_one_gray_stack(tmp_path: Path) -> None:
+def test_more_than_seven_agents_fold_the_least_active_into_one_gray_stack() -> None:
     script = (
         AGENTS_JS
         + """
@@ -212,7 +249,7 @@ def test_more_than_seven_agents_fold_the_least_active_into_one_gray_stack(tmp_pa
     console.log(JSON.stringify(series.map((s) => [s.name, s.slot, s.values[1]])))
     """
     )
-    got = _chart_script(tmp_path, script)
+    got = _chart_script(script)
     assert got == [  # the seven busiest (d..j) by name, then the three others summed (1 + 2 + 3)
         ["d", "1", 4], ["e", "2", 5], ["f", "3", 6], ["g", "4", 7],
         ["h", "5", 8], ["i", "6", 9], ["j", "7", 10], ["Other agents", "other", 6],
@@ -220,12 +257,12 @@ def test_more_than_seven_agents_fold_the_least_active_into_one_gray_stack(tmp_pa
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_the_verdict_split_rounds_each_share(tmp_path: Path) -> None:
+def test_the_verdict_split_rounds_each_share() -> None:
     script = """
     const { verdictSplit } = await import(process.argv[1])
     console.log(JSON.stringify([verdictSplit({ helpful: 6, stale: 2, wrong: 1 }), verdictSplit({ helpful: 0, stale: 0, wrong: 0 })]))
     """
-    split, empty = _chart_script(tmp_path, script)  # type: ignore[misc]
+    split, empty = _chart_script(script)  # type: ignore[misc]
     assert split["total"] == 9
     assert [(p["key"], p["count"], p["share"]) for p in split["parts"]] == [
         ("helpful", 6, 67), ("stale", 2, 22), ("wrong", 1, 11),

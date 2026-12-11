@@ -125,7 +125,7 @@ class FeedbackPort(Protocol):
         first, then entry id.
 
         Revoked reporters (ADR 0067) and set-aside rows (ADR 0111) are left out, so an entry only
-        they flagged is not listed. A flag a dismissal covers (ADR 0192) is no standing flag here:
+        they flagged is not listed. A flag a dismissal covers (ADR 0193) is no standing flag here:
         an entry with none left is not listed, and ``first_flag_at`` is the oldest uncovered one.
         ``orphaned`` at ``now``: the author is revoked or wrote nothing
         in the ``ORPHAN_SILENCE_DAYS`` before it (as ``fleet_health``). Only entries ``visibility``
@@ -136,7 +136,7 @@ class FeedbackPort(Protocol):
         self, entry_id: str, reason: str, at: datetime | None = None
     ) -> FlagDismissal:
         """Record that the flags on ``entry_id`` filed at or before ``at`` (default: the store's
-        clock, the one feedback is stamped with) are dismissed (ADR 0192), replacing an earlier
+        clock, the one feedback is stamped with) are dismissed (ADR 0193), replacing an earlier
         dismissal; the verdict rows are not touched. Raises ``UnknownEntry``
         for an id naming no entry."""
         ...

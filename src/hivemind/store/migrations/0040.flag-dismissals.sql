@@ -1,4 +1,4 @@
--- ADR 0192: an admin can dismiss the flags on an entry.
+-- ADR 0193: an admin can dismiss the flags on an entry.
 --
 -- `flag_dismissals` holds at most one row per entry: when the admin dismissed its
 -- flags and why. A `stale`/`wrong` verdict whose `updated_at` is at or before

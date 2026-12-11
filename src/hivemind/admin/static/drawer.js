@@ -16,7 +16,7 @@
 // (ADR 0125) is likewise offered only when the app passes redactEntry: the
 // admin panel does, the agent portal never does. Moving a fleet memory to
 // `self` (ADR 0145) needs moveToSelf, and canWithdraw decides who sees it.
-// Dismissing the flags on an active memory (ADR 0192) needs dismissFlags,
+// Dismissing the flags on an active memory (ADR 0193) needs dismissFlags,
 // which only the admin side passes.
 
 import {

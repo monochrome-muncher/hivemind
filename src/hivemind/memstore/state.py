@@ -45,7 +45,7 @@ class MemoryState:
         # Ratings an admin cleanup set aside -> its id (ADR 0111);
         # Postgres: feedbacks.set_aside_by
         self._set_aside: dict[tuple[str, str, str], str] = {}
-        # Entry id -> the latest flag dismissal (ADR 0192); Postgres: flag_dismissals
+        # Entry id -> the latest flag dismissal (ADR 0193); Postgres: flag_dismissals
         self._flag_dismissals: dict[str, FlagDismissal] = {}
         self._withdrawn_at: dict[str, datetime] = {}  # ADR 0098; Postgres: entries.withdrawn_at
         self._fleets: dict[str, Fleet] = {}

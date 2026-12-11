@@ -140,7 +140,7 @@ class GovernanceService:
         self, credential: Credential, entry_id: str, reason: str
     ) -> FlagDismissal:
         """Take the standing flags on an active memory out of the flag backlog and the health counts
-        (ADR 0192), admin only. The reports themselves stay; a flag filed later stands."""
+        (ADR 0193), admin only. The reports themselves stay; a flag filed later stands."""
         if not credential.is_admin:
             raise PermissionDenied("only an admin may dismiss the flags on an entry")
         check_text(reason, "reason", MAX_REASON_CHARS)

@@ -105,7 +105,7 @@ SELECT f.entry_id, f."user", f.agent, f.verdict, f.note, f.updated_at,
  LIMIT ${limit} OFFSET ${offset}
 """
 
-# The flag backlog (ADR 0093); flags a dismissal covers do not stand (ADR 0192).
+# The flag backlog (ADR 0093); flags a dismissal covers do not stand (ADR 0193).
 # $1 is now; "orphaned" is HEALTH_BY_FLEET's rule.
 # {inner} filters the entry, {outer} the listed row. {narrow} limits the grouped
 # ratings to the fleet's or authors' entries: without it every rating in the pool

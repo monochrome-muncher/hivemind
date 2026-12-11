@@ -11,6 +11,7 @@ from hivemind.api.deps import HivemindApp, api_error, get_app, get_prometheus, r
 from hivemind.api.prometheus import PrometheusMetrics
 from hivemind.domain.validation import MAX_ID_CHARS, MAX_IDENTITY_CHARS, check_no_nul
 from hivemind.ports import Credential
+from hivemind.services import fleet_activity
 
 API_PREFIX = "/v1"
 
@@ -43,3 +44,4 @@ def _no_nul(value: str | None) -> str | None:
 NameParam = Annotated[str, Path(), AfterValidator(_no_nul)]
 ActorQuery = Annotated[str | None, Query(max_length=MAX_IDENTITY_CHARS), AfterValidator(_no_nul)]
 IdQuery = Annotated[str | None, Query(max_length=MAX_ID_CHARS), AfterValidator(_no_nul)]
+FleetActivityDays = Annotated[int, Query(ge=1, le=fleet_activity.MAX_DAYS)]

@@ -69,7 +69,7 @@ class AuditAction(StrEnum):
     AGENT_ROLE_SET = "agent.role_set"
     AGENT_ROLE_CLEAR = "agent.role_clear"
     ENTRY_MOVE_TO_SELF = "entry.move_to_self"  # ADR 0145
-    ENTRY_DISMISS_FLAGS = "entry.dismiss_flags"  # ADR 0192
+    ENTRY_DISMISS_FLAGS = "entry.dismiss_flags"  # ADR 0193
 
 
 # First 12 hex chars of the stored SHA-256 key hash, as `hivemind-keys list` shows. Non-secret.
