@@ -217,6 +217,13 @@ def test_views_fill_their_root_without_printing_null() -> None:
         assert "root.replaceChildren(" not in script.read_text(), script.name
 
 
+def test_a_pager_that_may_be_null_goes_through_fill() -> None:
+    """``pager`` returns null when the list fits on one page; ``fill`` drops it."""
+    for script in _scripts():
+        for call in script.read_text().split(".replaceChildren(")[1:]:
+            assert "pager(" not in call.split(";\n", 1)[0], script.name
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_csv_export_quotes_cells_defuses_formulas_and_pages_to_the_end() -> None:
     """The CSV module (csv.js) run as it ships: RFC 4180 quoting, no
