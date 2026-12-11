@@ -755,6 +755,10 @@ kubectl -n hivemind port-forward svc/hivemind-admin 8080:8080
 ```
 
 Or route an **internal-only** ingress host to `hivemind-admin:8080`.
+If you set `HIVEMIND_ADMIN_ALLOWED_HOSTS` (an opt-in Host allowlist, ADR 0194),
+add `localhost:*` and `127.0.0.1:*` to it for the port-forward, or the panel
+answers 421. That is safe: a DNS-rebinding page always sends its own name as
+Host, never `localhost`.
 The panel holds the admin key in the browser tab's `sessionStorage`
 (cleared on sign-out or when the tab closes), so serve it over TLS
 wherever it is not `localhost`.
@@ -808,7 +812,10 @@ rejects it, which deletes the request and frees the name. The portal never
 shows a key. There is no setting and no request cap: the route is on
 whenever the portal is. Because it takes no key, `/v1/portal/*` must stay
 off the public Ingress; the example `hivemind-admin-api` Ingress already
-keeps it behind its source ranges.
+keeps it behind its source ranges. The portal also refuses a cross-site
+browser `POST`, and you should set `HIVEMIND_PORTAL_ALLOWED_HOSTS` to its
+internal ingress name (see "Reaching it") so a page on another site cannot
+reach it by DNS rebinding.
 
 All of it is audited with `via: "portal"`. Admin and org keys are turned
 away (§8 is for the admin key), and portal searches are left out of the
@@ -845,9 +852,21 @@ starting point that no kustomization applies. Before you apply it with
 internal ingress class, replace the placeholder host and TLS secret, and
 replace the `127.0.0.1/32` source range (which admits nobody) with your
 internal network's ranges. Serve it over TLS, because the browser sends
-the agent key on every request. With the example NetworkPolicies (§2
+the agent key on every request. Also set `HIVEMIND_PORTAL_ALLOWED_HOSTS` on
+the portal Deployment to the ingress host name (comma-separated `name`,
+`name:port` or `name:*`; `name:*` matches any port, a bare `name` only a
+Host with no port; case is ignored). Any other Host then gets 421, except
+`/healthz`, which kubelet probes by pod IP. It is off by default so an
+existing ingress keeps working. It is what stops a DNS-rebinding page from
+using the key request where something other than a host-routed ingress can
+deliver it, such as a default backend, a Service or pod IP or a NodePort
+(ADR 0194). `HIVEMIND_ADMIN_ALLOWED_HOSTS` does
+the same for the admin panel. With the example NetworkPolicies (§2
 step 6), edit the `hivemind-portal` policy's namespace when the internal
-controller runs somewhere other than `ingress-nginx`. For a quick look:
+controller runs somewhere other than `ingress-nginx`. For a quick look (with
+`HIVEMIND_PORTAL_ALLOWED_HOSTS` set, add `localhost:*` and `127.0.0.1:*` to it
+first, or the port-forward gets 421; a rebinding page never sends `localhost`
+as its Host, so they are safe):
 
 ```bash
 kubectl -n hivemind port-forward svc/hivemind-portal 8080:8080

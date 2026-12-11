@@ -101,6 +101,9 @@ data:
   # Uncomment with the public Host header your ingress forwards to enforce it.
   # HIVEMIND_MCP_ALLOWED_HOSTS: "hivemind.example.com"
   # HIVEMIND_MCP_ALLOWED_ORIGINS: ""
+  # The admin panel's and the portal's Host allowlists (HIVEMIND_ADMIN_ALLOWED_HOSTS,
+  # HIVEMIND_PORTAL_ALLOWED_HOSTS, ADR 0194) are set in their own Deployments,
+  # which take no envFrom; see the commented examples there.
   # --- credentials (ADR 0082) -----------------------------------------------
   # Require stored keys: a dev-mode credential (one that is not an admin
   # key, an org key, or an active agent's key) sits at trust level 0 on the

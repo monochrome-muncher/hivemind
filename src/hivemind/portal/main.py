@@ -28,7 +28,9 @@ def run() -> None:
         settings.portal_api_ca_bundle or "system",
     )
     uvicorn.run(
-        create_portal_app(settings.portal_api_url, verify=verify),
+        create_portal_app(
+            settings.portal_api_url, verify=verify, allowed_hosts=settings.portal_allowed_hosts
+        ),
         host=bind_host(),
         port=bind_port(8080),
     )
