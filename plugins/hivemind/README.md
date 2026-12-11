@@ -757,8 +757,9 @@ How well it works depends on the agent:
   works on the default profile only: Hermes runs every profile's sessions
   in one host-wide gateway, which reads a named profile's settings from
   that profile's own `.env` and never from the launch, so the launcher
-  refuses `-p <name>` (or a saved `hermes profile use`); use
-  `-p default`. The gateway keeps the environment it started with, so the
+  refuses `-p <name>` (or a saved `hermes profile use`, or a
+  `HERMES_HOME` that leads into a profile's folder, through a link
+  too); use `-p default`. The gateway keeps the environment it started with, so the
   launcher also refuses while one is up: run `hermes gateway stop` first.
   The gateway an incognito launch starts is reused by later normal
   sessions on the default profile until it exits when idle; run

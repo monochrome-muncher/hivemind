@@ -1,6 +1,6 @@
 """Run Hermes's install scan over the Hivemind plugin, as `hermes plugins install` does.
 
-Usage: python3 -I scripts/hermes-scan.py HERMES_SOURCE PLUGIN_DIR
+Usage: python -I scripts/hermes-scan.py HERMES_SOURCE PLUGIN_DIR (with ruamel.yaml installed)
 
 Prints Hermes's scan report (whose Decision line is Hermes's policy for
 skills, not plugins) and exits 1 when Hermes would refuse the

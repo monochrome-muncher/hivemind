@@ -2,7 +2,7 @@
 
 Amends [ADR 0035](0035-incognito-sessions.md).
 
-Status: Accepted.
+Status: Accepted; amended by [ADR 0191](0191-hermes-incognito-reads-the-real-home.md): `HERMES_HOME` is judged by its real path, so a link into `profiles/` is refused too.
 
 ## Context
 

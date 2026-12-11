@@ -1217,7 +1217,7 @@ def test_launcher_refuses_a_named_hermes_profile(
 ) -> None:
     """The Hermes gateway resolves a named profile's variables from that
     profile's own .env, so the launch's HIVEMIND_ENABLED=false never reaches
-    it (checked live on v0.23.6 and v1.0.0)."""
+    it (checked live on v0.23.6, v1.0.0 and v1.0.2)."""
     env = _fake_harness(tmp_path, "hermes")
     _hermes_root(tmp_path, active)
     out = subprocess.run(
@@ -1243,6 +1243,80 @@ def test_launcher_refuses_a_hermes_home_that_is_a_named_profile(tmp_path: Path) 
     )
     assert out.returncode == 1
     assert "would run on a named profile" in out.stderr
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        ".hermes/profiles/ops/.",
+        ".hermes/profiles/x/../ops",
+        ".hermes/profiles/ops/skills/..",
+        "ops-link",
+        "profiles-link/ops",
+        "profiles-link/new",
+        ".hermes/profiles/missing/../other",
+        ".hermes/profiles/ops/skills",
+    ],
+)
+def test_launcher_refuses_a_named_profile_hermes_home_in_any_spelling(
+    tmp_path: Path, spelling: str
+) -> None:
+    """Hermes applies `.` and `..` and its gateway follows links, so each of
+    these ran as the ops profile with Hivemind on (checked live on v1.0.2)."""
+    env = _fake_harness(tmp_path, "hermes")
+    profiles = tmp_path / ".hermes" / "profiles"
+    (profiles / "ops" / "skills").mkdir(parents=True)
+    (tmp_path / "ops-link").symlink_to(profiles / "ops")
+    (tmp_path / "profiles-link").symlink_to(profiles)
+    env["HERMES_HOME"] = f"{tmp_path}/{spelling}"  # a Path would drop the "."
+    out = subprocess.run(
+        ["sh", str(LAUNCHER), "hermes"], env=env, cwd=tmp_path, capture_output=True, text=True
+    )
+    assert out.returncode == 1
+    assert out.stdout == ""
+    assert "would run on a named profile" in out.stderr
+
+
+@pytest.mark.parametrize(
+    ("extra_env", "hermes_home"),
+    [
+        ({}, ".hermes/profiles"),
+        ({}, ".hermes/skills"),
+        ({}, ".hermes "),
+        ({"HERMES_DATA_DIR_SUFFIX": "-2"}, ".hermes"),
+    ],
+)
+def test_launcher_reads_the_saved_profile_where_hermes_does(
+    tmp_path: Path, extra_env: dict[str, str], hermes_home: str
+) -> None:
+    """Hermes strips HERMES_HOME and takes any folder inside ~/.hermes as
+    ~/.hermes, whose saved profile then applies."""
+    env = _fake_harness(tmp_path, "hermes")
+    root = _hermes_root(tmp_path, "ops")
+    (root / "profiles").mkdir()
+    (root / "skills").mkdir()
+    env.update(extra_env, HERMES_HOME=f"{tmp_path}/{hermes_home}")
+    out = subprocess.run(
+        ["sh", str(LAUNCHER), "hermes"], env=env, cwd=tmp_path, capture_output=True, text=True
+    )
+    assert out.returncode == 1
+    assert "would run on a named profile" in out.stderr
+
+
+def test_launcher_runs_a_hermes_home_that_links_to_the_root(tmp_path: Path) -> None:
+    env = _fake_harness(tmp_path, "hermes")
+    root = _hermes_root(tmp_path, None)
+    (tmp_path / "root-link").symlink_to(root)
+    env["HERMES_HOME"] = str(tmp_path / "root-link")
+    out = subprocess.run(
+        ["sh", str(LAUNCHER), "hermes"],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert f"{root.resolve()}/config.yaml does not gate" in out.stderr
 
 
 def test_launcher_runs_a_profile_hermes_home_with_default_named(tmp_path: Path) -> None:

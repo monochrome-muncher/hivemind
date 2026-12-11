@@ -206,19 +206,21 @@ measure-experiments: ## Re-run the settled decay, recency-floor and rrf_k experi
 	$(TEST_ENV) $(PYTEST) tests/eval/test_decay_experiment.py tests/eval/test_rrf_k_experiment.py -m measurement -s
 
 # Hermes's install scan blocks a plugin it rates dangerous, even with --force.
-# The pin is Hermes v0.23.6; move it to each new Hermes release.
+# The pin is Hermes v1.0.2; move it to each new Hermes release, with the
+# ruamel.yaml that release pins in its pyproject.toml (the scan imports it).
 HERMES_REPO ?= https://github.com/NousResearch/hermes-agent
-HERMES_REF ?= a6d60eda2aa6d0bf59189a79647ca8e35600a141
+HERMES_REF ?= 750c82d8c6ea29fe0d431cd71d4baef86692eb64
+HERMES_SCAN_DEPS ?= ruamel.yaml==0.18.16
 HERMES_SOURCE ?= .cache/hermes-agent
 
 .PHONY: hermes-scan
-hermes-scan: ## Run Hermes's install scan over the plugin and fail if Hermes would refuse it (fetches Hermes at HERMES_REF into HERMES_SOURCE; needs git and python3, no uv)
+hermes-scan: ## Run Hermes's install scan over the plugin and fail if Hermes would refuse it (fetches Hermes at HERMES_REF into HERMES_SOURCE; needs git and uv)
 	@if [ "$$(git -C $(HERMES_SOURCE) rev-parse HEAD 2>/dev/null)" != "$(HERMES_REF)" ]; then \
 		rm -rf $(HERMES_SOURCE) && git init -q $(HERMES_SOURCE) && \
 		git -C $(HERMES_SOURCE) fetch -q --depth 1 $(HERMES_REPO) $(HERMES_REF) && \
 		git -C $(HERMES_SOURCE) -c advice.detachedHead=false checkout -q FETCH_HEAD; \
 	fi
-	python3 -I scripts/hermes-scan.py $(HERMES_SOURCE) plugins/hivemind
+	uv run --no-project --with '$(HERMES_SCAN_DEPS)' python -I scripts/hermes-scan.py $(HERMES_SOURCE) plugins/hivemind
 
 .PHONY: sync-client-text
 sync-client-text: ## Copy the server instructions and the hivemind skill, without their plugin-only lines, and the Stop hook's reminder into the hivemind-memory packages (a unit test checks the copies)
