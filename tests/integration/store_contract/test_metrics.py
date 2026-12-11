@@ -7,9 +7,17 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from tests.integration.store_contract.helpers import T0, Adapter, _agent_in, _backdate, draft, write
+from tests.integration.store_contract.helpers import (
+    T0,
+    Adapter,
+    _agent_in,
+    _backdate,
+    _vis,
+    draft,
+    write,
+)
 
-from hivemind.domain.access import TrustLevel
+from hivemind.domain.access import TrustLevel, Visibility
 from hivemind.domain.agent_role import AgentRole
 from hivemind.domain.entry import Entry, ImportanceSource, Kind, Source, SourceType
 from hivemind.domain.feedback import Feedback, Verdict
@@ -539,6 +547,50 @@ async def test_near_copies_list_the_echoes_of_the_rate(adapter: Adapter) -> None
     assert await summaries(fleet=str(uuid.uuid4())) == []
     assert await summaries(fleet="not-a-fleet") == []
     assert await summaries(NOW - 15 * _DAY) == ["ancient again"]  # the window moves with ``now``
+
+
+async def test_near_copies_for_a_reader_keep_the_rows_whose_two_entries_it_reads(
+    adapter: Adapter,
+) -> None:
+    """ADR 0199: with a visibility, a row is kept only when the reader reads both the newer and
+    the earlier entry; the others are dropped before the paging."""
+    store = adapter.store
+    blue = await store.create_fleet("blue")
+
+    async def make(summary: str, days: float, hot: int, **kwargs: object) -> Entry:
+        e = await write(adapter, summary, hot=hot, occurred_at=None, **kwargs)
+        await _backdate(adapter, e, NOW - days * _DAY)
+        return e
+
+    await make("org memory", 9, 0, author="ann")
+    await make("org memory again", 8, 0, author="bob", scope="fleet", fleet_id=blue.id)
+    await make("private memory", 7, 1, author="bob", scope="self")
+    await make("private memory again", 6, 1, author="cy", scope="fleet", fleet_id=blue.id)
+    await make("fleet memory", 5, 2, author="bob", scope="fleet", fleet_id=blue.id)
+    await make("fleet memory again", 4, 2, author="cy", scope="fleet", fleet_id=blue.id)
+    await make("shared note", 3, 3, author="ann", scope="fleet", fleet_id=blue.id)
+    await make("shared note echoed in private", 2, 3, author="dan", scope="self", fleet_id=blue.id)
+
+    async def newer(visibility: Visibility | None, **page: int) -> list[str]:
+        rows = await store.near_copies(
+            NOW, blue.id, page.get("limit", 10), page.get("offset", 0), visibility
+        )
+        return [c.newer.summary for c in rows]
+
+    everything = ["fleet memory again", "private memory again", "org memory again"]
+    assert await newer(None) == ["shared note echoed in private", *everything]
+    member = _vis(TrustLevel.LURKER, fleet=blue.id)
+    assert await newer(member) == ["fleet memory again", "org memory again"]
+    assert await newer(_vis(TrustLevel.PRIVILEGED, fleet=blue.id)) == await newer(member)
+    assert await newer(_vis(TrustLevel.CONTRIBUTOR, name="bob", fleet=blue.id)) == everything
+    assert await newer(_vis(TrustLevel.CONTRIBUTOR, name="dan", fleet=blue.id)) == [
+        "shared note echoed in private",
+        "fleet memory again",
+        "org memory again",
+    ]
+    assert await newer(_vis(TrustLevel.CONTRIBUTOR, fleet=str(uuid.uuid4()))) == []
+    assert await newer(_vis(TrustLevel.UNTRUSTED, fleet=blue.id)) == []
+    assert await newer(member, limit=1, offset=1) == ["org memory again"]
 
 
 async def test_near_copies_of_an_empty_pool(adapter: Adapter) -> None:

@@ -35,6 +35,7 @@ SHARED_MODULES = (
     "explain.js",
     "since.js",
     "tagdir.js",
+    "nearcopyrows.js",
     "admin.css",
     "favicon.svg",
     "outfit.woff2",
@@ -72,6 +73,7 @@ _ALLOWED = allowlist(
         ("GET", r"portal/history"),
         # The home page's fleet activity chart (ADR 0165).
         ("GET", r"portal/fleet-activity"),
+        ("GET", r"portal/near-copies"),
         # Locks the signed-in key, nothing else.
         ("POST", r"portal/key/lock"),
     )

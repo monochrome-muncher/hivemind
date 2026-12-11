@@ -1,5 +1,6 @@
 # The admin panel lists the near copies behind the echo rate
 
+> **Amended by [ADR 0199](0199-fleet-members-read-the-near-copy-list-in-the-portal.md):** a fleet member reads the list for its home fleet in the portal (`GET /v1/portal/near-copies`), narrowed to the rows whose two entries it can read; the admin's list is unchanged.
 Extends [ADR 0075](0075-fleet-health-metrics.md) (the echo rate) and [ADR 0093](0093-admin-flag-backlog.md) (a list behind a Health number); built the way the memory browser of [ADR 0080](0080-admin-memory-browser-and-activity.md) is.
 
 Status: Accepted. Admin-only and observation-only. No migration.
