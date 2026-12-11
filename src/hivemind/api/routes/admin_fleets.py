@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
+from hivemind.api.deps import api_error
 from hivemind.api.routes.params import (
     API_PREFIX,
     AppDep,
     CredentialDep,
+    FleetActivityDays,
     NameParam,
     require_admin_key,
 )
@@ -22,9 +24,11 @@ from hivemind.api.schemas import (
     FleetMoveRequest,
     FleetOut,
     FleetUnmergeOut,
+    PortalFleetActivityOut,
     RenameFleetRequest,
     SetFleetPhaseRequest,
 )
+from hivemind.services import fleet_activity
 
 router = APIRouter(prefix=API_PREFIX, dependencies=[Depends(require_admin_key)])
 
@@ -187,3 +191,21 @@ async def undo_fleet_merge(
     ``move_refused``)."""
     outcome = await app.services.merge_service.undo(merge_id, credential)
     return FleetUnmergeOut.from_outcome(outcome)
+
+
+@router.get("/admin/fleets/{fleet_id}/activity", response_model=PortalFleetActivityOut)
+async def admin_fleet_activity(
+    fleet_id: NameParam,
+    credential: CredentialDep,
+    app: AppDep,
+    days: FleetActivityDays = fleet_activity.DEFAULT_DAYS,
+) -> PortalFleetActivityOut:
+    """The portal's fleet activity chart for any fleet, as the admin sees it (ADR 0192): per
+    member and UTC day, the memories it wrote and the verdicts it gave, private memories
+    included. 404 for a fleet that does not exist."""
+    if await app.store.get_fleet(fleet_id) is None:
+        raise api_error(404, "not_found", f"unknown fleet: {fleet_id}")
+    report = await app.services.fleet_activity_service.fleet_report(
+        fleet_id, credential.visibility(), days
+    )
+    return PortalFleetActivityOut(**report)

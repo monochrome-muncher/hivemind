@@ -1,7 +1,7 @@
 // Hivemind admin panel: one fleet's page (#/fleet?id=<fleet id>).
 //
-// Everything about one fleet in one place: its activity, members, pins, memories, flag backlog
-// and history. The rename, move and merge dialogs are the Fleets view's. A merged
+// Everything about one fleet in one place: its numbers, daily activity per agent, members, pins,
+// memories, flag backlog and history. The rename, move and merge dialogs are the Fleets view's. A merged
 // fleet keeps its page and says where it went. Sections load side by side; one that fails says
 // so and leaves the others alone.
 
@@ -14,6 +14,7 @@ import { openEntry } from "./drawer.js";
 import { cursorPages, entryTable, flaggedTable, pagedTable, pinRow, PIN_HEADERS } from "./lists.js";
 import { AUDIT_HEADERS, auditCsvColumns, auditRow } from "./audit.js";
 import { fleetPhaseCard, renameFleetDialog } from "./fleets.js";
+import { fleetActivityCard } from "./fleetchart.js";
 import { mergeDialog, mergesCard, moveDialog } from "./merge.js";
 import { membersOf, recordsForFleet } from "./fleetdata.js";
 
@@ -62,6 +63,8 @@ function memberRow(agent) {
     h("td", { title: agent.last_used_at ? fmtTime(agent.last_used_at) : "", text: agent.last_used_at ? fmtAgo(agent.last_used_at) : "—" }));
 }
 
+const ADMIN_COUNTING_NOTE = "Writes and ratings count every memory, private ones included. A rating counts on the day it was last given.";
+
 const membersCard = (members) => card("Members", table(["Agent", "Owner", "Status", "Trust level", "Key last used"], members.map(memberRow), "No agent has this as its home fleet."), { flush: true });
 
 export async function viewFleet(root) {
@@ -91,6 +94,10 @@ export async function viewFleet(root) {
     (result) => (result && result.pins.length
       ? table(PIN_HEADERS, result.pins.map((p) => pinRow(p, { onOpen: (entryId) => openEntry(entryId, () => hooks.refresh()), agentHref })), "")
       : h("p", { class: "muted", text: "Nothing is pinned. Agents pin a fleet's must-read memories, up to 10." })));
+
+  const chart = merged ? null : fleetActivityCard(
+    (days) => guarded(() => api("GET", `admin/fleets/${encodeURIComponent(id)}/activity`, { query: { days } })),
+    { countingNote: ADMIN_COUNTING_NOTE, fixedDays: state.days });
 
   const memories = entryTable({
     fetchPage: ({ limit, offset }) => guarded(() => api("GET", "admin/entries", { query: { fleet_id: id, include_inactive: "true", limit, offset } })),
@@ -127,6 +134,7 @@ export async function viewFleet(root) {
     pageHead(fleet.name, "Fleet page: who is in it, what it holds and what was done to it.", back(), windowSelector(() => hooks.refresh()), refreshButton()),
     numbers(row, state.days),
     header(fleet, members),
+    chart && chart.el,
     merged ? null : fleetPhaseCard(fleet, () => hooks.refresh()),
     membersCard(members),
     pins.el,
@@ -134,5 +142,5 @@ export async function viewFleet(root) {
     section("Flag backlog", flagged.el, viewHref("health", { fleet: id })),
     mergesCard(allMerges && recordsForFleet(allMerges, id)) || card("Merges and moves", unavailable("The merge list")),
     section("Audit log", audit.el, auditHref({ target: id })));
-  await Promise.all([pins.done, memories.load(true), flagged.load(true), audit.load(true)]);
+  await Promise.all([pins.done, chart && chart.load(), memories.load(true), flagged.load(true), audit.load(true)]);
 }

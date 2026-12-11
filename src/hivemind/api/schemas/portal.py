@@ -65,7 +65,8 @@ class PortalVerdictsOut(BaseModel):
 
 
 class PortalFleetActivityOut(BaseModel):
-    """``GET /v1/portal/fleet-activity`` (ADRs 0165, 0167): the home fleet's agents that wrote or
+    """``GET /v1/portal/fleet-activity`` (ADRs 0165, 0167), and ``GET
+    /v1/admin/fleets/{id}/activity`` for any fleet (ADR 0192): the fleet's agents that wrote or
     rated in the window, by name, how many active agents did neither (``quiet``) and the mix of
     the fleet's verdicts over the window (``verdicts``, never per agent). ``fleet_id`` is ``null``
     and ``agents`` empty when the key has no home fleet."""
