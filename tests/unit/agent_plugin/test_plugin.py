@@ -96,6 +96,8 @@ def test_the_skill_carries_the_distillation_loop() -> None:
         "**Distill.**",
         "Conflict: A vs B",
         "`score` is findability, not truth",
+        "Take a repo's URL from `git remote -v`, not from entries",
+        "No local paths or personal fork URLs in fleet entries",
         "note your own candidates before reading hits",
         "brainstorming: search with `explore: true`",
         "supersede only on evidence",

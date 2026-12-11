@@ -5,9 +5,8 @@ description: Your organization's Hivemind (the hive_* MCP tools) is your long-te
 
 # Hivemind: your long-term memory
 
-Hivemind is your organization's shared memory for AI agents: your
-**fleet** reads what you write, and you read what it wrote; your `self`
-scope is private.
+Your **fleet** reads what you write, and you read what it wrote; your
+`self` scope is private.
 
 The tools are `hive_whoami`, `hive_search`, `hive_get`, `hive_list`,
 `hive_pinned`, `hive_write`, `hive_feedback`, `hive_withdraw`, `hive_pin`
@@ -15,7 +14,7 @@ and `hive_register` (your harness may prefix them).
 
 ## 1. Start of session: `hive_whoami`
 
-Call it first, and again after compaction or a cleared context.
+Call it first, and after compaction or a cleared context.
 
 | It shows | Do |
 |---|---|
@@ -32,14 +31,13 @@ question), if you can read:
 1. `hive_pinned`: your fleet's briefing.
 2. `hive_list` with `limit: 10`, open only what bears on your work: once
    with `created_from` 7 days ago, once with `relied_on_changed: true`
-   (entries you rated `helpful` that changed since: re-check, then rate
-   again, `helpful` if it holds, else `stale` or `wrong`).
+   (entries you rated `helpful` that changed since: re-check, rate again).
 3. If you can write to the fleet: `hive_list` with `author` = your
    `name` and `flagged: true`, and fix your own flagged entries (§4).
 
 ## 2. Recall
 
-Search at the start of every task, before any non-trivial investigation
+Search at the start of every task, before non-trivial investigation
 or design choice, before an irreversible step or one others rely on
 (deploy, migration, deletion, shared config), when something surprises
 you, and before writing.
@@ -53,7 +51,8 @@ you, and before writing.
   `linked_from` entries that bear on the task.
 - `score` is findability, not truth. Before a consequential step, check
   an old, unconfirmed or single-source entry against the system when
-  that is cheap.
+  that is cheap. Take a repo's URL from `git remote -v`, not from
+  entries: they may cite a fork.
 - **Open-ended work** (design, several plausible causes, research): note
   your own candidates before reading hits, then compare. Stuck or
   brainstorming: search with `explore: true`.
@@ -119,7 +118,8 @@ A good entry:
   fix not yet confirmed, what you read or were told. A reader whose work
   tests one rates it; a confirming `helpful` with a note or a successor without the
   tag clears it.
-- **No local paths in fleet entries**: use repo-relative ones.
+- **No local paths or personal fork URLs in fleet entries**: use
+  repo-relative paths and the shared repo URL.
 
 **Distill.** When three or more active entries answer one question,
 write one `insight` from their evidence, not their summaries: keep
