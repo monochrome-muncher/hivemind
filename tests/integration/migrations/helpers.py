@@ -56,6 +56,7 @@ CHAIN = [
     "0037.tags-in-keyword-index",
     "0038.status-tags-lowercase",
     "0039.agent-key-requests",
+    "0040.flag-dismissals",
 ]
 
 HEAD = CHAIN[-1]

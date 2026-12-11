@@ -64,6 +64,7 @@ def _panel(transport: httpx.AsyncBaseTransport) -> httpx.AsyncClient:
         ("GET", "admin/entries/abc123"),
         ("POST", "admin/entries/abc123/withdraw"),
         ("POST", "admin/entries/abc123/restore"),
+        ("POST", "admin/entries/abc123/dismiss-flags"),
         ("POST", "admin/search"),
         ("GET", "admin/activity"),
         ("GET", "admin/feedback"),
@@ -118,6 +119,7 @@ def test_the_admin_surface_is_forwarded(method: str, path: str) -> None:
         ("PUT", "admin/entries/x/withdraw"),
         ("GET", "admin/entries/x/restore"),  # right path, wrong method
         ("POST", "admin/entries//restore"),
+        ("GET", "admin/entries/x/dismiss-flags"),  # right path, wrong method
         ("GET", "admin/search"),
         ("POST", "admin/activity"),
         ("POST", "admin/feedback"),

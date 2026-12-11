@@ -19,6 +19,7 @@ from hivemind.domain.feedback import (
     FeedbackSignals,
     FlagBacklogFilters,
     FlagCount,
+    FlagDismissal,
     FlaggedEntry,
     ReliedOnChange,
     Verdict,
@@ -26,12 +27,14 @@ from hivemind.domain.feedback import (
     truncate_note,
 )
 from hivemind.domain.validation import canonical_uuid, canonical_uuids, is_valid_uuid
+from hivemind.ports import UnknownEntry
 from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.fleet_guards import refuse_stale_author
 from hivemind.store.pgstore.rows import row_to_feedback
 from hivemind.store.pgstore.sql_common import (
     F_RATING_COUNTS,
     FLAG_VERDICTS,
+    UNDISMISSED_FLAG,
     add_clause,
     has_note,
     verdict_counts,
@@ -102,20 +105,24 @@ SELECT f.entry_id, f."user", f.agent, f.verdict, f.note, f.updated_at,
  LIMIT ${limit} OFFSET ${offset}
 """
 
-# The flag backlog (ADR 0093). $1 is now; "orphaned" is HEALTH_BY_FLEET's rule.
+# The flag backlog (ADR 0093); flags a dismissal covers do not stand (ADR 0193).
+# $1 is now; "orphaned" is HEALTH_BY_FLEET's rule.
 # {inner} filters the entry, {outer} the listed row. {narrow} limits the grouped
 # ratings to the fleet's or authors' entries: without it every rating in the pool
 # is grouped on each read, which the portal's per-agent list cannot afford.
 FLAG_BACKLOG = f"""
 WITH flagged AS (
     SELECT f.entry_id,
-           min(f.updated_at) FILTER (WHERE f.verdict IN {FLAG_VERDICTS}) AS first_flag,
-           max(f.updated_at) FILTER (WHERE f.verdict IN {FLAG_VERDICTS}) AS last_flag,
+           min(f.updated_at) FILTER (WHERE f.verdict IN {FLAG_VERDICTS}
+                                       AND {UNDISMISSED_FLAG}) AS first_flag,
+           max(f.updated_at) FILTER (WHERE f.verdict IN {FLAG_VERDICTS}
+                                       AND {UNDISMISSED_FLAG}) AS last_flag,
            {verdict_counts()}
       FROM feedbacks f
+      LEFT JOIN flag_dismissals d ON d.entry_id = f.entry_id
      WHERE {F_RATING_COUNTS}{{narrow}}
      GROUP BY f.entry_id
-    HAVING count(*) FILTER (WHERE f.verdict IN {FLAG_VERDICTS}) > 0
+    HAVING count(*) FILTER (WHERE f.verdict IN {FLAG_VERDICTS} AND {UNDISMISSED_FLAG}) > 0
 ), backlog AS (
     SELECT e.id, e.kind, e.summary, e.author, e.scope, e.fleet_id,
            fl.first_flag, fl.last_flag, fl.helpful, fl.stale, fl.wrong,
@@ -134,6 +141,16 @@ SELECT * FROM backlog
  ORDER BY first_flag, id
  LIMIT ${{limit}} OFFSET ${{offset}}
 """
+
+UPSERT_FLAG_DISMISSAL = """
+INSERT INTO flag_dismissals (entry_id, dismissed_at, reason)
+SELECT id, coalesce($2::timestamptz, now()), $3 FROM entries WHERE id = $1
+ON CONFLICT (entry_id) DO UPDATE
+SET dismissed_at = EXCLUDED.dismissed_at, reason = EXCLUDED.reason
+RETURNING dismissed_at, reason
+"""
+
+GET_FLAG_DISMISSAL = "SELECT dismissed_at, reason FROM flag_dismissals WHERE entry_id = $1"
 
 BATCH_FEEDBACK = f"""
 SELECT
@@ -475,3 +492,21 @@ class FeedbackStore(PgConnections):
             )
             for r in rows
         ]
+
+    async def dismiss_flags(
+        self, entry_id: str, reason: str, at: datetime | None = None
+    ) -> FlagDismissal:
+        if not is_valid_uuid(entry_id):
+            raise UnknownEntry(f"unknown entry: {entry_id}")
+        async with self._write_transaction(None) as conn:
+            row = await conn.fetchrow(UPSERT_FLAG_DISMISSAL, entry_id, at, reason)
+        if row is None:
+            raise UnknownEntry(f"unknown entry: {entry_id}")
+        return FlagDismissal(row["dismissed_at"], row["reason"])
+
+    async def get_flag_dismissal(self, entry_id: str) -> FlagDismissal | None:
+        if not is_valid_uuid(entry_id):
+            return None
+        async with self._connection() as conn:
+            row = await conn.fetchrow(GET_FLAG_DISMISSAL, entry_id)
+        return FlagDismissal(row["dismissed_at"], row["reason"]) if row else None

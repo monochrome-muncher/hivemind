@@ -54,6 +54,7 @@ ADMIN_BODIES = {
     ("POST", "/v1/admin/entries/{entry_id}/redact"): {"reason": "leak", "confirm": FAKE_ID},
     ("POST", "/v1/admin/entries/{entry_id}/restore"): {"reason": "put back"},
     ("POST", "/v1/admin/entries/{entry_id}/move-to-self"): {"reason": "private"},
+    ("POST", "/v1/admin/entries/{entry_id}/dismiss-flags"): {"reason": "checked"},
     ("POST", "/v1/admin/fleets"): {"name": "blue"},
     ("POST", "/v1/admin/agents"): {"name": "x", "owner_alias": "o", "home_fleet_id": FAKE_ID},
     ("POST", "/v1/admin/agents/{name}/activate"): {"trust_level": 1, "home_fleet_id": FAKE_ID},
@@ -408,6 +409,100 @@ async def test_admin_restore_needs_a_reason_within_the_withdraw_cap(body) -> Non
     stored = await app.store.get_entry(in_blue.id)
     assert stored is not None and stored.state is EntryState.WITHDRAWN
     assert await app.store.list_audit(AuditFilters(action=AuditAction.ENTRY_RESTORE), 10) == []
+
+
+async def test_admin_dismiss_flags_leaves_the_backlog_and_is_audited() -> None:
+    app, _, _, _, in_blue, in_red = await _seed()
+    now = FIXED_NOW  # the store's clock stamps the dismissal
+    await app.store.record_feedback(
+        Feedback(in_blue.id, "bob", "bob", Verdict.WRONG, "no", now - timedelta(days=2))
+    )
+    await app.store.record_feedback(
+        Feedback(in_red.id, "alice", "alice", Verdict.STALE, None, now - timedelta(days=2))
+    )
+    async with make_client(app) as client:
+        before = await client.get(f"/v1/admin/entries/{in_blue.id}", headers=ADMIN)
+        done = await client.post(
+            f"/v1/admin/entries/{in_blue.id}/dismiss-flags",
+            json={"reason": "  checked, it holds "},
+            headers=ADMIN,
+        )
+        backlog = await client.get("/v1/admin/flagged", headers=ADMIN)
+        got = await client.get(f"/v1/admin/entries/{in_blue.id}", headers=ADMIN)
+        again = await client.post(
+            f"/v1/admin/entries/{in_blue.id}/dismiss-flags",
+            json={"reason": "still holds"},
+            headers=ADMIN,
+        )
+        unknown = await client.post(
+            f"/v1/admin/entries/{FAKE_ID}/dismiss-flags", json={"reason": "x"}, headers=ADMIN
+        )
+    assert before.json()["flags_dismissed"] is None
+    assert done.status_code == 200
+    assert done.json()["reason"] == "checked, it holds"
+    assert [row["id"] for row in backlog.json()] == [in_red.id]
+    assert got.json()["flags_dismissed"] == done.json()
+    assert got.json()["feedback"]["wrong"] == 1  # the report stays
+    assert again.status_code == 200 and again.json()["reason"] == "still holds"
+    assert unknown.status_code == 404
+    records = await app.store.list_audit(AuditFilters(action=AuditAction.ENTRY_DISMISS_FLAGS), 10)
+    assert [r.target for r in records] == [in_blue.id, in_blue.id]
+    assert records[-1].detail == {
+        "author": in_blue.author,
+        "reason": "checked, it holds",
+        "flags": 1,
+    }
+
+
+async def test_a_flag_filed_after_the_dismissal_puts_the_memory_back_in_the_backlog() -> None:
+    app, _, _, _, in_blue, _ = await _seed()
+    now = FIXED_NOW  # the store's clock stamps the dismissal
+    await app.store.record_feedback(
+        Feedback(in_blue.id, "bob", "bob", Verdict.WRONG, None, now - timedelta(days=20))
+    )
+    await app.services.governance_service.dismiss_flags(ADMIN_CRED, in_blue.id, "it holds")
+    await app.store.record_feedback(
+        Feedback(in_blue.id, "carol", "carol", Verdict.STALE, None, now + timedelta(days=1))
+    )
+    async with make_client(app) as client:
+        backlog = await client.get("/v1/admin/flagged", headers=ADMIN)
+    [row] = backlog.json()
+    assert row["id"] == in_blue.id and row["first_flag_at"].startswith(
+        (now + timedelta(days=1)).strftime("%Y-%m-%dT%H")
+    )
+
+
+async def test_dismiss_flags_refuses_a_memory_that_is_not_active() -> None:
+    app, _, _, _, in_blue, _ = await _seed()
+    await app.store.withdraw_entry(in_blue.id, "wrong", by_user="admin")
+    async with make_client(app) as client:
+        resp = await client.post(
+            f"/v1/admin/entries/{in_blue.id}/dismiss-flags", json={"reason": "x"}, headers=ADMIN
+        )
+    assert resp.status_code == 409
+    assert await app.store.get_flag_dismissal(in_blue.id) is None
+    assert (
+        await app.store.list_audit(AuditFilters(action=AuditAction.ENTRY_DISMISS_FLAGS), 10) == []
+    )
+
+
+async def test_dismiss_flags_service_refuses_a_non_admin_itself() -> None:
+    app, _, _, mine, _, _ = await _seed()
+    owner = Credential(user_id="alice", agent_name="alice", access_controlled=True)
+    with pytest.raises(PermissionDenied):
+        await app.services.governance_service.dismiss_flags(owner, mine.id, "it holds")
+    assert await app.store.get_flag_dismissal(mine.id) is None
+
+
+@pytest.mark.parametrize("body", [{}, {"reason": ""}, {"reason": "   "}, {"reason": "x" * 2001}])
+async def test_admin_dismiss_flags_needs_a_reason_within_the_withdraw_cap(body) -> None:
+    app, _, _, _, in_blue, _ = await _seed()
+    async with make_client(app) as client:
+        resp = await client.post(
+            f"/v1/admin/entries/{in_blue.id}/dismiss-flags", json=body, headers=ADMIN
+        )
+    assert resp.status_code == 422
+    assert await app.store.get_flag_dismissal(in_blue.id) is None
 
 
 async def test_admin_restore_of_a_standing_cleanups_memory_points_to_the_undo() -> None:
