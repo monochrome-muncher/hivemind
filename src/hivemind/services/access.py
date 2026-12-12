@@ -28,6 +28,7 @@ from hivemind.domain.access import (
     FleetMerged,
     InvalidAgentStatus,
     KeyKind,
+    RequestReplaced,
     Standing,
     TrustLevel,
     UnknownAgent,
@@ -80,6 +81,7 @@ class RejectSkip(StrEnum):
     ``FLEET_BUSY`` is the retryable one."""
 
     NOT_FOUND = "not_found"
+    REPLACED = "replaced"
     INVALID_STATUS = "invalid_status"
     FLEET_BUSY = "fleet_busy"
 
@@ -236,16 +238,20 @@ class AccessService:
         trust_level: TrustLevel,
         home_fleet_id: str,
         credential: Credential,
+        *,
+        created_at: datetime | None = None,
     ) -> tuple[Agent, str]:
         """Activate a pending or revoked agent and issue its key **once**: (agent, raw_key).
 
         The status flips first and the key is issued last, so a race or failure leaves the agent
         less privileged, never more (ADRs 0028, 0039). ``InvalidAgentStatus`` if already active.
+        ``created_at`` is the registration time the admin saw; another one is ``RequestReplaced``
+        (ADR 0202).
         """
         require_admin(credential)
         await self._require_fleet(home_fleet_id)
         agent = await self._store.activate_agent(
-            name, trust_level=trust_level, home_fleet_id=home_fleet_id
+            name, trust_level=trust_level, home_fleet_id=home_fleet_id, created_at=created_at
         )
         key = await self.require_authenticator().issue_agent_key(name)
         await self._audit(
@@ -507,17 +513,27 @@ class AccessService:
         await authenticator.revoke_agent_key(name)
         await self._audit(credential, AuditAction.AGENT_REVOKE, name, {"from": before.status.value})
 
-    async def reject(self, name: str, credential: Credential) -> None:
+    async def reject(
+        self, name: str, credential: Credential, *, created_at: datetime | None = None
+    ) -> None:
         """Reject a pending registration (ADR 0188): the record is deleted, so the name and any name
         it left in a rename can be registered again. The audit row is the only trace. An
-        activation that won the race stands: ``InvalidAgentStatus``."""
+        activation that won the race stands: ``InvalidAgentStatus``. ``created_at`` is the
+        registration time the admin saw; another one is ``RequestReplaced`` (ADR 0202)."""
         require_admin(credential)
-        agent = await self._store.reject_agent(name)
+        agent = await self._store.reject_agent(name, created_at=created_at)
         detail = {"owner_alias": agent.owner_alias} if agent.owner_alias is not None else None
         await self._audit(credential, AuditAction.AGENT_REJECT, name, detail)
 
-    async def reject_many(self, names: list[str], credential: Credential) -> BulkRejection:
-        """Reject each of ``names`` as ``reject`` does (ADR 0195), one at a time and in order.
+    async def reject_many(
+        self,
+        names: list[str],
+        credential: Credential,
+        *,
+        created_at: Mapping[str, datetime] | None = None,
+    ) -> BulkRejection:
+        """Reject each of ``names`` as ``reject`` does (ADR 0195), one at a time and in order, each
+        with its registration time in ``created_at`` when it has one (ADR 0202).
         A name that cannot be rejected is reported and the rest go on; other failures (the store
         is down) end the call, and a retry finds the names already done as not found.
         ``InvalidInput`` for no names, more than ``MAX_BULK_REJECT_NAMES`` or a name twice."""
@@ -532,9 +548,11 @@ class AccessService:
         skipped: list[SkippedRejection] = []
         for name in names:
             try:
-                await self.reject(name, credential)
+                await self.reject(name, credential, created_at=(created_at or {}).get(name))
             except UnknownAgent:
                 skipped.append(SkippedRejection(name, RejectSkip.NOT_FOUND))
+            except RequestReplaced:
+                skipped.append(SkippedRejection(name, RejectSkip.REPLACED))
             except InvalidAgentStatus:
                 skipped.append(SkippedRejection(name, RejectSkip.INVALID_STATUS))
             except FleetBusy:

@@ -35,10 +35,17 @@ class AgentPort(Protocol):
         ...
 
     async def activate_agent(
-        self, name: str, *, trust_level: TrustLevel, home_fleet_id: str
+        self,
+        name: str,
+        *,
+        trust_level: TrustLevel,
+        home_fleet_id: str,
+        created_at: datetime | None = None,
     ) -> Agent:
         """Atomically flip a pending or revoked agent to ``active`` (ADR 0012, 0028).
 
+        ``created_at``, when given, is the registration time the caller saw: another one is a
+        newer request of the same name, and nothing changes (``RequestReplaced``, ADR 0202).
         ``UnknownAgent``; ``InvalidAgentStatus`` if already ``active``; ``FleetMerged`` (ADR
         0107)."""
         ...
@@ -50,10 +57,11 @@ class AgentPort(Protocol):
         0188)."""
         ...
 
-    async def reject_agent(self, name: str) -> Agent:
+    async def reject_agent(self, name: str, *, created_at: datetime | None = None) -> Agent:
         """Delete a pending agent, returning its record (ADR 0188). It has no key, memories or
         succession; the names it left in a rename are freed with it, so the name can be registered
-        again. Nothing else changes: the audit log keeps its rows. ``UnknownAgent``;
+        again. Nothing else changes: the audit log keeps its rows. ``created_at``, when given, must be
+        the registration time the caller saw (ADR 0202). ``UnknownAgent``; ``RequestReplaced``;
         ``InvalidAgentStatus`` unless ``pending``, so an activation that won the race stands."""
         ...
 

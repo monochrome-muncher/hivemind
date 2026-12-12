@@ -2,7 +2,7 @@
 // Everything API-sourced is rendered with textContent (see core.js).
 
 import {
-  api, guarded, h, LEVELS, hooks, state, toast, openModal, closeModal, typedConfirm, showKeyOnce, fleetName, fmtAgo, fmtTime, fmtNum, plural, levelBadge, statusBadge, loadAgentsAndFleets, pageHead, refreshButton, table, card, link, fetchActivity, fetchMetrics, miniBar, parseHash, viewHref, unavailable, agentHref, ownerHref, optional, fill, fleetHref,
+  api, ApiError, guarded, h, LEVELS, hooks, state, toast, openModal, closeModal, typedConfirm, showKeyOnce, fleetName, fmtAgo, fmtTime, fmtNum, plural, levelBadge, statusBadge, loadAgentsAndFleets, pageHead, refreshButton, table, card, link, fetchActivity, fetchMetrics, miniBar, parseHash, viewHref, unavailable, agentHref, ownerHref, optional, fill, fleetHref,
 } from "./core.js";
 import { cleanupDialog, cleanupsCard } from "./cleanup.js";
 import { retireDialog, successionsCard } from "./retire.js";
@@ -10,6 +10,22 @@ import { menu } from "./menu.js";
 import { pageWindow, pager } from "./pager.js";
 
 // --- shared agent actions --------------------------------------------------------
+
+/**
+ * Run an action on the request the admin is looking at. A newer request filed under the same name
+ * answers 409 request_replaced: close the dialog, say so and reload; resolves undefined then.
+ */
+async function guardedOnRequest(call, onDone) {
+  try {
+    return await guarded(call);
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.code !== "request_replaced") throw err;
+    closeModal();
+    toast(err.message, true);
+    onDone();
+    return undefined;
+  }
+}
 
 function levelSelect(selected) {
   return h("select", { id: "f-level" },
@@ -71,9 +87,9 @@ function activateDialog(agent, onDone) {
         submit: true,
         onClick: async () => {
           const homeFleetId = await fleet.resolve();
-          const result = await guarded(() => api("POST", `admin/agents/${encodeURIComponent(agent.name)}/activate`, {
-            body: { trust_level: Number(level.value), home_fleet_id: homeFleetId },
-          }));
+          const result = await guardedOnRequest(() => api("POST", `admin/agents/${encodeURIComponent(agent.name)}/activate`, {
+            body: { trust_level: Number(level.value), home_fleet_id: homeFleetId, created_at: agent.created_at },
+          }), onDone);
           if (!result) return;
           showKeyOnce(`Agent key for ${agent.name}`, result.key,
             agent.owner_alias ? `Send it to ${agent.owner_alias}. The agent presents it as its MCP key.` : null);
@@ -160,7 +176,10 @@ function rejectDialog(agent, onDone) {
         class: "btn-danger-solid",
         submit: true,
         onClick: async () => {
-          await guarded(() => api("POST", `admin/agents/${encodeURIComponent(agent.name)}/reject`));
+          const reply = await guardedOnRequest(() => api("POST", `admin/agents/${encodeURIComponent(agent.name)}/reject`, {
+            body: { created_at: agent.created_at },
+          }), onDone);
+          if (reply === undefined) return;
           closeModal();
           toast(`${agent.name} rejected`);
           onDone();
@@ -371,12 +390,13 @@ const queueSelection = new Map();
 
 export const clearQueueSelection = () => queueSelection.clear();
 
-/** Reject `names` in calls of at most BULK_REJECT_MAX; a call that fails stops the rest. */
-async function rejectInChunks(names) {
+/** Reject the picked requests (name to created_at) in calls of at most BULK_REJECT_MAX; a call that fails stops the rest. */
+async function rejectInChunks(picked) {
+  const requests = [...picked].map(([name, createdAt]) => ({ name, created_at: createdAt }));
   const outcome = { rejected: [], skipped: [], error: null, signedOut: false };
   try {
-    for (let i = 0; i < names.length; i += BULK_REJECT_MAX) {
-      const reply = await guarded(() => api("POST", "admin/agents/reject", { body: { names: names.slice(i, i + BULK_REJECT_MAX) } }));
+    for (let i = 0; i < requests.length; i += BULK_REJECT_MAX) {
+      const reply = await guarded(() => api("POST", "admin/agents/reject", { body: { requests: requests.slice(i, i + BULK_REJECT_MAX) } }));
       if (!reply) {
         outcome.signedOut = true;
         break;
@@ -392,12 +412,18 @@ async function rejectInChunks(names) {
 
 function rejectionSummary({ rejected, skipped, error }) {
   const busy = skipped.filter((s) => s.code === "fleet_busy").length;
+  const replaced = skipped.filter((s) => s.code === "replaced").length;
+  const notes = [
+    busy ? `${fmtNum(busy)} busy, still selected, press Reject again to retry them` : null,
+    replaced ? `${fmtNum(replaced)} replaced by a newer request with the same name, so left alone` : null,
+  ].filter(Boolean);
   return [`Rejected ${fmtNum(rejected.length)}`,
-    skipped.length ? `${fmtNum(skipped.length)} skipped${busy ? ` (${fmtNum(busy)} busy, still selected, press Reject again to retry them)` : ""}` : null,
+    skipped.length ? `${fmtNum(skipped.length)} skipped${notes.length ? ` (${notes.join("; ")})` : ""}` : null,
     error ? `stopped early: ${error.message}` : null].filter(Boolean).join("; ");
 }
 
-function rejectSelectedDialog(names, onDone) {
+function rejectSelectedDialog(picked, onDone) {
+  const names = [...picked.keys()];
   const confirm = names.length >= TYPED_CONFIRM_FROM
     ? typedConfirm({ id: "rj-confirm", expected: String(names.length), label: `Type the number of requests (${fmtNum(names.length)}) to confirm` })
     : null;
@@ -416,7 +442,7 @@ function rejectSelectedDialog(names, onDone) {
         submit: true,
         onClick: async () => {
           if (confirm) confirm.check();
-          const outcome = await rejectInChunks(names);
+          const outcome = await rejectInChunks(picked);
           if (outcome.signedOut) return;
           // Nothing went through: stay in the dialog with the error, so the admin can retry.
           if (outcome.error && !outcome.rejected.length && !outcome.skipped.length) throw outcome.error;
@@ -447,7 +473,7 @@ export function pendingQueue(refresh) {
   const filter = h("input", { type: "search", placeholder: "Filter by name, owner or note…", "aria-label": "Filter waiting requests" });
   const tbody = h("tbody");
   const headerCheck = h("input", { type: "checkbox" });
-  const rejectButton = h("button", { type: "button", class: "btn btn-sm btn-danger", onclick: () => rejectSelectedDialog([...queueSelection.keys()], refresh) });
+  const rejectButton = h("button", { type: "button", class: "btn btn-sm btn-danger", onclick: () => rejectSelectedDialog(new Map(queueSelection), refresh) });
   const selectedNote = h("span", { class: "muted small" });
   const pagerHolder = h("div");
   let matching = pending;

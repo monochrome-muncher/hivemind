@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from hivemind.api.schemas.common import AgentNameStr, RefStr
 from hivemind.api.schemas.fleets import FleetPhaseOut
@@ -37,10 +37,12 @@ class PortalRegisterRequest(BaseModel):
 class ActivateAgentRequest(BaseModel):
     """Activate a pending agent: set its trust level + home
     fleet; the agent key is issued once. The trust level defaults to
-    `lurker` (1) (SPEC §5.1). Out-of-range values are a 422, not a 500."""
+    `lurker` (1) (SPEC §5.1). Out-of-range values are a 422, not a 500. ``created_at`` is the
+    registration time the admin saw (ADR 0202): a newer request of the same name is a 409."""
 
     trust_level: int = Field(default=1, ge=0, le=3)
     home_fleet_id: RefStr
+    created_at: AwareDatetime | None = None
 
 
 class CreateAgentRequest(BaseModel):
@@ -72,16 +74,51 @@ class RenameAgentRequest(BaseModel):
     name: str
 
 
-class RejectAgentsRequest(BaseModel):
-    """``POST /v1/admin/agents/reject`` (ADR 0195): the pending agents to reject. A stored name
-    is checked as the path of the single route is, so a legacy name stays rejectable."""
+class RejectAgentRequest(BaseModel):
+    """The optional body of ``POST /v1/admin/agents/{name}/reject`` (ADR 0202): the registration
+    time the admin saw."""
 
-    names: list[AgentNameStr] = Field(min_length=1, max_length=MAX_BULK_REJECT_NAMES)
+    created_at: AwareDatetime | None = None
+
+
+class KeyRequestRef(BaseModel):
+    """One pending registration an admin saw: its name and registration time (ADR 0202)."""
+
+    name: AgentNameStr
+    created_at: AwareDatetime
+
+
+class RejectAgentsRequest(BaseModel):
+    """``POST /v1/admin/agents/reject`` (ADR 0195): the pending agents to reject, as ``names`` or
+    as ``requests`` that also say which registration the admin saw (ADR 0202); exactly one of the
+    two. A stored name is checked as the path of the single route is, so a legacy name stays
+    rejectable."""
+
+    names: list[AgentNameStr] | None = Field(
+        default=None, min_length=1, max_length=MAX_BULK_REJECT_NAMES
+    )
+    requests: list[KeyRequestRef] | None = Field(
+        default=None, min_length=1, max_length=MAX_BULK_REJECT_NAMES
+    )
+
+    @model_validator(mode="after")
+    def _exactly_one_list(self) -> RejectAgentsRequest:
+        if (self.names is None) == (self.requests is None):
+            raise ValueError("give exactly one of names and requests")
+        return self
+
+    def target_names(self) -> list[str]:
+        if self.requests is not None:
+            return [r.name for r in self.requests]
+        return list(self.names or [])
+
+    def seen_created_at(self) -> dict[str, datetime]:
+        return {r.name: r.created_at for r in self.requests or []}
 
 
 class SkippedRejectionOut(BaseModel):
     name: str
-    code: Literal["not_found", "invalid_status", "fleet_busy"]
+    code: Literal["not_found", "replaced", "invalid_status", "fleet_busy"]
 
 
 class RejectedAgentsOut(BaseModel):

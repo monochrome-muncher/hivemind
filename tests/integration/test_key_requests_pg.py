@@ -35,8 +35,14 @@ class World:
     async def request(self, **overrides: str) -> httpx.Response:
         return await self.client.post("/v1/portal/register", json={**REQUEST, **overrides})
 
-    async def reject(self, name: str) -> httpx.Response:
-        return await self.client.post(f"/v1/admin/agents/{name}/reject", headers=self.admin)
+    async def reject(self, name: str, **body: str) -> httpx.Response:
+        return await self.client.post(
+            f"/v1/admin/agents/{name}/reject", json=body or None, headers=self.admin
+        )
+
+    async def registered_at(self, name: str) -> str:
+        listed = await self.client.get("/v1/admin/agents", headers=self.admin)
+        return next(a["created_at"] for a in listed.json() if a["name"] == name)
 
     async def audit(self, action: str) -> list[dict]:
         rows = await fetch_rows(
@@ -349,3 +355,60 @@ async def test_the_keys_cli_refuses_to_reject_an_active_agent_or_an_unknown_one(
         await keys_cli._reject(world.dsn, "nobody", actor="ops")
     assert len(await fetch_rows(world.dsn, "SELECT 1 FROM agents")) == 1
     assert await world.audit("agent.reject") == []
+
+
+async def test_an_admin_action_on_a_replaced_request_never_touches_the_new_one(
+    world: World,
+) -> None:
+    """ADR 0202: a stale list names the old request; the same name asked again is a new one."""
+    await world.request()
+    seen = await world.registered_at("billing-bot")
+    assert (await world.reject("billing-bot", created_at=seen)).status_code == 200
+    await world.request(owner_alias="Mallory")
+    assert await world.registered_at("billing-bot") != seen
+
+    rejected = await world.reject("billing-bot", created_at=seen)
+    activated = await world.client.post(
+        "/v1/admin/agents/billing-bot/activate",
+        json={"home_fleet_id": world.fleet, "created_at": seen},
+        headers=world.admin,
+    )
+    bulk = await world.client.post(
+        "/v1/admin/agents/reject",
+        json={"requests": [{"name": "billing-bot", "created_at": seen}]},
+        headers=world.admin,
+    )
+
+    for refused in (rejected, activated):
+        assert refused.status_code == 409
+        assert refused.json()["error"]["code"] == "request_replaced"
+    assert bulk.json() == {
+        "rejected": [],
+        "skipped": [{"name": "billing-bot", "code": "replaced"}],
+    }
+    listed = await world.client.get("/v1/admin/agents", headers=world.admin)
+    assert [(a["name"], a["status"], a["owner_alias"]) for a in listed.json()] == [
+        ("billing-bot", "pending", "Mallory")
+    ]
+    assert len(await world.audit("agent.reject")) == 1
+
+
+async def test_the_registration_time_seen_rejects_and_activates_that_request(
+    world: World,
+) -> None:
+    await world.request()
+    await world.request(name="pay-bot")
+    pay_seen = await world.registered_at("pay-bot")
+    activated = await world.client.post(
+        "/v1/admin/agents/pay-bot/activate",
+        json={"home_fleet_id": world.fleet, "created_at": pay_seen},
+        headers=world.admin,
+    )
+    assert activated.status_code == 200, activated.text
+    seen = await world.registered_at("billing-bot")
+    bulk = await world.client.post(
+        "/v1/admin/agents/reject",
+        json={"requests": [{"name": "billing-bot", "created_at": seen}]},
+        headers=world.admin,
+    )
+    assert bulk.json() == {"rejected": ["billing-bot"], "skipped": []}
