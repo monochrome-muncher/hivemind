@@ -20,6 +20,7 @@ from hivemind.domain.access import (
     FleetExists,
     FleetMerged,
     InvalidAgentStatus,
+    RequestReplaced,
     UnknownAgent,
     UnknownFleet,
     UnknownSearchAgent,
@@ -77,6 +78,7 @@ ERROR_ANSWERS: Final[dict[type[Exception], tuple[int, str]]] = {
     SuccessionRefused: (409, "succession_refused"),
     OffboardChanged: (409, "offboard_changed"),  # ADR 0135
     InvalidAgentStatus: (409, "invalid_status"),
+    RequestReplaced: (409, "request_replaced"),  # ADR 0202
     AgentNotActive: (409, "agent_not_active"),  # ADR 0136
     AgentRetired: (409, "agent_retired"),  # ADR 0113
     NameTaken: (409, "name_conflict"),

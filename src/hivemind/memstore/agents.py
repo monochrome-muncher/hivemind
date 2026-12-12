@@ -12,12 +12,18 @@ from hivemind.domain.access import (
     Agent,
     AgentStatus,
     InvalidAgentStatus,
+    RequestReplaced,
     TrustLevel,
     UnknownAgent,
 )
 from hivemind.domain.agent_role import AgentRole
 from hivemind.domain.succession import AgentRetired
 from hivemind.memstore.state import MemoryState
+
+
+def _refuse_replaced(agent: Agent, created_at: datetime | None) -> None:
+    if created_at is not None and agent.created_at != created_at:
+        raise RequestReplaced(agent.name)
 
 
 class AgentStore(MemoryState):
@@ -85,11 +91,17 @@ class AgentStore(MemoryState):
             self._key_last_used[name] = at
 
     async def activate_agent(
-        self, name: str, *, trust_level: TrustLevel, home_fleet_id: str
+        self,
+        name: str,
+        *,
+        trust_level: TrustLevel,
+        home_fleet_id: str,
+        created_at: datetime | None = None,
     ) -> Agent:
         """Activate a pending or revoked agent: set trust level + home
         fleet, flip to ``active`` (ADRs 0012, 0028). ``UnknownAgent`` if
-        unknown; ``InvalidAgentStatus`` if already ``active``."""
+        unknown; ``RequestReplaced`` if ``created_at`` is not the agent's (ADR 0202);
+        ``InvalidAgentStatus`` if already ``active``."""
         with self._lock:
             self._refuse_merged(home_fleet_id)
             agent = self._agents.get(name)
@@ -97,6 +109,7 @@ class AgentStore(MemoryState):
                 raise UnknownAgent(f"unknown agent: {name}")
             if (standing := self._successions.get(name)) is not None:
                 raise AgentRetired(name, standing.successor)  # ADR 0113
+            _refuse_replaced(agent, created_at)
             if agent.status not in ACTIVATABLE:
                 raise InvalidAgentStatus(name, agent.status, "activate")
             activated = replace(
@@ -124,13 +137,15 @@ class AgentStore(MemoryState):
             self._agents[name] = revoked
             return revoked
 
-    async def reject_agent(self, name: str) -> Agent:
+    async def reject_agent(self, name: str, *, created_at: datetime | None = None) -> Agent:
         """Delete a pending agent and the names it left, freeing them (ADR 0188).
-        ``UnknownAgent`` if unknown; ``InvalidAgentStatus`` if not pending."""
+        ``UnknownAgent`` if unknown; ``RequestReplaced`` if ``created_at`` is not the agent's (ADR
+        0202); ``InvalidAgentStatus`` if not pending."""
         with self._lock:
             agent = self._agents.get(name)
             if agent is None:
                 raise UnknownAgent(f"unknown agent: {name}")
+            _refuse_replaced(agent, created_at)
             if agent.status not in REJECTABLE:
                 raise InvalidAgentStatus(name, agent.status, "reject")
             return self._delete_pending(name)

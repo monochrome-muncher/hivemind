@@ -716,6 +716,10 @@ def test_a_pending_agent_is_rejected_through_the_reject_route_and_shows_its_note
     assert "/reject`" in reject_dialog and "/revoke`" not in reject_dialog
     assert "/revoke`" in revoke_dialog and "/reject`" not in revoke_dialog
     assert "the name becomes free" in agents
+    activate_dialog = agents.split("function activateDialog", 1)[1].split("\n}\n", 1)[0]
+    assert "created_at: agent.created_at" in activate_dialog
+    assert "created_at: agent.created_at" in reject_dialog
+    assert 'err.code !== "request_replaced"' in agents
     assert "stays reserved — it cannot be registered again" not in agents
     assert "agent.note" in agents.split("export function pendingQueue", 1)[1]
     assert "agent.note" in (STATIC_DIR / "agent.js").read_text()
@@ -770,7 +774,7 @@ def test_the_waiting_queue_rejects_in_bulk_over_every_page_of_what_the_filter_ma
     agents = (STATIC_DIR / "agents.js").read_text()
     queue = agents.split("export function pendingQueue", 1)[1].split("\n// --- agents ---", 1)[0]
     assert 'api("POST", "admin/agents/reject"' in agents
-    assert "BULK_REJECT_MAX = 100" in agents and "names.slice(i, i + BULK_REJECT_MAX)" in agents
+    assert "BULK_REJECT_MAX = 100" in agents and "requests.slice(i, i + BULK_REJECT_MAX)" in agents
     matcher = agents.split("const matchesRequest", 1)[1].split("\n", 1)[0]
     assert "agent.name" in matcher and "agent.owner_alias" in matcher and "agent.note" in matcher
     # The header checkbox acts on everything the filter matches, not on the page, and says so.
@@ -784,6 +788,9 @@ def test_the_waiting_queue_rejects_in_bulk_over_every_page_of_what_the_filter_ma
         "pendingSince.get(name) !== createdAt" in queue and "queueSelection.delete(name)" in queue
     )
     assert "queueSelection.set(agent.name, agent.created_at)" in queue
+    # What is sent is the request the admin picked, not just its name (ADR 0202).
+    assert "({ name, created_at: createdAt })" in agents and "{ names:" not in agents
+    assert 's.code === "replaced"' in agents
     # Signing out forgets the picks and a signed-out rejection says nothing more.
     assert "clearQueueSelection()" in (STATIC_DIR / "admin.js").read_text()
     assert "if (outcome.signedOut) return;" in agents

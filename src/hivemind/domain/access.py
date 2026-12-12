@@ -134,6 +134,18 @@ class InvalidAgentStatus(Exception):
         self.verb = verb
 
 
+class RequestReplaced(Exception):
+    """An admin acted on a key request that a newer one with the same name has replaced (409
+    ``request_replaced``, ADR 0202): the registration time the admin saw is not the agent's."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f"the key request of agent {name!r} was replaced by a newer one with the same name; "
+            "reload the list"
+        )
+        self.name = name
+
+
 class AgentNotActive(InvalidAgentStatus):
     """The admin search named an agent that cannot search: pending or revoked (409
     ``agent_not_active``, ADR 0136)."""
@@ -361,6 +373,7 @@ __all__ = [
     "FleetMerged",
     "InvalidAgentStatus",
     "KeyLocked",
+    "RequestReplaced",
     "Standing",
     "StoreUnavailable",
     "TrustLevel",
