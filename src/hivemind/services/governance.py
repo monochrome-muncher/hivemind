@@ -60,8 +60,8 @@ class GovernanceService:
         self._store = store
         self._pins = pins
         self._clock = clock
-        # Run after a withdrawal, restore, move to self, dismissal or redaction; a failing hook never fails
-        # the call.
+        # Run after a withdrawal, restore, move to self, dismissal or redaction; a failing hook
+        # never fails the call.
         self.on_change: list[Callable[[], None]] = []
 
     def _changed(self) -> None:

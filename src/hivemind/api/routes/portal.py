@@ -283,7 +283,7 @@ async def portal_fleet_flagged(
     0198), oldest flag first; ``older_than_days`` keeps entries first flagged more than that many
     days ago. Any trust level may read it; acting stays with the memory's own rules. Empty when
     the key has no home fleet or reads nothing (level 0). Cached for a minute; ``fresh`` reads
-    past the cache (ADR 0202)."""
+    past the cache (ADR 0204)."""
     items = await app.services.feedback_service.fleet_flag_backlog(
         credential,
         older_than=timedelta(days=older_than_days),
@@ -394,7 +394,7 @@ async def portal_near_copies(
     can read both the new write and the earlier entry it echoes; the rest
     are left out, not masked. Any trust level above dormant may read; none
     without a home fleet. Agent keys only. Cached for a minute; ``fresh``
-    reads past the cache (ADR 0202)."""
+    reads past the cache (ADR 0204)."""
     items = await app.services.metrics_service.home_fleet_near_copies(
         credential.visibility(), limit=limit, offset=offset, fresh=fresh
     )

@@ -1,5 +1,5 @@
 """The portal's fleet flag backlog and near-copy list are cached per reader for a minute (ADR
-0202): a reload reuses the answer, ``fresh`` reads past it, a withdrawal, restore, move or "Keep
+0204): a reload reuses the answer, ``fresh`` reads past it, a withdrawal, restore, move or "Keep
 it" drops it, and one reader's answer never reaches another."""
 
 from __future__ import annotations

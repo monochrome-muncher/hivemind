@@ -13,7 +13,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 
 DEFAULT_MAX_SIZE = 256
-# The portal's fleet flag backlog and near-copy list (ADR 0202).
+# The portal's fleet flag backlog and near-copy list (ADR 0204).
 FLEET_LIST_TTL = 60.0
 
 
