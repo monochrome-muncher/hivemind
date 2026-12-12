@@ -1566,6 +1566,111 @@
           "mode": "multi"
         }
       }
+    },
+    {
+      "type": "timeseries",
+      "title": "Entries written per day, by scope",
+      "id": 37,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "New entries in each scope per bar (one day, or longer on wide time ranges), from the pool-wide count. Moving fleet memories to self shows as self writes.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 94
+      },
+      "interval": "1d",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "clamp_min(max by (scope) (hivemind_entries_by_scope{namespace=~\"$namespace\"}) - (max by (scope) (hivemind_entries_by_scope{namespace=~\"$namespace\"} offset $__interval) or 0 * max by (scope) (hivemind_entries_by_scope{namespace=~\"$namespace\"})), 0)",
+          "legendFormat": "{{scope}}",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Share of writes, by scope",
+      "id": 38,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Each scope's share of the entries written in that bar, to see whether writing moves toward fleet and org (ADR 0184). Days with few writes swing widely; days with none show no bar.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 94
+      },
+      "interval": "1d",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "clamp_min(max by (scope) (hivemind_entries_by_scope{namespace=~\"$namespace\"}) - (max by (scope) (hivemind_entries_by_scope{namespace=~\"$namespace\"} offset $__interval) or 0 * max by (scope) (hivemind_entries_by_scope{namespace=~\"$namespace\"})), 0) / ignoring (scope) group_left () (sum(clamp_min(max by (scope) (hivemind_entries_by_scope{namespace=~\"$namespace\"}) - (max by (scope) (hivemind_entries_by_scope{namespace=~\"$namespace\"} offset $__interval) or 0 * max by (scope) (hivemind_entries_by_scope{namespace=~\"$namespace\"})), 0)) > 0)",
+          "legendFormat": "{{scope}}",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
     }
   ]
 }

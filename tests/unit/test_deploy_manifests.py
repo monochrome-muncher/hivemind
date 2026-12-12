@@ -913,6 +913,22 @@ def test_grafana_dashboard_ships_with_the_monitoring_tree() -> None:
     )
     # Unverified memories (ADR 0156) have a per-fleet panel, as on the admin Health page.
     assert any("hivemind_health_fleet_unverified" in e for e in exprs)
+    # Writes per scope (ADR 0184 steering) are drawn as bars from the pool-wide count, one bar per
+    # day or longer, counted against the previous bar and never below zero.
+    by_scope = [p for p in dashboard["panels"] if "hivemind_entries_by_scope" in str(p)]
+    assert sorted(p["fieldConfig"]["defaults"]["unit"] for p in by_scope) == [
+        "percentunit",
+        "short",
+    ]
+    for panel in by_scope:
+        assert panel["fieldConfig"]["defaults"]["custom"]["drawStyle"] == "bars"
+        assert panel["fieldConfig"]["defaults"]["custom"]["stacking"]["mode"] == "normal"
+        assert panel["interval"] == "1d"
+        (target,) = panel["targets"]
+        assert target["expr"].startswith("clamp_min(max by (scope) (")
+        assert "offset $__interval" in target["expr"]
+        if panel["fieldConfig"]["defaults"]["unit"] == "percentunit":
+            assert "group_left () (sum(clamp_min(" in target["expr"]
     # The pool-wide counters repeat on every api replica: never summed raw.
     for e in exprs:
         if "hivemind_searches" in e:
