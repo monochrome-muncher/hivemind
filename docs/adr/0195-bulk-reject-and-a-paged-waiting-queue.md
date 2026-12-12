@@ -1,5 +1,7 @@
 # Reject key requests in bulk, and page the waiting queue
 
+> Amended by [ADR 0202](0202-key-request-actions-target-one-request.md): bulk reject also takes `requests` of name and `created_at`.
+
 Builds on [ADR 0188](0188-request-an-agent-key-from-the-portal-and-rejecting-frees-the-name.md) (the key-less request and the reject verb) and [ADR 0189](0189-a-rejection-also-leaves-fleet-merge-records.md) (what a rejection removes). Changes nothing they decided.
 
 Status: Accepted.
