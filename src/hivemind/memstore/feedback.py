@@ -307,3 +307,13 @@ class FeedbackStore(MemoryState):
             return None
         with self._lock:
             return self._flag_dismissals.get(str(uuid.UUID(entry_id)))
+
+    async def undo_flag_dismissal(self, entry_id: str, at: datetime) -> FlagDismissal | None:
+        if not is_valid_uuid(entry_id):
+            return None
+        key = str(uuid.UUID(entry_id))
+        with self._lock:
+            dismissal = self._flag_dismissals.get(key)
+            if dismissal is None or dismissal.dismissed_at != at:
+                return None
+            return self._flag_dismissals.pop(key)

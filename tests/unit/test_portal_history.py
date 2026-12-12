@@ -724,3 +724,25 @@ async def test_a_successors_keeping_reads_for_the_predecessor_without_its_words(
     )
     mine = {r["reason"]: r for r in await _history(app)}
     assert mine["still holds"]["summary"] == "Kept a memory inherited from old despite its flags"
+
+
+async def test_undoing_a_keep_reads_only_for_the_agent_that_undid_it() -> None:
+    """Carol undid keeping her own memory, pat undid keeping carol's (ADR 0203): each reads its
+    own row; carol, the author, does not read pat's (undos are not author-subject rows)."""
+    app, blue, _red = await _seed()
+    own = await _entry(app, "carol note", scope="fleet", fleet_id=blue.id)
+    theirs = await _entry(app, "carol note two", scope="fleet", fleet_id=blue.id)
+    detail = {
+        "author": "carol",
+        "reason": "the flag is right",
+        "dismissed_at": "2026-12-01T00:00:00+00:00",
+        "dismissed_reason": "it holds",
+    }
+    undo = AuditAction.ENTRY_UNDO_DISMISS_FLAGS
+    await _row(app, ActorKind.AGENT_KEY, "carol", undo, own.id, {**detail, "via": "portal"})
+    await _row(app, ActorKind.AGENT_KEY, "pat", undo, theirs.id, {**detail, "via": "fleet"})
+    (carol_row,) = await _history(app, CAROL)
+    assert carol_row["summary"] == "Undid keeping a memory despite its flags"
+    assert (carol_row["reason"], carol_row["entry_id"]) == ("the flag is right", own.id)
+    (pat_row,) = await _history(app, PAT)
+    assert pat_row["summary"] == "Undid keeping a memory by another agent despite its flags"

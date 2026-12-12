@@ -144,3 +144,10 @@ class FeedbackPort(Protocol):
     async def get_flag_dismissal(self, entry_id: str) -> FlagDismissal | None:
         """The entry's latest dismissal, or ``None`` (also for a malformed id)."""
         ...
+
+    async def undo_flag_dismissal(self, entry_id: str, at: datetime) -> FlagDismissal | None:
+        """Remove the entry's dismissal if it was made at ``at``, the one the caller saw, so a newer
+        dismissal is never undone by a stale click; the flags it covered stand again. Returns the
+        removed dismissal, or ``None`` when there is none, it was made at another time or the id is
+        malformed."""
+        ...

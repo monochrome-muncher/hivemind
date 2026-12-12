@@ -489,7 +489,10 @@ curl -s -H "X-API-Key: $ADMIN_KEY" \
   `{author, reason, flags}`); an agent keeping a memory from the portal writes
   the same row with `via: "portal"` or `"fleet"` and no daily cap (ADR 0197,
   migration `0041`, an index only, no rows to discard). Rolling back `0040` deletes those rows (it needs
-  `--discard-audit-rows`). (ADR 0193, migration `0040`.)
+  `--discard-audit-rows`). (ADR 0193, migration `0040`.) Undoing one writes
+  `entry.undo_dismiss_flags` (detail `{author, reason, dismissed_at,
+  dismissed_reason}`, plus `via` from the portal); rolling back `0042`
+  deletes those rows (it needs `--discard-audit-rows`). (ADR 0203.)
 - **Moves to self are audited.** Moving a fleet memory to `self` from the
   admin panel or the portal writes `entry.move_to_self` (target: the entry
   id, detail `{author, fleet_id, reason, earlier_versions}`, with
@@ -622,6 +625,14 @@ kept in the audit log as `entry.dismiss_flags` (target: the entry id, detail
 memory can be kept; the call answers 409 otherwise. Rolling back `0040` drops
 the dismissals (the flags are back in the backlog) and deletes those audit
 rows (it needs `--discard-audit-rows`).
+
+If a memory was kept by mistake, press **Undo…** next to the dismissal in the
+drawer (it asks for a reason), or call
+`POST /v1/admin/entries/{id}/undo-dismiss-flags` with
+`{"reason": "...", "at": "<flags_dismissed.at>"}` (ADR 0203). The flags it
+covered are back in the backlog and the health counts. The call answers 409
+when the memory has no dismissal from that time (someone undid or replaced it
+since; reload and look again) or the memory is not active.
 
 ## 5. Disaster recovery
 

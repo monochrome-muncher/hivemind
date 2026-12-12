@@ -161,6 +161,8 @@ configureDrawer({
   canMoveToSelf: isMine,
   dismissFlags: (id, reason) => guarded(() => api("POST", `portal/entries/${encodeURIComponent(id)}/dismiss-flags`, { body: { reason } })),
   canDismissFlags: canCare,
+  undoDismissFlags: (id, reason, at) => guarded(() => api("POST", `portal/entries/${encodeURIComponent(id)}/undo-dismiss-flags`, { body: { reason, at } })),
+  fetchFlagDismissal: (id) => guarded(() => api("GET", `portal/entries/${encodeURIComponent(id)}/flag-dismissal`)),
   moveToSelf: (id, reason) => guarded(() => api("POST", `portal/entries/${encodeURIComponent(id)}/move-to-self`, { body: { reason } })),
   pinStatus: pinStatus,
   pinEntry: (id) => guarded(() => api("PUT", `portal/entries/${encodeURIComponent(id)}/pin`)),
