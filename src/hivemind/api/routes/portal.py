@@ -277,16 +277,19 @@ async def portal_fleet_flagged(
     older_than_days: FlagAgeDays = 0,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
+    fresh: bool = False,
 ) -> list[FlaggedEntryOut]:
     """The flag backlog of the key's home fleet's ``fleet`` memories, whoever wrote them (ADR
     0198), oldest flag first; ``older_than_days`` keeps entries first flagged more than that many
     days ago. Any trust level may read it; acting stays with the memory's own rules. Empty when
-    the key has no home fleet or reads nothing (level 0)."""
+    the key has no home fleet or reads nothing (level 0). Cached for a minute; ``fresh`` reads
+    past the cache (ADR 0202)."""
     items = await app.services.feedback_service.fleet_flag_backlog(
         credential,
         older_than=timedelta(days=older_than_days),
         limit=limit,
         offset=offset,
+        fresh=fresh,
     )
     return [_portal_flagged_row(i) for i in items]
 
@@ -384,14 +387,16 @@ async def portal_near_copies(
     app: AppDep,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_PAGE_LIMIT,
     offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
+    fresh: bool = False,
 ) -> list[NearCopyOut]:
     """The near copies behind the echo rate (ADR 0173) written in the key's
     home fleet, newest first (ADR 0199). A row is listed only when the key
     can read both the new write and the earlier entry it echoes; the rest
     are left out, not masked. Any trust level above dormant may read; none
-    without a home fleet. Agent keys only."""
+    without a home fleet. Agent keys only. Cached for a minute; ``fresh``
+    reads past the cache (ADR 0202)."""
     items = await app.services.metrics_service.home_fleet_near_copies(
-        credential.visibility(), limit=limit, offset=offset
+        credential.visibility(), limit=limit, offset=offset, fresh=fresh
     )
     return [NearCopyOut.from_near_copy(i) for i in items]
 

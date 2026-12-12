@@ -1,5 +1,7 @@
 # The portal lists the home fleet's flagged memories
 
+> **Amended by [ADR 0202](0202-the-portal-fleet-lists-are-cached-per-reader.md):** the backlog is now cached per reader for 60 seconds; `fresh=true` reads past it.
+
 Amends [ADR 0115](0115-portal-needs-attention.md) (the Needs attention page lists only the caller's own and
 inherited memories). Builds on [ADR 0093](0093-admin-flag-backlog.md) (the flag backlog),
 [ADR 0196](0196-privileged-agents-withdraw-fleet-memories-from-the-portal.md) and
