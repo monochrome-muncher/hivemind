@@ -18,6 +18,7 @@ from hivemind.domain.access import (
     AgentStatus,
     FleetBusy,
     InvalidAgentStatus,
+    RequestReplaced,
     TrustLevel,
     UnknownAgent,
 )
@@ -216,6 +217,70 @@ async def test_reject_refuses_an_active_or_revoked_agent_and_an_unknown_name(
         assert await store.get_agent(name) is not None
     with pytest.raises(UnknownAgent, match="unknown agent: ghost"):
         await store.reject_agent("ghost")
+
+
+async def test_reject_with_the_registration_time_seen_deletes_that_request(
+    adapter: Adapter,
+) -> None:
+    """ADR 0202."""
+    store = adapter.store
+    seen = (await store.register_agent("bot")).created_at
+    rejected = await store.reject_agent("bot", created_at=seen)
+    assert rejected.name == "bot"
+    assert await store.get_agent("bot") is None
+
+
+async def test_reject_with_a_stale_registration_time_changes_nothing(adapter: Adapter) -> None:
+    store = adapter.store
+    stale = (await store.register_agent("bot")).created_at
+    await store.reject_agent("bot")
+    newer = await store.register_agent("bot", "mallory")
+    with pytest.raises(RequestReplaced, match="newer one"):
+        await store.reject_agent("bot", created_at=stale)
+    assert await store.get_agent("bot") == newer
+
+
+async def test_a_stale_registration_time_reports_replaced_before_the_status(
+    adapter: Adapter,
+) -> None:
+    store = adapter.store
+    fleet = await store.create_fleet("blue")
+    stale = (await store.register_agent("bot")).created_at
+    await store.reject_agent("bot")
+    await store.register_agent("bot")
+    with pytest.raises(RequestReplaced):
+        await store.reject_agent("bot", created_at=stale)
+    await _agent_in(adapter, "live", fleet.id)
+    live_seen = (await store.get_agent("live")).created_at  # type: ignore[union-attr]
+    with pytest.raises(InvalidAgentStatus, match="reject"):
+        await store.reject_agent("live", created_at=live_seen)
+    with pytest.raises(UnknownAgent):
+        await store.reject_agent("ghost", created_at=stale)
+
+
+async def test_activate_with_the_registration_time_seen_activates_that_request(
+    adapter: Adapter,
+) -> None:
+    store = adapter.store
+    fleet = await store.create_fleet("blue")
+    seen = (await store.register_agent("bot")).created_at
+    active = await store.activate_agent(
+        "bot", trust_level=TrustLevel.LURKER, home_fleet_id=fleet.id, created_at=seen
+    )
+    assert active.status is AgentStatus.ACTIVE
+
+
+async def test_activate_with_a_stale_registration_time_changes_nothing(adapter: Adapter) -> None:
+    store = adapter.store
+    fleet = await store.create_fleet("blue")
+    stale = (await store.register_agent("bot")).created_at
+    await store.reject_agent("bot")
+    newer = await store.register_agent("bot")
+    with pytest.raises(RequestReplaced):
+        await store.activate_agent(
+            "bot", trust_level=TrustLevel.LURKER, home_fleet_id=fleet.id, created_at=stale
+        )
+    assert await store.get_agent("bot") == newer
 
 
 async def test_set_agent_owner_alias_returns_before_and_after(adapter: Adapter) -> None:

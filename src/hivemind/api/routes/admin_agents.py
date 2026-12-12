@@ -24,6 +24,7 @@ from hivemind.api.schemas import (
     KeyIssuedOut,
     OffboardingOut,
     OffboardRequest,
+    RejectAgentRequest,
     RejectAgentsRequest,
     RejectedAgentsOut,
     RenameAgentRequest,
@@ -76,13 +77,16 @@ async def activate_agent(
 ) -> KeyIssuedOut:
     """Activate a pending agent (admin-gated, ADR 0012): set trust
     level + home fleet, flip to ``active``, and issue the agent key
-    **once** (returned here, never stored again).
+    **once** (returned here, never stored again). With ``created_at``, the
+    registration time the admin saw, a newer request of the same name is a
+    409 ``request_replaced`` (ADR 0202).
     """
     _agent, key = await app.services.access_service.activate(
         name,
         TrustLevel(payload.trust_level),
         payload.home_fleet_id,
         credential,
+        created_at=payload.created_at,
     )
     return KeyIssuedOut(key=key)
 
@@ -182,12 +186,19 @@ async def revoke_agent(name: NameParam, credential: CredentialDep, app: AppDep) 
 
 
 @router.post("/admin/agents/{name}/reject")
-async def reject_agent(name: NameParam, credential: CredentialDep, app: AppDep) -> None:
+async def reject_agent(
+    name: NameParam,
+    credential: CredentialDep,
+    app: AppDep,
+    payload: RejectAgentRequest | None = None,
+) -> None:
     """Reject a pending registration (admin-gated, audited ``agent.reject``,
     ADR 0188): the record is deleted, so the name can be registered
-    again. 404 for an unknown name, 409 ``invalid_status`` unless the
-    agent is pending (an activation that won the race stands)."""
-    await app.services.access_service.reject(name, credential)
+    again. 404 for an unknown name, 409 ``request_replaced`` when the optional
+    body's ``created_at`` is not the agent's (ADR 0202), 409 ``invalid_status``
+    unless the agent is pending (an activation that won the race stands)."""
+    created_at = payload.created_at if payload is not None else None
+    await app.services.access_service.reject(name, credential, created_at=created_at)
 
 
 @router.post("/admin/agents/reject", response_model=RejectedAgentsOut)
@@ -196,10 +207,13 @@ async def reject_agents(
 ) -> RejectedAgentsOut:
     """Reject up to 100 pending registrations in one call (admin-gated, ADR 0195), each exactly as
     ``POST /v1/admin/agents/{name}/reject`` does, with its own ``agent.reject`` audit row. Answers
-    200 with ``rejected`` and ``skipped`` (``not_found``, ``invalid_status``, or the retryable
-    ``fleet_busy``); one name failing does not stop the others. 422 for no names, more than 100
-    or a repeated name."""
-    result = await app.services.access_service.reject_many(payload.names, credential)
+    200 with ``rejected`` and ``skipped`` (``not_found``, ``replaced``, ``invalid_status``, or the
+    retryable ``fleet_busy``); one name failing does not stop the others. Give ``names``, or
+    ``requests`` of name and ``created_at`` to reject only the registrations the admin saw (ADR
+    0202). 422 for neither or both, no names, more than 100 or a repeated name."""
+    result = await app.services.access_service.reject_many(
+        payload.target_names(), credential, created_at=payload.seen_created_at()
+    )
     return RejectedAgentsOut.from_result(result)
 
 

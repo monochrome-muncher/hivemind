@@ -13,6 +13,7 @@ from hivemind.domain.access import (
     AgentStatus,
     FleetBusy,
     InvalidAgentStatus,
+    RequestReplaced,
     TrustLevel,
     UnknownAgent,
 )
@@ -64,10 +65,12 @@ AGENT_KEY_LAST_USED = (
     "SELECT last_used_at FROM credentials WHERE kind = 'agent' AND agent_name = $1"
 )
 
-# ADR 0028: the status guard is in the WHERE, so check-and-flip is one atomic statement.
+# ADR 0028: the status guard is in the WHERE, so check-and-flip is one atomic statement. So is the
+# registration time the admin saw ($4, ADR 0202): a newer request of the same name is not it.
 ACTIVATE_AGENT = (
     "UPDATE agents SET status = 'active', trust_level = $2, home_fleet_id = $3, "
-    "activated_at = now() WHERE name = $1 AND status IN ('pending', 'revoked') RETURNING *"
+    "activated_at = now() WHERE name = $1 AND status IN ('pending', 'revoked') "
+    "AND ($4::timestamptz IS NULL OR created_at = $4) RETURNING *"
 )
 
 REVOKE_AGENT = (
@@ -76,7 +79,11 @@ REVOKE_AGENT = (
 
 # ADR 0188: the status guard is in the WHERE, so a racing activation wins cleanly. A pending agent
 # has no key, no memories and no succession; `reject_pending` clears what else names it.
-REJECT_AGENT = "DELETE FROM agents WHERE name = $1 AND status = 'pending' RETURNING *"
+# ADR 0202: ``$2`` is the registration time the admin saw, when it knows it.
+REJECT_AGENT = (
+    "DELETE FROM agents WHERE name = $1 AND status = 'pending' "
+    "AND ($2::timestamptz IS NULL OR created_at = $2) RETURNING *"
+)
 
 FORGET_FORMER_NAMES_OF = "DELETE FROM agent_former_names WHERE agent = $1"
 
@@ -105,13 +112,15 @@ def _reject_contention() -> AbstractContextManager[None]:
     )
 
 
-async def reject_pending(conn: asyncpg.Connection, name: str) -> asyncpg.Record | None:
+async def reject_pending(
+    conn: asyncpg.Connection, name: str, created_at: datetime | None = None
+) -> asyncpg.Record | None:
     """Delete a pending agent with any stale key row, the names it left and its place in fleet
     merge records (ADRs 0188, 0189), so a freed name never inherits a credential or a merge's undo.
-    ``None`` when ``name`` is not pending; ``FleetBusy`` on lock contention. The caller holds the
-    agent's row or its name lock."""
+    ``None`` when ``name`` is not pending, or not the registration made at ``created_at``;
+    ``FleetBusy`` on lock contention. The caller holds the agent's row or its name lock."""
     with _reject_contention():
-        row = await conn.fetchrow(REJECT_AGENT, name)
+        row = await conn.fetchrow(REJECT_AGENT, name, created_at)
         if row is not None:
             await conn.execute(DELETE_AGENT_KEYS, name)
             await conn.execute(FORGET_FORMER_NAMES_OF, name)
@@ -159,10 +168,15 @@ class AgentStore(PgConnections):
         return last_used
 
     async def activate_agent(
-        self, name: str, *, trust_level: TrustLevel, home_fleet_id: str
+        self,
+        name: str,
+        *,
+        trust_level: TrustLevel,
+        home_fleet_id: str,
+        created_at: datetime | None = None,
     ) -> Agent:
         """Activate a pending or revoked agent (ADRs 0012, 0028); ``InvalidAgentStatus`` if
-        active."""
+        active. ``RequestReplaced`` when ``created_at`` is not the agent's (ADR 0202)."""
         async with self._write_transaction(home_fleet_id) as conn:
             await refuse_merged(conn, home_fleet_id)
             # Under the row lock a retirement holds, so a retired agent cannot reactivate (ADR
@@ -171,9 +185,11 @@ class AgentStore(PgConnections):
             retired = await conn.fetchrow(GET_SUCCESSION, name)
             if retired is not None:
                 raise AgentRetired(name, retired["successor"])
-            row = await conn.fetchrow(ACTIVATE_AGENT, name, trust_level.value, home_fleet_id)
+            row = await conn.fetchrow(
+                ACTIVATE_AGENT, name, trust_level.value, home_fleet_id, created_at
+            )
             if row is None:
-                await self._raise_for_status(conn, name, "activate")
+                await self._raise_for_status(conn, name, "activate", created_at)
         if row is None:
             raise RuntimeError(f"agent {name!r} vanished between flip and read")
         return row_to_agent(row)
@@ -189,24 +205,29 @@ class AgentStore(PgConnections):
             raise RuntimeError(f"agent {name!r} vanished between flip and read")
         return row_to_agent(row)
 
-    async def reject_agent(self, name: str) -> Agent:
+    async def reject_agent(self, name: str, *, created_at: datetime | None = None) -> Agent:
         """Delete a pending agent and the names it left, freeing them (ADR 0188);
-        ``InvalidAgentStatus`` if it is not pending."""
+        ``InvalidAgentStatus`` if it is not pending, ``RequestReplaced`` when ``created_at`` is
+        not the agent's (ADR 0202)."""
         async with self._transaction() as conn:
             await conn.execute(AGENT_NAME_LOCK, name)
-            row = await reject_pending(conn, name)
+            row = await reject_pending(conn, name, created_at)
             if row is None:
-                await self._raise_for_status(conn, name, "reject")
+                await self._raise_for_status(conn, name, "reject", created_at)
         if row is None:
             raise RuntimeError(f"agent {name!r} vanished between delete and read")
         return row_to_agent(row)
 
     @staticmethod
-    async def _raise_for_status(conn: asyncpg.Connection, name: str, verb: str) -> None:
-        """A guarded lifecycle UPDATE matched nothing: say why."""
+    async def _raise_for_status(
+        conn: asyncpg.Connection, name: str, verb: str, created_at: datetime | None = None
+    ) -> None:
+        """A guarded lifecycle UPDATE matched nothing: say why (unknown, replaced, then status)."""
         existing = await conn.fetchrow(GET_AGENT, name)
         if existing is None:
             raise UnknownAgent(f"unknown agent: {name}")
+        if created_at is not None and existing["created_at"] != created_at:
+            raise RequestReplaced(name)
         raise InvalidAgentStatus(name, AgentStatus(existing["status"]), verb)
 
     async def set_agent_trust_level(self, name: str, level: TrustLevel) -> Agent:

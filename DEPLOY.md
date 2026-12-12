@@ -961,6 +961,10 @@ edit the policies).
   sourced share and unverified memories;
 - a "Vital signs" row: the echo rate, the grounding share, the age of open
   rivals and each fleet's 7-day writes and verdicts.
+- a "Pool" row: entries, agents, entries per fleet, and the entries
+  written per day in each scope (self, fleet, org) as bars, both as counts
+  and as shares, to see whether writing moves toward team knowledge
+  (ADR 0184). A fleet memory moved to self counts as a self write that day.
 
 You can compare a release with the one before it by moving the time range.
 

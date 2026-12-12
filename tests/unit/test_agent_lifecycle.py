@@ -7,11 +7,20 @@ transition is refused, so an agent never holds two keys at once.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
-from hivemind.domain.access import AgentStatus, FleetBusy, InvalidAgentStatus, TrustLevel
+from hivemind.domain.access import (
+    AgentStatus,
+    FleetBusy,
+    InvalidAgentStatus,
+    RequestReplaced,
+    TrustLevel,
+)
 from hivemind.domain.audit import ActorKind, AuditAction, AuditEvent, AuditFilters
 from hivemind.domain.validation import InvalidInput
+from hivemind.memstore import MemoryStore
 from hivemind.ports import Credential
 from hivemind.services.access import AccessService, RejectSkip, SkippedRejection
 from hivemind.services.errors import PermissionDenied
@@ -250,10 +259,10 @@ async def test_reject_many_reports_a_busy_name_as_retryable_and_goes_on() -> Non
     await _flood(service, 3)
     reject = store.reject_agent
 
-    async def busy_for_the_second(name: str):  # type: ignore[no-untyped-def]
+    async def busy_for_the_second(name: str, **kwargs):  # type: ignore[no-untyped-def]
         if name == "junk-1":
             raise FleetBusy("")
-        return await reject(name)
+        return await reject(name, **kwargs)
 
     store.reject_agent = busy_for_the_second  # type: ignore[method-assign]
     result = await service.reject_many(["junk-0", "junk-1", "junk-2"], ADMIN)
@@ -364,3 +373,129 @@ async def test_an_agent_named_reject_keeps_its_own_routes() -> None:
         "rejected": ["other"],
         "skipped": [{"name": "reject", "code": "not_found"}],
     }
+
+
+# -- one request, not one name (ADR 0202) -----------------------------------
+
+
+def _tick_every_call(store: MemoryStore) -> None:
+    """Every registration gets its own time, as on Postgres."""
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def tick() -> datetime:
+        nonlocal now
+        now += timedelta(seconds=1)
+        return now
+
+    store._clock = tick
+
+
+async def _replaced_request(service: AccessService, name: str = "bob") -> datetime:
+    """Register ``name``, reject it, register it again; the first registration's time."""
+    stale = (await service.register(name, ORG, owner_alias="john")).agent.created_at
+    await service.reject(name, ADMIN)
+    await service.register(name, ORG, owner_alias="mallory")
+    return stale
+
+
+async def test_reject_and_activate_refuse_a_request_a_newer_one_replaced() -> None:
+    store = make_store()
+    _tick_every_call(store)
+    service = AccessService(store, FakeAuthenticator(store=store))
+    fleet = (await service.create_fleet("data-eng", ADMIN)).id
+    stale = await _replaced_request(service)
+    with pytest.raises(RequestReplaced, match="newer one"):
+        await service.reject("bob", ADMIN, created_at=stale)
+    with pytest.raises(RequestReplaced):
+        await service.activate("bob", TrustLevel.LURKER, fleet, ADMIN, created_at=stale)
+    [bob] = [a for a in await service.list_agents(ADMIN) if a.name == "bob"]
+    assert (bob.status, bob.owner_alias) == (AgentStatus.PENDING, "mallory")
+
+
+async def test_reject_many_skips_a_replaced_request_and_rejects_the_rest() -> None:
+    store = make_store()
+    _tick_every_call(store)
+    service = AccessService(store, FakeAuthenticator(store=store))
+    stale = await _replaced_request(service)
+    carol = (await service.register("carol", ORG, owner_alias="john")).agent.created_at
+    result = await service.reject_many(
+        ["bob", "carol"], ADMIN, created_at={"bob": stale, "carol": carol}
+    )
+    assert result.rejected == ["carol"]
+    assert result.skipped == [SkippedRejection("bob", RejectSkip.REPLACED)]
+
+
+async def test_http_request_replaced_is_a_409_and_no_body_still_rejects() -> None:
+    app = make_rest_app()
+    _tick_every_call(app.store)  # type: ignore[arg-type]
+    headers = {"X-API-Key": "hm_admin"}
+    stale = (await app.store.register_agent("bob")).created_at
+    await app.store.reject_agent("bob")
+    await app.store.register_agent("bob")
+    await app.store.register_agent("carol")
+    fleet = await app.store.create_fleet("data-eng")
+    async with make_client(app) as client:
+        reject = await client.post(
+            "/v1/admin/agents/bob/reject", json={"created_at": stale.isoformat()}, headers=headers
+        )
+        activate = await client.post(
+            "/v1/admin/agents/bob/activate",
+            json={"home_fleet_id": fleet.id, "created_at": stale.isoformat()},
+            headers=headers,
+        )
+        plain = await client.post("/v1/admin/agents/carol/reject", headers=headers)
+    for refused in (reject, activate):
+        assert refused.status_code == 409
+        assert refused.json()["error"]["code"] == "request_replaced"
+    assert plain.status_code == 200
+    assert (await app.store.get_agent("bob")) is not None
+
+
+async def test_http_bulk_reject_takes_requests_and_reports_replaced() -> None:
+    app = make_rest_app()
+    _tick_every_call(app.store)  # type: ignore[arg-type]
+    headers = {"X-API-Key": "hm_admin"}
+    stale = (await app.store.register_agent("bob")).created_at
+    await app.store.reject_agent("bob")
+    await app.store.register_agent("bob")
+    carol = (await app.store.register_agent("carol")).created_at
+    requests = [
+        {"name": "bob", "created_at": stale.isoformat()},
+        {"name": "carol", "created_at": carol.isoformat()},
+    ]
+    async with make_client(app) as client:
+        done = await client.post(
+            "/v1/admin/agents/reject", json={"requests": requests}, headers=headers
+        )
+    assert done.status_code == 200
+    assert done.json() == {
+        "rejected": ["carol"],
+        "skipped": [{"name": "bob", "code": "replaced"}],
+    }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"names": ["bob"], "requests": [{"name": "bob", "created_at": "2026-01-01T00:00:00Z"}]},
+        {"requests": []},
+        {"requests": [{"name": "bob"}]},
+        {"requests": [{"name": "bob", "created_at": "2026-01-01T00:00:00"}]},
+    ],
+    ids=["neither", "both", "no requests", "no created_at", "no time zone"],
+)
+async def test_http_bulk_reject_needs_exactly_one_well_formed_list(body: dict) -> None:
+    app = make_rest_app()
+    async with make_client(app) as client:
+        resp = await client.post(
+            "/v1/admin/agents/reject", json=body, headers={"X-API-Key": "hm_admin"}
+        )
+    assert resp.status_code == 422
+
+
+async def test_reject_many_refuses_a_repeated_name_with_its_registration_times() -> None:
+    service, _, _ = await _service()
+    seen = (await service.register("bob", ORG, owner_alias="john")).agent.created_at
+    with pytest.raises(InvalidInput):
+        await service.reject_many(["bob", "bob"], ADMIN, created_at={"bob": seen})
