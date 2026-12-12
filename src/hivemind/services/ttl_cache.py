@@ -2,7 +2,8 @@
 
 Entries expire ``ttl`` seconds after they were stored and the oldest stored entry is evicted past
 ``max_size``. ``invalidate()`` drops everything, and a load that began before it is returned to its
-caller but not stored, so a stale answer never outlives the change that invalidated it.
+caller but not stored, so a stale answer never outlives the change that invalidated it. A ``fresh``
+read skips the stored value and stores its own.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 
 DEFAULT_MAX_SIZE = 256
+# The portal's fleet flag backlog and near-copy list (ADR 0204).
+FLEET_LIST_TTL = 60.0
 
 
 class TtlCache[K, V]:
@@ -40,10 +43,12 @@ class TtlCache[K, V]:
             return hit[1]
         return None
 
-    async def get_or_load(self, key: K, load: Callable[[], Awaitable[V]]) -> V:
+    async def get_or_load(
+        self, key: K, load: Callable[[], Awaitable[V]], *, fresh: bool = False
+    ) -> V:
         """The cached value, or the result of ``load()``, stored unless ``invalidate()`` ran while
-        it loaded. A failed load stores nothing."""
-        cached = self.get(key)
+        it loaded. ``fresh`` always loads. A failed load stores nothing."""
+        cached = None if fresh else self.get(key)
         if cached is not None:
             return cached
         generation = self._generation

@@ -3,6 +3,7 @@ dismissal of an entry's flags."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import datetime
 
@@ -37,6 +38,8 @@ from hivemind.services.errors import (
 )
 from hivemind.services.pins import PinService
 
+logger = logging.getLogger(__name__)
+
 
 def _required_reason(reason: str) -> str:
     check_text(reason, "reason", MAX_REASON_CHARS)
@@ -57,6 +60,16 @@ class GovernanceService:
         self._store = store
         self._pins = pins
         self._clock = clock
+        # Run after a withdrawal, restore, move to self, dismissal or redaction; a failing hook
+        # never fails the call.
+        self.on_change: list[Callable[[], None]] = []
+
+    def _changed(self) -> None:
+        for hook in self.on_change:
+            try:
+                hook()
+            except Exception:  # a cache drop must not fail a change that committed
+                logger.warning("governance change hook failed", exc_info=True)
 
     async def withdraw(
         self, credential: Credential, entry_id: str, reason: str | None = None
@@ -133,7 +146,7 @@ class GovernanceService:
             limit=FLEET_WITHDRAW_DAILY_LIMIT,
         )
         try:
-            return await self._store.withdraw_entry_within_cap(
+            withdrawn = await self._store.withdraw_entry_within_cap(
                 entry.id, reason, credential.user_id, audit, cap, entry.fleet_id
             )
         except FleetWithdrawCapReached as exc:
@@ -145,6 +158,8 @@ class GovernanceService:
             raise EntryNotFound(f"unknown entry: {entry.id}") from exc
         except EntryNotActiveConflict as exc:  # a concurrent withdraw won the race
             raise EntryNotActive(str(exc)) from exc
+        self._changed()
+        return withdrawn
 
     async def move_to_self(
         self, credential: Credential, entry_id: str, reason: str, via: str | None = None
@@ -166,6 +181,7 @@ class GovernanceService:
             move = await self._store.move_entry_to_self(entry.id)
         except UnknownEntry as exc:
             raise EntryNotFound(f"unknown entry: {entry.id}") from exc
+        self._changed()
         detail: dict[str, object] = {
             "author": entry.author,
             "fleet_id": entry.fleet_id,
@@ -205,6 +221,7 @@ class GovernanceService:
             restoration = await self._store.restore_entry(entry.id)
         except UnknownEntry as exc:
             raise EntryNotFound(f"unknown entry: {entry.id}") from exc
+        self._changed()
         await record_admin_action(
             self._store,
             credential,
@@ -265,6 +282,7 @@ class GovernanceService:
             dismissal = await self._store.dismiss_flags(entry.id, reason)
         except UnknownEntry as exc:
             raise EntryNotFound(f"unknown entry: {entry.id}") from exc
+        self._changed()
         detail: dict[str, str | int] = {
             "author": entry.author,
             "reason": dismissal.reason,
@@ -295,6 +313,7 @@ class GovernanceService:
             outcome = await self._store.redact_entry(entry.id)
         except UnknownEntry as exc:
             raise EntryNotFound(f"unknown entry: {entry.id}") from exc
+        self._changed()
         await record_admin_action(
             self._store,
             credential,
@@ -329,8 +348,12 @@ class GovernanceService:
         withdrawal in place."""
         self._require_active(entry)
         try:
-            return await self._store.withdraw_entry(entry.id, reason, by_user=credential.user_id)
+            withdrawn = await self._store.withdraw_entry(
+                entry.id, reason, by_user=credential.user_id
+            )
         except UnknownEntry as exc:
             raise EntryNotFound(f"unknown entry: {entry.id}") from exc
         except EntryNotActiveConflict as exc:  # a concurrent withdraw won the race
             raise EntryNotActive(str(exc)) from exc
+        self._changed()
+        return withdrawn

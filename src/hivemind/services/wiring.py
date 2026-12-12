@@ -77,12 +77,20 @@ def build_services(
     activity_service = ActivityService(store, ttl=metrics_entry_counts_ttl)
     fleet_activity_service = FleetActivityService(store, ttl=metrics_entry_counts_ttl)
     tag_directory_service = TagDirectoryService(store)
+    governance_service = GovernanceService(store, pin_service)
+    drop_fleet_lists = [
+        feedback_service.invalidate_fleet_backlog,
+        metrics_service.invalidate_near_copies,
+    ]
     drop_cached = [
         metrics_service.invalidate,
         activity_service.invalidate,
         fleet_activity_service.invalidate,
         tag_directory_service.invalidate,
+        *drop_fleet_lists,
     ]
+    # Withdrawing, restoring, moving, keeping or redacting a memory changes what the fleet lists hold.
+    governance_service.on_change += drop_fleet_lists
     # A merge or undo moves entries between fleets: drop the cached scans.
     merge_service.on_change += drop_cached
     # So does a cleanup and its undo.
@@ -98,7 +106,7 @@ def build_services(
         search_service=SearchService(store, embedder, search_config),
         feedback_service=feedback_service,
         pin_service=pin_service,
-        governance_service=GovernanceService(store, pin_service),
+        governance_service=governance_service,
         access_service=access_service,
         merge_service=merge_service,
         succession_service=SuccessionService(store, access_service.require_authenticator),

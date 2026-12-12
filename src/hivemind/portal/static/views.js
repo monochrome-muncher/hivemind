@@ -167,6 +167,20 @@ export const viewFleetRatings = feedbackView("fleet");
 
 // --- memories that need attention -----------------------------------------------------------
 
+/**
+ * The fleet lists are cached on the server for a minute, per replica. For a minute after an action
+ * in the drawer, every read of that list asks for `fresh` rows, so the agent does not see again the
+ * memory it just withdrew or kept, whichever replica answers. Module-level, so it outlives a re-render.
+ */
+const SERVER_CACHE_MS = 60_000;
+const freshUntil = {};
+function cacheBypass(list) {
+  return {
+    changed: () => { freshUntil[list] = Date.now() + SERVER_CACHE_MS; },
+    query: () => (Date.now() < (freshUntil[list] || 0) ? { fresh: true } : {}),
+  };
+}
+
 const ATTENTION_TABS = [["own", "This agent"], ["fleet", "Whole fleet"]];
 const FLAG_AGES = [["", "Any age"], ["7", "Flagged over 7 days"], ["14", "Flagged over 14 days"], ["30", "Flagged over 30 days"]];
 
@@ -184,9 +198,10 @@ export async function viewAttention(root) {
     csvName: `${me.name}-needs-attention`,
     owners: false,
   });
+  const fleetCache = cacheBypass("fleet-flagged");
   const fleet = flaggedTable({
-    fetchPage: ({ limit, offset }) => guarded(() => api("GET", "portal/fleet-flagged", { query: { older_than_days: age.value, limit, offset } })),
-    onOpen: (id) => openEntry(id, () => fleet.load(true)),
+    fetchPage: ({ limit, offset }) => guarded(() => api("GET", "portal/fleet-flagged", { query: { older_than_days: age.value, limit, offset, ...fleetCache.query() } })),
+    onOpen: (id) => openEntry(id, () => { fleetCache.changed(); fleet.load(true); }),
     fleetName,
     emptyText: "Nothing needs attention in the fleet: no fleet memory carries a stale or wrong verdict.",
     csvName: me.home_fleet_id ? `${fleetName(me.home_fleet_id)}-needs-attention` : null,
@@ -424,9 +439,10 @@ export async function viewFleet(root) {
     csvName: `${fleetName(me.home_fleet_id)}-fleet-memories`,
   });
   onlyUnverified.addEventListener("change", () => memories.load(true));
+  const nearCopyCache = cacheBypass("near-copies");
   const nearCopies = nearCopyTable({
-    fetchPage: ({ limit, offset }) => guarded(() => api("GET", "portal/near-copies", { query: { limit, offset } })),
-    onOpen: (id) => openEntry(id, () => { nearCopies.load(true); memories.load(true); }),
+    fetchPage: ({ limit, offset }) => guarded(() => api("GET", "portal/near-copies", { query: { limit, offset, ...nearCopyCache.query() } })),
+    onOpen: (id) => openEntry(id, () => { nearCopyCache.changed(); nearCopies.load(true); memories.load(true); }),
     fleetName,
     emptyText: "No recent write to this fleet repeats an earlier memory this agent can read.",
     csvName: `${fleetName(me.home_fleet_id)}-near-copies`,

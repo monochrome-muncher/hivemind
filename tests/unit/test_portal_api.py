@@ -317,7 +317,9 @@ async def test_portal_fleet_flagged_lists_the_home_fleets_fleet_memories_for_any
             "bob", trust_level=TrustLevel.CONTRIBUTOR, home_fleet_id=blue.id
         )
         await app.store.revoke_agent("bob")
-        revoked_author = await client.get("/v1/portal/fleet-flagged", headers=CAROL_HEADERS)
+        revoked_author = await client.get(
+            "/v1/portal/fleet-flagged", params={"fresh": "true"}, headers=CAROL_HEADERS
+        )
         revoked_own = await client.get("/v1/portal/flagged", headers=CAROL_HEADERS)
     assert [r["id"] for r in revoked_author.json()] == [by_bob.id, in_blue.id]
     assert not any(r["orphaned"] for r in revoked_author.json() + revoked_own.json())

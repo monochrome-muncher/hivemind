@@ -40,6 +40,7 @@ from hivemind.domain.health import (
 )
 from hivemind.domain.tags import ANOMALY_TAG, DEAD_END_TAG, OPEN_QUESTION_TAG
 from hivemind.ports import Store
+from hivemind.services.ttl_cache import FLEET_LIST_TTL, TtlCache
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ _SCOPES = (SCOPE_ORG, SCOPE_FLEET, SCOPE_SELF)
 _KINDS = (Kind.FACT, Kind.INSIGHT, Kind.DECISION)
 _IMPORTANCE_SOURCES = (ImportanceSource.CALLER, ImportanceSource.DEFAULT)
 DEFAULT_ENTRY_COUNTS_TTL = 300.0
+_NearCopyKey = tuple[Visibility, int, int]
 _TRUST_LEVELS = (
     TrustLevel.UNTRUSTED,
     TrustLevel.LURKER,
@@ -117,6 +119,12 @@ class MetricsService:
         self._health_ok = False
         # Bumped by invalidate(): a scan that started before it must not cache its stale result.
         self._generation = 0
+        self._home_fleet_near_copies: TtlCache[_NearCopyKey, list[NearCopy]] = TtlCache(
+            FLEET_LIST_TTL, clock=clock
+        )
+
+    def invalidate_near_copies(self) -> None:
+        self._home_fleet_near_copies.invalidate()
 
     def invalidate(self) -> None:
         """Drop the cached entry scan and fleet health (after a fleet merge or undo)."""
@@ -176,14 +184,20 @@ class MetricsService:
         return await self._store.near_copies(self._wall_clock(), fleet_id, limit, offset)
 
     async def home_fleet_near_copies(
-        self, visibility: Visibility, *, limit: int, offset: int = 0
+        self, visibility: Visibility, *, limit: int, offset: int = 0, fresh: bool = False
     ) -> list[NearCopy]:
         """The near copies written in the reader's home fleet, only those where it can read both
-        the new write and the earlier entry it echoes (ADR 0199). None without a home fleet."""
-        if visibility.home_fleet_id is None:
+        the new write and the earlier entry it echoes (ADR 0199). None without a home fleet.
+        Cached per reader and page for ``FLEET_LIST_TTL`` seconds unless ``fresh``."""
+        fleet_id = visibility.home_fleet_id
+        if fleet_id is None:
             return []
-        return await self._store.near_copies(
-            self._wall_clock(), visibility.home_fleet_id, limit, offset, visibility
+        return await self._home_fleet_near_copies.get_or_load(
+            (visibility, limit, offset),
+            lambda: self._store.near_copies(
+                self._wall_clock(), fleet_id, limit, offset, visibility
+            ),
+            fresh=fresh,
         )
 
     async def usage_report(self) -> usage.UsageReport:
