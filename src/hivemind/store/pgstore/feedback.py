@@ -152,6 +152,11 @@ RETURNING dismissed_at, reason
 
 GET_FLAG_DISMISSAL = "SELECT dismissed_at, reason FROM flag_dismissals WHERE entry_id = $1"
 
+DELETE_FLAG_DISMISSAL = """
+DELETE FROM flag_dismissals WHERE entry_id = $1 AND dismissed_at = $2
+RETURNING dismissed_at, reason
+"""
+
 BATCH_FEEDBACK = f"""
 SELECT
     entry_id,
@@ -514,4 +519,11 @@ class FeedbackStore(PgConnections):
             return None
         async with self._connection() as conn:
             row = await conn.fetchrow(GET_FLAG_DISMISSAL, entry_id)
+        return FlagDismissal(row["dismissed_at"], row["reason"]) if row else None
+
+    async def undo_flag_dismissal(self, entry_id: str, at: datetime) -> FlagDismissal | None:
+        if not is_valid_uuid(entry_id):
+            return None
+        async with self._write_transaction(None) as conn:
+            row = await conn.fetchrow(DELETE_FLAG_DISMISSAL, entry_id, at)
         return FlagDismissal(row["dismissed_at"], row["reason"]) if row else None

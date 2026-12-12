@@ -37,6 +37,11 @@ class EntryNotActive(ValueError):
     """The action needs an active entry (409 ``conflict`` / ``not_active``)."""
 
 
+class FlagDismissalChanged(ValueError):
+    """The memory has no dismissal from the time the caller saw: it was undone or replaced since
+    (ADR 0203). 409 ``conflict``; the portal route is REST only."""
+
+
 class AgentIdentityRequired(ValueError):
     """A legacy key that did not self-report ``agent`` (SPEC §8.1). 422 ``agent_identity_required``
     / ``agent_unresolved``."""

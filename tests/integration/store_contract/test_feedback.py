@@ -407,6 +407,57 @@ async def test_dismissing_the_flags_of_an_unknown_entry_is_refused(adapter: Adap
         assert await store.get_flag_dismissal(entry_id) is None
 
 
+async def test_undoing_a_flag_dismissal_puts_its_flags_back(adapter: Adapter) -> None:
+    store = adapter.store
+    kept = await write(adapter, "kept", author="bob")
+    now = kept.created_at + timedelta(hours=1)
+    day = timedelta(days=1)
+    await store.record_feedback(
+        Feedback(kept.id, "Scout", "s", Verdict.WRONG, None, now - 20 * day)
+    )
+    dismissal = await store.dismiss_flags(kept.id, "checked", now - day)
+    assert await store.list_flag_backlog(FlagBacklogFilters(), now, 10) == []
+
+    removed = await store.undo_flag_dismissal(kept.id, dismissal.dismissed_at)
+
+    assert removed == dismissal
+    assert await store.get_flag_dismissal(kept.id) is None
+    rows = await store.list_flag_backlog(FlagBacklogFilters(), now, 10)
+    assert [(r.summary, r.wrong) for r in rows] == [("kept", 1)]
+    health = await store.fleet_health(now)
+    assert sum(r.flagged_backlog_14d for r in health.by_fleet) == 1
+
+
+async def test_a_dismissal_stamped_by_the_store_is_undone_by_the_time_it_answered(
+    adapter: Adapter,
+) -> None:
+    store = adapter.store
+    kept = await write(adapter, "kept", author="bob")
+    dismissal = await store.dismiss_flags(kept.id, "checked")
+    read_back = datetime.fromisoformat(dismissal.dismissed_at.isoformat())
+    assert await store.undo_flag_dismissal(kept.id, read_back) == dismissal
+
+
+async def test_undoing_a_flag_dismissal_made_at_another_time_removes_nothing(
+    adapter: Adapter,
+) -> None:
+    store = adapter.store
+    kept = await write(adapter, "kept", author="bob")
+    seen = kept.created_at + timedelta(hours=1)
+    await store.dismiss_flags(kept.id, "first", seen)
+    newer = await store.dismiss_flags(kept.id, "second", seen + timedelta(hours=1))
+
+    assert await store.undo_flag_dismissal(kept.id, seen) is None
+    assert await store.get_flag_dismissal(kept.id) == newer
+
+
+async def test_undoing_a_flag_dismissal_that_is_not_there_answers_none(adapter: Adapter) -> None:
+    store = adapter.store
+    kept = await write(adapter, "kept", author="bob")
+    for entry_id in (kept.id, NO_SUCH_ID, "not-a-uuid"):
+        assert await store.undo_flag_dismissal(entry_id, T0) is None
+
+
 async def test_feedback_lists_informative_reports_before_bare_helpful_ones(
     adapter: Adapter,
 ) -> None:

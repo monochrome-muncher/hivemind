@@ -41,6 +41,7 @@ from hivemind.services.errors import (
     AgentIdentityRequired,
     EntryNotActive,
     EntryNotFound,
+    FlagDismissalChanged,
     FleetWithdrawLimit,
     NameTaken,
     PermissionDenied,
@@ -63,6 +64,7 @@ ERROR_ANSWERS: Final[dict[type[Exception], tuple[int, str]]] = {
     UnknownSuccession: (404, "not_found"),
     UnknownOwner: (404, "unknown_owner"),  # ADR 0135
     EntryNotActive: (409, "conflict"),
+    FlagDismissalChanged: (409, "conflict"),  # ADR 0203
     RedactRefused: (409, "conflict"),  # ADR 0125
     SelfMoveRefused: (409, "conflict"),  # ADR 0145
     EntryNotWithdrawn: (409, "entry_not_withdrawn"),  # ADR 0124

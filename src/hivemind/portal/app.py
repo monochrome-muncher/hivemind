@@ -64,6 +64,8 @@ _ALLOWED = allowlist(
         ("GET", r"portal/relied-on"),
         ("POST", r"portal/entries/[^/]+/withdraw"),
         ("POST", r"portal/entries/[^/]+/dismiss-flags"),
+        ("POST", r"portal/entries/[^/]+/undo-dismiss-flags"),
+        ("GET", r"portal/entries/[^/]+/flag-dismissal"),
         ("POST", r"portal/entries/[^/]+/move-to-self"),
         ("PUT", r"portal/entries/[^/]+/pin"),
         ("DELETE", r"portal/entries/[^/]+/pin"),
