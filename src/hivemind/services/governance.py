@@ -60,7 +60,7 @@ class GovernanceService:
         self._store = store
         self._pins = pins
         self._clock = clock
-        # Run after a withdrawal, restore, move to self or dismissal; a failing hook never fails
+        # Run after a withdrawal, restore, move to self, dismissal or redaction; a failing hook never fails
         # the call.
         self.on_change: list[Callable[[], None]] = []
 
@@ -313,6 +313,7 @@ class GovernanceService:
             outcome = await self._store.redact_entry(entry.id)
         except UnknownEntry as exc:
             raise EntryNotFound(f"unknown entry: {entry.id}") from exc
+        self._changed()
         await record_admin_action(
             self._store,
             credential,

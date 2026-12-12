@@ -89,7 +89,7 @@ def build_services(
         tag_directory_service.invalidate,
         *drop_fleet_lists,
     ]
-    # Withdrawing, restoring, moving or keeping a memory changes what the fleet lists hold.
+    # Withdrawing, restoring, moving, keeping or redacting a memory changes what the fleet lists hold.
     governance_service.on_change += drop_fleet_lists
     # A merge or undo moves entries between fleets: drop the cached scans.
     merge_service.on_change += drop_cached

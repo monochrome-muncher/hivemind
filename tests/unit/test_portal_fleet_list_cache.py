@@ -191,3 +191,13 @@ async def test_a_failing_cache_drop_never_fails_the_withdrawal() -> None:
             headers=PAT_HEADERS,
         )
     assert resp.status_code == 200, resp.text
+
+
+async def test_a_withdrawal_and_a_redaction_each_drop_the_cached_lists() -> None:
+    app, _blue, _red, in_blue, _by_bob, _in_red = await _seeded_with_flags()
+    dropped: list[str] = []
+    app.services.governance_service.on_change.append(lambda: dropped.append("x"))
+    admin = Credential(user_id="admin", is_admin=True)
+    await app.services.governance_service.withdraw(admin, in_blue.id, "leaked")
+    await app.services.governance_service.redact(admin, in_blue.id, "leaked", in_blue.id)
+    assert dropped == ["x", "x"]
