@@ -92,6 +92,7 @@ ROLLBACK_AUDIT_DELETES: dict[str, AuditDeletion] = {
     "0036.agent-rename": AuditDeletion(("agent.rename",)),
     "0039.agent-key-requests": AuditDeletion(("agent.reject",), ("portal",)),
     "0040.flag-dismissals": AuditDeletion(("entry.dismiss_flags",)),
+    "0042.undo-dismiss-flags": AuditDeletion(("entry.undo_dismiss_flags",)),
 }
 
 _COUNT_AUDIT_ROWS = (

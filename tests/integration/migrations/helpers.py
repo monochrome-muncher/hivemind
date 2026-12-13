@@ -58,6 +58,7 @@ CHAIN = [
     "0039.agent-key-requests",
     "0040.flag-dismissals",
     "0041.dismiss-flags-author-index",
+    "0042.undo-dismiss-flags",
 ]
 
 HEAD = CHAIN[-1]

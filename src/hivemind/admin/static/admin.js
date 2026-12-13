@@ -145,6 +145,7 @@ configureDrawer({
   redactEntry: (id, reason, confirm) => guarded(() => api("POST", `admin/entries/${encodeURIComponent(id)}/redact`, { body: { reason, confirm } })),
   restoreEntry: (id, reason) => guarded(() => api("POST", `admin/entries/${encodeURIComponent(id)}/restore`, { body: { reason } })),
   dismissFlags: (id, reason) => guarded(() => api("POST", `admin/entries/${encodeURIComponent(id)}/dismiss-flags`, { body: { reason } })),
+  undoDismissFlags: (id, reason, at) => guarded(() => api("POST", `admin/entries/${encodeURIComponent(id)}/undo-dismiss-flags`, { body: { reason, at } })),
   moveToSelf: (id, reason) => guarded(() => api("POST", `admin/entries/${encodeURIComponent(id)}/move-to-self`, { body: { reason } })),
   fleetName,
   authorHref: (author) => agentHref(author),

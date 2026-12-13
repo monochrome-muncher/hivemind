@@ -22,7 +22,7 @@ lists are read live, but only the admin opens them.
    The key is the reader's whole `Visibility` (agent, inherited agents, trust level and home fleet) with the page
    parameters (`older_than_days`, `limit`, `offset`). A cached answer is therefore only ever served to the reader it
    was computed for: it never crosses fleets, trust levels or agents, and no new visibility rule is needed.
-2. **A withdrawal, a restore, a move to `self`, a "Keep it" or a redaction drops both caches** in the process that
+2. **A withdrawal, a restore, a move to `self`, a "Keep it", its undo (ADR 0203) or a redaction drops both caches** in the process that
    made it (`GovernanceService.on_change`): the REST API's, for the portal and the admin panel. So do the events
    that drop the other caches: a merge, a cleanup, an owner change and a rename. A drop that fails is logged and
    never fails the change, which has already committed. A redaction drops them so the wiped summary is not served

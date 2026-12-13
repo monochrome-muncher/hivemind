@@ -44,6 +44,7 @@ from hivemind.api.schemas import (
     RedactRequest,
     RestoreRequest,
     TagCountOut,
+    UndoDismissFlagsRequest,
     WithdrawRequest,
 )
 from hivemind.api.schemas.common import to_utc
@@ -204,6 +205,21 @@ async def admin_dismiss_flags(
     ``entry.dismiss_flags``."""
     return FlagDismissalOut.from_dismissal(
         await app.services.governance_service.dismiss_flags(credential, entry_id, request.reason)
+    )
+
+
+@router.post("/admin/entries/{entry_id}/undo-dismiss-flags", response_model=FlagDismissalOut)
+async def admin_undo_dismiss_flags(
+    entry_id: str, request: UndoDismissFlagsRequest, credential: CredentialDep, app: AppDep
+) -> FlagDismissalOut:
+    """Put the flags a dismissal covered back on an active memory's flag backlog and health counts
+    (ADR 0203), answering the removed dismissal. The reason is required; ``at`` is the dismissal's
+    time the reader saw, and 409 means there is none from that time (reload) or the memory is not
+    active. Audited as ``entry.undo_dismiss_flags``."""
+    return FlagDismissalOut.from_dismissal(
+        await app.services.governance_service.undo_flag_dismissal(
+            credential, entry_id, request.reason, request.at
+        )
     )
 
 

@@ -100,6 +100,26 @@ async def test_keeping_a_memory_drops_the_cached_backlog() -> None:
     assert _ids(after) == [in_blue.id]
 
 
+async def test_undoing_a_keep_drops_the_cached_backlog() -> None:
+    app, _blue, _red, in_blue, by_bob, _in_red = await _seeded_with_flags()
+    async with make_client(app) as client:
+        kept = await client.post(
+            f"/v1/portal/entries/{by_bob.id}/dismiss-flags",
+            json={"reason": "it still holds"},
+            headers=PAT_HEADERS,
+        )
+        before = await client.get(FLAGGED, headers=CAROL_HEADERS)
+        undone = await client.post(
+            f"/v1/portal/entries/{by_bob.id}/undo-dismiss-flags",
+            json={"reason": "kept by mistake", "at": kept.json()["at"]},
+            headers=PAT_HEADERS,
+        )
+        after = await client.get(FLAGGED, headers=CAROL_HEADERS)
+    assert undone.status_code == 200, undone.text
+    assert _ids(before) == [in_blue.id]
+    assert set(_ids(after)) == {in_blue.id, by_bob.id}
+
+
 DEPLOY = "deploys go through kaniko on the shared runner"
 ROLLBACK = "rollbacks restore the previous helm release"
 
