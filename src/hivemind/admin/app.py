@@ -56,6 +56,7 @@ _ALLOWED = allowlist(
         ("POST", r"admin/entries/[^/]+/move-to-self"),
         ("POST", r"admin/entries/[^/]+/restore"),
         ("POST", r"admin/entries/[^/]+/dismiss-flags"),
+        ("POST", r"admin/entries/[^/]+/undo-dismiss-flags"),
         ("POST", r"admin/entries/[^/]+/redact"),  # ADR 0125
         ("POST", r"admin/search"),
         ("GET", r"admin/activity"),

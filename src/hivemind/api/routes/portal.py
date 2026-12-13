@@ -53,6 +53,7 @@ from hivemind.api.schemas import (
     PortalSearchRequest,
     PortalWithdrawRequest,
     TagCountOut,
+    UndoDismissFlagsRequest,
     UnpinOut,
 )
 from hivemind.api.schemas.common import to_utc
@@ -232,6 +233,34 @@ async def portal_dismiss_flags(
             credential, entry_id, request.reason
         )
     )
+
+
+@router.post("/portal/entries/{entry_id}/undo-dismiss-flags", response_model=FlagDismissalOut)
+async def portal_undo_dismiss_flags(
+    entry_id: str, request: UndoDismissFlagsRequest, credential: CredentialDep, app: AppDep
+) -> FlagDismissalOut:
+    """Undo keeping a memory from the portal (ADR 0203) under the gate of keeping it, whoever made
+    the dismissal. A reason is required; ``at`` is the dismissal's time the reader saw; 409 for a
+    memory that is not active or a dismissal from another time. Audited as
+    ``entry.undo_dismiss_flags`` with ``via: "portal"`` or ``"fleet"``."""
+    return FlagDismissalOut.from_dismissal(
+        await app.services.governance_service.undo_flag_dismissal_from_portal(
+            credential, entry_id, request.reason, request.at
+        )
+    )
+
+
+@router.get("/portal/entries/{entry_id}/flag-dismissal", response_model=FlagDismissalOut | None)
+async def portal_flag_dismissal(
+    entry_id: str, credential: CredentialDep, app: AppDep
+) -> FlagDismissalOut | None:
+    """When and why the flags on a memory were dismissed (ADRs 0193, 0203), or ``null``, for a key
+    that may keep the memory: 404 for one it cannot read, 403 for one it may not keep. The data
+    plane's entry read does not carry it."""
+    dismissal = await app.services.governance_service.flag_dismissal_for_portal(
+        credential, entry_id
+    )
+    return FlagDismissalOut.from_dismissal(dismissal) if dismissal else None
 
 
 @router.post("/portal/entries/{entry_id}/move-to-self", response_model=MoveToSelfOut)

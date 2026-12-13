@@ -22,7 +22,13 @@ from hivemind.domain.recency import RecencyHint
 from hivemind.domain.redaction import RedactOutcome
 from hivemind.domain.self_move import SelfMove
 from hivemind.domain.upstream import UpstreamChangeKind
-from hivemind.domain.validation import MAX_AGENT_NAME_CHARS, MAX_GET_IDS, MAX_LIMIT, MAX_OFFSET
+from hivemind.domain.validation import (
+    MAX_AGENT_NAME_CHARS,
+    MAX_GET_IDS,
+    MAX_LIMIT,
+    MAX_OFFSET,
+    as_utc,
+)
 from hivemind.services.chain import EntryLinks
 from hivemind.services.read import EntryDetail
 from hivemind.services.search import Explanation, Hit, MatchKind
@@ -608,6 +614,21 @@ class DismissFlagsRequest(BaseModel):
     so the service refuses a missing one after the admin check, as for a restore."""
 
     reason: str = ""
+
+
+class UndoDismissFlagsRequest(BaseModel):
+    """Undoing a flag dismissal (ADR 0203). ``at`` is the dismissal's time the caller saw
+    (``FlagDismissalOut.at``); a dismissal made since is left alone. Both default to empty so the
+    service refuses a missing one after the admin check, as for a dismissal."""
+
+    reason: str = ""
+    at: datetime | None = None
+
+    @field_validator("at")
+    @classmethod
+    def _at_utc(cls, v: datetime | None) -> datetime | None:
+        """A naive ``at`` is assumed UTC, as ``occurred_at`` is."""
+        return None if v is None else as_utc(v)
 
 
 class FleetSearchRequest(SearchRequest):

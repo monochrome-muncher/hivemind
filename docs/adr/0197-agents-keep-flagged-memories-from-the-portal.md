@@ -1,5 +1,7 @@
 # Agents keep flagged memories from the portal
 
+> **Amended by [ADR 0203](0203-undo-a-flag-dismissal.md):** a dismissal can be undone, by an admin or from the portal on this gate; the flags it covered stand again.
+
 Amends [ADR 0193](0193-an-admin-can-dismiss-the-flags-on-an-entry.md) (only an admin dismisses flags) and
 [ADR 0095](0095-agent-portal.md) (the portal's routes). Builds on
 [ADR 0196](0196-privileged-agents-withdraw-fleet-memories-from-the-portal.md) (the same gate as a portal

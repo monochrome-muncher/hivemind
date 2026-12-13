@@ -1,5 +1,7 @@
 # An admin can dismiss the flags on an entry
 
+> **Amended by [ADR 0203](0203-undo-a-flag-dismissal.md):** a dismissal can be undone, by an admin or from the portal on this gate; the flags it covered stand again.
+
 > **Amended by [ADR 0197](0197-agents-keep-flagged-memories-from-the-portal.md):** an agent may also keep a flagged memory from the portal (its own at contributor or higher, a fleet-mate's fleet memory of its home fleet at privileged); "only an admin" below no longer holds.
 
 Builds on [ADR 0075](0075-fleet-health-metrics.md) (the flagged backlog and orphaned flagged counts), [ADR 0093](0093-admin-flag-backlog.md) (the admin flag backlog), [ADR 0115](0115-portal-needs-attention.md) (the portal's Needs attention page), [ADR 0121](0121-overview-needs-you-row.md) (the Overview's Needs you row), [ADR 0124](0124-admin-restores-a-withdrawn-memory.md) (the admin entry action it copies) and [ADR 0027](0027-audit-log-of-admin-actions.md). Amends SPEC §4.2, §5.1 and §12.5.

@@ -32,6 +32,7 @@ from hivemind.services.chain import get_visible_entry
 from hivemind.services.errors import (
     EntryNotActive,
     EntryNotFound,
+    FlagDismissalChanged,
     FleetWithdrawLimit,
     PermissionDenied,
 )
@@ -43,6 +44,12 @@ def _required_reason(reason: str) -> str:
     if not reason.strip():
         raise InvalidInput("reason is required")
     return reason.strip()
+
+
+def _required_at(at: datetime | None) -> datetime:
+    if at is None:
+        raise InvalidInput("at is required: the time of the dismissal being undone")
+    return at
 
 
 class GovernanceService:
@@ -237,21 +244,24 @@ class GovernanceService:
         that fleet (``via: "fleet"``). A dismissal is cheap to undo, so there is no daily cap."""
         reason = _required_reason(reason)
         entry = await self._visible(credential, entry_id)
+        via = self._portal_keep_via(credential, entry)
+        return await self._dismiss_flags(credential, entry, reason, via=via)
+
+    def _portal_keep_via(self, credential: Credential, entry: Entry) -> str:
+        """The portal's gate for keeping a memory or undoing that: the audit ``via``."""
         if credential.owns(entry.author):
             if credential.trust_level < PORTAL_OWN_FLOOR:
                 raise PermissionDenied(
                     "keeping a memory from the agent portal needs trust level 2 (contributor) "
                     "or higher"
                 )
-            via = "portal"
-        elif may_act_on_fleet_memory(credential.trust_level, credential.home_fleet_id, entry):
-            via = FLEET_VIA
-        else:
-            raise PermissionDenied(
-                "from the agent portal, only the author may keep a memory, or a privileged "
-                "agent a fleet memory of its home fleet"
-            )
-        return await self._dismiss_flags(credential, entry, reason, via=via)
+            return "portal"
+        if may_act_on_fleet_memory(credential.trust_level, credential.home_fleet_id, entry):
+            return FLEET_VIA
+        raise PermissionDenied(
+            "from the agent portal, only the author may keep a memory, or a privileged "
+            "agent a fleet memory of its home fleet"
+        )
 
     async def _dismiss_flags(
         self, credential: Credential, entry: Entry, reason: str, via: str | None
@@ -276,6 +286,61 @@ class GovernanceService:
             self._store, credential, AuditAction.ENTRY_DISMISS_FLAGS, entry.id, detail
         )
         return dismissal
+
+    async def flag_dismissal_for_portal(
+        self, credential: Credential, entry_id: str
+    ) -> FlagDismissal | None:
+        """The memory's dismissal for a portal key that may keep it (ADR 0203), so the drawer can
+        offer Undo; its reason may be another agent's or an admin's words, so nobody else reads it."""
+        entry = await self._visible(credential, entry_id)
+        self._portal_keep_via(credential, entry)
+        return await self._store.get_flag_dismissal(entry.id)
+
+    async def undo_flag_dismissal(
+        self, credential: Credential, entry_id: str, reason: str, at: datetime | None
+    ) -> FlagDismissal:
+        """Put the flags a dismissal covered back on an active memory (ADR 0203), admin only.
+        ``at`` is the dismissal the caller saw; a newer one is left alone (``FlagDismissalChanged``)."""
+        if not credential.is_admin:
+            raise PermissionDenied("only an admin may undo the dismissal of a memory's flags")
+        reason = _required_reason(reason)
+        at = _required_at(at)
+        entry = await self._visible(credential, entry_id)
+        return await self._undo_flag_dismissal(credential, entry, reason, at, via=None)
+
+    async def undo_flag_dismissal_from_portal(
+        self, credential: Credential, entry_id: str, reason: str, at: datetime | None
+    ) -> FlagDismissal:
+        """Undo a dismissal from the portal (ADR 0203) under the gate of keeping the memory
+        (``dismiss_flags_from_portal``), whoever made it: undoing only puts flags back in view."""
+        reason = _required_reason(reason)
+        at = _required_at(at)
+        entry = await self._visible(credential, entry_id)
+        via = self._portal_keep_via(credential, entry)
+        return await self._undo_flag_dismissal(credential, entry, reason, at, via=via)
+
+    async def _undo_flag_dismissal(
+        self, credential: Credential, entry: Entry, reason: str, at: datetime, via: str | None
+    ) -> FlagDismissal:
+        if entry.state is not EntryState.ACTIVE:
+            raise EntryNotActive(
+                f"entry {entry.id} is {entry.state.value}; only an active memory has flags to put back"
+            )
+        removed = await self._store.undo_flag_dismissal(entry.id, at)
+        if removed is None:
+            raise FlagDismissalChanged("the memory has no dismissal from that time; reload it")
+        detail: dict[str, str | int] = {
+            "author": entry.author,
+            "reason": reason,
+            "dismissed_at": removed.dismissed_at.isoformat(),
+            "dismissed_reason": removed.reason,
+        }
+        if via is not None:
+            detail["via"] = via
+        await record_admin_action(
+            self._store, credential, AuditAction.ENTRY_UNDO_DISMISS_FLAGS, entry.id, detail
+        )
+        return removed
 
     async def redact(
         self, credential: Credential, entry_id: str, reason: str, confirm: str

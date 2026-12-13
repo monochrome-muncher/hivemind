@@ -18,7 +18,9 @@
 // `self` (ADR 0145) needs moveToSelf, and canMoveToSelf decides who sees it.
 // Dismissing the flags on an active memory (ADR 0193) needs dismissFlags, and
 // canDismissFlags decides who sees it: the admin passes it for every memory, the
-// agent portal only for what its key may keep (ADR 0197).
+// agent portal only for what its key may keep (ADR 0197). Undoing that dismissal (ADR 0203)
+// needs undoDismissFlags under the same canDismissFlags; the admin's entry read carries
+// flags_dismissed, the portal passes fetchFlagDismissal to read it.
 
 import {
   $, h, toast, openModal, closeModal, fmtTime, fmtAgo, kindBadge, stateBadge, copyText, link, verdictBadge, chipButton, typedConfirm, plural,
@@ -34,6 +36,8 @@ const config = {
   restoreEntry: null, // (id, reason) => truthy when restored; without it there is no Restore button
   dismissFlags: null, // (id, reason) => truthy when dismissed; without it there is no "Keep it" button
   canDismissFlags: () => true, // (entry) => whether to offer Keep it
+  undoDismissFlags: null, // (id, reason, at) => truthy when undone; without it there is no "Undo…" button
+  fetchFlagDismissal: null, // async (id) => {at, reason} | null, for an entry read that lacks flags_dismissed
   moveToSelf: null, // (id, reason) => the answer ({earlier_versions, unpinned}) when moved
   pinStatus: null, // async (entry) => "pinnable" | "pinned" | null (no pin controls)
   pinEntry: null, // (id) => truthy when pinned
@@ -126,6 +130,14 @@ async function show(id) {
     return;
   }
   if (!entry || mine !== showToken) return;
+  if (config.fetchFlagDismissal && entry.state === "active" && entry.feedback.stale + entry.feedback.wrong > 0 && config.canDismissFlags(entry)) {
+    try {
+      entry.flags_dismissed = await config.fetchFlagDismissal(id);
+    } catch {
+      entry.flags_dismissed = null; // the memory still shows, without the line or Undo
+    }
+    if (mine !== showToken) return;
+  }
   body.replaceChildren(render(entry));
   $("drawer-head-title").textContent = "Memory";
   drawer.scrollTop = 0;
@@ -158,6 +170,9 @@ function render(e) {
     : null;
   const keep = e.state === "active" && fb.stale + fb.wrong > 0 && config.dismissFlags && config.canDismissFlags(e)
     ? h("button", { type: "button", class: "btn", text: "Keep it…", onclick: () => dismissFlagsDialog(e) })
+    : null;
+  const undo = e.flags_dismissed && e.state === "active" && config.undoDismissFlags && config.canDismissFlags(e)
+    ? h("button", { type: "button", class: "btn btn-sm", text: "Undo…", onclick: () => undoDismissFlagsDialog(e) })
     : null;
   const restore = e.state === "withdrawn" && !e.redacted_at && config.restoreEntry
     ? h("button", { type: "button", class: "btn", text: "Restore…", onclick: () => restoreDialog(e) })
@@ -216,7 +231,8 @@ function render(e) {
         : h("p", { class: "muted small", text: "No verdicts yet." }),
       e.flags_dismissed ? h("p", { class: "small" },
         h("span", { class: "muted", title: e.flags_dismissed.at, text: `Flags dismissed ${fmtTime(e.flags_dismissed.at)}: ` }),
-        h("span", { class: "plain", text: e.flags_dismissed.reason })) : null,
+        h("span", { class: "plain", text: e.flags_dismissed.reason }),
+        undo ? [" ", undo] : null) : null,
       fb.helpful + fb.stale + fb.wrong > (fb.recent || []).length && config.feedbackHref(e.id, e)
         ? h("p", { class: "small" }, link(`All ${fb.helpful + fb.stale + fb.wrong} verdicts`, config.feedbackHref(e.id, e)))
         : null),
@@ -395,6 +411,23 @@ function dismissFlagsDialog(e) {
     confirmClass: "btn-primary",
     act: (text) => config.dismissFlags(e.id, text),
     doneText: () => "Flags dismissed",
+  });
+}
+
+function undoDismissFlagsDialog(e) {
+  reasonDialog(e, {
+    title: "Put this memory's flags back on the backlog?",
+    intro: [
+      h("p", { class: "plain", text: e.summary }),
+      h("p", { class: "muted small", text: "The flags it covered count again in the flag backlog and the health counts. Nothing else changes. The reason is kept in the audit log." }),
+    ],
+    reasonId: "f-undo-keep-reason",
+    placeholder: "Why should the flags stand again?",
+    missingReason: "Say why the flags are being put back: the reason is kept in the audit log.",
+    confirmLabel: "Undo Keep it",
+    confirmClass: "btn-primary",
+    act: (text) => config.undoDismissFlags(e.id, text, e.flags_dismissed.at),
+    doneText: () => "Flags back on the backlog",
   });
 }
 

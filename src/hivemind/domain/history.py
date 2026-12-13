@@ -100,6 +100,7 @@ def referenced_entry_id(record: AuditRecord) -> str | None:
         AuditAction.ENTRY_WITHDRAW,
         AuditAction.ENTRY_RESTORE,
         AuditAction.ENTRY_DISMISS_FLAGS,
+        AuditAction.ENTRY_UNDO_DISMISS_FLAGS,
         AuditAction.ENTRY_REDACT,
         AuditAction.ENTRY_MOVE_TO_SELF,
         AuditAction.ENTRY_PIN,
@@ -308,6 +309,18 @@ def _summary(
                 text = "Kept a memory despite its flags"
             else:
                 text = f"An admin kept a memory by {ctx.agent(author)} despite its flags"
+        case AuditAction.ENTRY_UNDO_DISMISS_FLAGS:
+            # Not an author-subject action: only the agent that undid it reads the row.
+            author = d.get("author")
+            reason = _text(d.get("reason"))
+            if d.get("via") == FLEET_VIA:
+                text = f"Undid keeping a memory by {ctx.agent(author)} despite its flags"
+            elif author in ctx.agents and author != record.actor:
+                text = (
+                    f"Undid keeping a memory inherited from {ctx.agent(author)} despite its flags"
+                )
+            else:
+                text = "Undid keeping a memory despite its flags"
         case AuditAction.ENTRY_REDACT:
             # ADR 0125: as a restore; never the counts of other agents' notes in the detail.
             author = d.get("author")

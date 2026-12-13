@@ -55,6 +55,10 @@ ADMIN_BODIES = {
     ("POST", "/v1/admin/entries/{entry_id}/restore"): {"reason": "put back"},
     ("POST", "/v1/admin/entries/{entry_id}/move-to-self"): {"reason": "private"},
     ("POST", "/v1/admin/entries/{entry_id}/dismiss-flags"): {"reason": "checked"},
+    ("POST", "/v1/admin/entries/{entry_id}/undo-dismiss-flags"): {
+        "reason": "flag was right",
+        "at": "2026-12-01T00:00:00Z",
+    },
     ("POST", "/v1/admin/fleets"): {"name": "blue"},
     ("POST", "/v1/admin/agents"): {"name": "x", "owner_alias": "o", "home_fleet_id": FAKE_ID},
     ("POST", "/v1/admin/agents/{name}/activate"): {"trust_level": 1, "home_fleet_id": FAKE_ID},
@@ -762,3 +766,57 @@ async def test_the_flag_backlog_service_follows_the_callers_visibility() -> None
     )
     rows = await app.services.feedback_service.flag_backlog(lurker, limit=10)
     assert [r.entry_id for r in rows] == [in_blue.id]
+
+
+async def test_admin_undo_dismiss_flags_puts_the_memory_back_and_is_audited() -> None:
+    app, _, _, _, in_blue, _ = await _seed()
+    await app.store.record_feedback(
+        Feedback(in_blue.id, "bob", "bob", Verdict.WRONG, "no", FIXED_NOW - timedelta(days=2))
+    )
+    async with make_client(app) as client:
+        kept = await client.post(
+            f"/v1/admin/entries/{in_blue.id}/dismiss-flags",
+            json={"reason": "it holds"},
+            headers=ADMIN,
+        )
+        at = (await client.get(f"/v1/admin/entries/{in_blue.id}", headers=ADMIN)).json()[
+            "flags_dismissed"
+        ]["at"]
+        body = {"reason": " the flag was right ", "at": at}
+        blank = await client.post(
+            f"/v1/admin/entries/{in_blue.id}/undo-dismiss-flags",
+            json={"reason": " ", "at": at},
+            headers=ADMIN,
+        )
+        no_at = await client.post(
+            f"/v1/admin/entries/{in_blue.id}/undo-dismiss-flags",
+            json={"reason": "x"},
+            headers=ADMIN,
+        )
+        done = await client.post(
+            f"/v1/admin/entries/{in_blue.id}/undo-dismiss-flags", json=body, headers=ADMIN
+        )
+        again = await client.post(
+            f"/v1/admin/entries/{in_blue.id}/undo-dismiss-flags", json=body, headers=ADMIN
+        )
+        unknown = await client.post(
+            f"/v1/admin/entries/{FAKE_ID}/undo-dismiss-flags", json=body, headers=ADMIN
+        )
+        agent_empty = await client.post(
+            f"/v1/admin/entries/{in_blue.id}/undo-dismiss-flags", json={}, headers=ALICE
+        )
+        backlog = await client.get("/v1/admin/flagged", headers=ADMIN)
+        got = await client.get(f"/v1/admin/entries/{in_blue.id}", headers=ADMIN)
+    assert (blank.status_code, no_at.status_code) == (422, 422)
+    assert done.status_code == 200 and done.json() == kept.json()
+    assert again.status_code == 409 and again.json()["error"]["code"] == "conflict"
+    assert unknown.status_code == 404
+    assert agent_empty.status_code == 403  # before the body is checked
+    assert [row["id"] for row in backlog.json()] == [in_blue.id]
+    assert got.json()["flags_dismissed"] is None
+    (row,) = await app.store.list_audit(
+        AuditFilters(action=AuditAction.ENTRY_UNDO_DISMISS_FLAGS), 10
+    )
+    assert row.target == in_blue.id
+    assert row.detail["reason"] == "the flag was right"
+    assert row.detail["dismissed_reason"] == "it holds"

@@ -1,6 +1,6 @@
 """The agent portal's endpoints (ADR 0095): ``/v1/portal/entries``,
 ``/v1/portal/search``, ``/v1/portal/feedback`` and
-``/v1/portal/entries/{id}/withdraw`` and ``.../dismiss-flags``, for agent keys only."""
+``/v1/portal/entries/{id}/withdraw``, ``.../dismiss-flags`` and its undo, for agent keys only."""
 
 from __future__ import annotations
 
@@ -40,6 +40,12 @@ ROUTES = [
     ("GET", "/v1/portal/relied-on", None),
     ("POST", f"/v1/portal/entries/{FAKE_ID}/withdraw", {"reason": "old"}),
     ("POST", f"/v1/portal/entries/{FAKE_ID}/dismiss-flags", {"reason": "it holds"}),
+    (
+        "POST",
+        f"/v1/portal/entries/{FAKE_ID}/undo-dismiss-flags",
+        {"reason": "too quick", "at": "2026-12-01T00:00:00Z"},
+    ),
+    ("GET", f"/v1/portal/entries/{FAKE_ID}/flag-dismissal", None),
     ("POST", f"/v1/portal/entries/{FAKE_ID}/move-to-self", {"reason": "mine"}),
     ("POST", "/v1/portal/cleanup", {"since": "2026-10-01T00:00:00Z", "dry_run": True}),
     ("GET", "/v1/portal/cleanups", None),
@@ -700,3 +706,38 @@ async def test_fleet_feedback_refuses_a_lurker_and_is_empty_without_a_home_fleet
         )
     assert lurker.status_code == 403
     assert drifter.status_code == 200 and drifter.json() == []
+
+
+async def test_portal_undoes_a_keep_under_the_keep_gate_and_reads_the_dismissal() -> None:
+    """Pat (privileged in blue) reads and undoes the admin's dismissal on bob's blue memory; Carol
+    (contributor) may do neither; a red memory stays unknown."""
+    app, _blue, _red, _mine, _in_blue, by_bob, in_red = await seed_portal()
+    await app.store.record_feedback(
+        Feedback(by_bob.id, "carol", "carol", Verdict.STALE, None, FIXED_NOW)
+    )
+    admin = Credential(user_id="ops", is_admin=True)
+    kept = await app.services.governance_service.dismiss_flags(admin, by_bob.id, "checked")
+    path = f"/v1/portal/entries/{by_bob.id}"
+    async with make_client(app) as client:
+        hidden = await client.get(f"{path}/flag-dismissal", headers=CAROL_HEADERS)
+        read = await client.get(f"{path}/flag-dismissal", headers=PAT_HEADERS)
+        unreadable = await client.get(
+            f"/v1/portal/entries/{in_red.id}/flag-dismissal", headers=CAROL_HEADERS
+        )
+        body = {"reason": "the flag is right", "at": read.json()["at"]}
+        refused = await client.post(f"{path}/undo-dismiss-flags", json=body, headers=CAROL_HEADERS)
+        done = await client.post(f"{path}/undo-dismiss-flags", json=body, headers=PAT_HEADERS)
+        again = await client.post(f"{path}/undo-dismiss-flags", json=body, headers=PAT_HEADERS)
+        gone = await client.get(f"{path}/flag-dismissal", headers=PAT_HEADERS)
+    assert hidden.status_code == 403
+    assert read.status_code == 200 and read.json()["reason"] == "checked"
+    assert unreadable.status_code == 404
+    assert refused.status_code == 403
+    assert done.status_code == 200 and done.json()["reason"] == kept.reason
+    assert again.status_code == 409
+    assert gone.status_code == 200 and gone.json() is None
+    (row,) = await app.store.list_audit(
+        AuditFilters(action=AuditAction.ENTRY_UNDO_DISMISS_FLAGS), 10
+    )
+    assert (row.actor_kind, row.actor) == (ActorKind.AGENT_KEY, "pat")
+    assert row.detail["via"] == "fleet"

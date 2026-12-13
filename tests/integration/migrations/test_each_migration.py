@@ -1308,14 +1308,47 @@ async def test_0041_adds_the_dismiss_flags_author_index() -> None:
 async def test_rolling_back_0041_drops_only_its_index() -> None:
     """The index goes; no audit row does, so no confirmation flag is needed."""
     dsn, dim = database_url(), Settings().embedding_dim
-    await start_at_head(dsn, dim)
+    await start_at(dsn, dim, ID[41])
     await insert_audit(dsn, "entry.dismiss_flags")
 
-    assert await _guarded_rollback(dsn, dim, count=1) == [HEAD]
+    assert await _guarded_rollback(dsn, dim, count=1) == [ID[41]]
     assert await current_schema_version(dsn) == ID[40]
     assert await audit_actions(dsn) == ["entry.dismiss_flags", "schema.rollback"]
     async with connected(dsn) as conn:
         assert (
             await conn.fetchval("SELECT to_regclass('audit_log_dismiss_flags_author_idx')") is None
         )
+    await migrate(dsn, dim)
+
+
+# ADR 0203: 0042 adds the `entry.undo_dismiss_flags` audit action.
+
+
+async def test_0042_adds_the_undo_dismiss_flags_audit_action() -> None:
+    dsn, dim = database_url(), Settings().embedding_dim
+    await start_at_head(dsn, dim)
+    await insert_audit(dsn, "entry.undo_dismiss_flags", "entry.dismiss_flags")
+    assert await audit_actions(dsn) == ["entry.dismiss_flags", "entry.undo_dismiss_flags"]
+
+
+async def test_rolling_back_0042_is_guarded_by_its_own_rows() -> None:
+    """The rollback removes the `entry.undo_dismiss_flags` rows its older CHECK cannot hold, so it
+    needs `--discard-audit-rows`; every other audit row stays."""
+    dsn, dim = database_url(), Settings().embedding_dim
+    await start_at_head(dsn, dim)
+    await insert_audit(dsn, "entry.undo_dismiss_flags", "entry.dismiss_flags")
+
+    with pytest.raises(RollbackRefused, match=r"entry\.undo_dismiss_flags"):
+        await _guarded_rollback(dsn, dim, count=1)
+    assert await current_schema_version(dsn) == ID[42]
+
+    assert await _guarded_rollback(dsn, dim, count=1, discard_audit_rows=True) == [ID[42]]
+    assert await current_schema_version(dsn) == ID[41]
+    assert await audit_actions(dsn) == ["entry.dismiss_flags", "schema.rollback"]
+    async with connected(dsn) as conn:
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "INSERT INTO audit_log (actor_kind, actor, action) "
+                "VALUES ('cli', 'x', 'entry.undo_dismiss_flags')"
+            )
     await migrate(dsn, dim)
