@@ -80,3 +80,11 @@ async def test_a_failed_load_stores_nothing() -> None:
     with pytest.raises(RuntimeError):
         await cache.get_or_load("k", load)
     assert cache.get("k") is None
+
+
+async def test_a_fresh_read_loads_and_stores_its_value() -> None:
+    cache: TtlCache[str, int] = TtlCache(10.0)
+    load = Loader()
+    assert await cache.get_or_load("k", load) == 1
+    assert await cache.get_or_load("k", load, fresh=True) == 2
+    assert await cache.get_or_load("k", load) == 2

@@ -1,5 +1,7 @@
 # Fleet members read the near-copy list of their home fleet in the portal
 
+> **Amended by [ADR 0204](0204-the-portal-fleet-lists-are-cached-per-reader.md):** the list is now cached per reader for 60 seconds; `fresh=true` reads past it.
+
 Amends [ADR 0173](0173-near-copy-review-list.md) (the near-copy list was admin-only) and
 [ADR 0095](0095-agent-portal.md) (the portal's routes). Builds on
 [ADR 0075](0075-fleet-health-metrics.md) (the echo rate), [ADR 0011](0011-fleets-and-trust-levels.md) (the access

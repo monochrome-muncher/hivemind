@@ -5,12 +5,13 @@ readable summary (ADR 0051) and the quality multiplier search uses.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from hivemind.config import SearchConfig
-from hivemind.domain.access import SCOPE_FLEET, may_supersede
+from hivemind.domain.access import SCOPE_FLEET, Visibility, may_supersede
 from hivemind.domain.entry import Entry
 from hivemind.domain.feedback import (
     FEEDBACK_RECENT_LIMIT,
@@ -42,6 +43,7 @@ from hivemind.services.chain import get_visible_entries, get_visible_entry
 from hivemind.services.errors import AgentIdentityRequired, EntryNotFound, PermissionDenied
 from hivemind.services.guards import require_own_agent
 from hivemind.services.ownership import own_author_filter
+from hivemind.services.ttl_cache import FLEET_LIST_TTL, TtlCache
 
 
 def _own_entry_message(ids: list[str]) -> str:
@@ -94,6 +96,9 @@ def _supersede_check(credential: Credential, verdict: Verdict) -> Callable[[Entr
     )
 
 
+_FleetBacklogKey = tuple[Visibility, timedelta | None, int, int]
+
+
 class FeedbackService:
     """Feedback, open to any caller who can read the entry (SPEC.md §8.1, §12.2). ``config``
     gives the quality weights (SPEC.md §6.4) so the quality matches search."""
@@ -104,12 +109,19 @@ class FeedbackService:
         config: SearchConfig | None = None,
         require_stored_keys: bool = False,
         now_fn: Callable[[], datetime] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._store = store
         self._config = config or SearchConfig()
         self._now_fn: Callable[[], datetime] = now_fn or utcnow
         # A dev-mode credential drops to trust level 0 when stored keys are required (ADR 0082).
         self._require_stored_keys = require_stored_keys
+        self._fleet_backlog: TtlCache[_FleetBacklogKey, list[FlaggedEntry]] = TtlCache(
+            FLEET_LIST_TTL, clock=clock
+        )
+
+    def invalidate_fleet_backlog(self) -> None:
+        self._fleet_backlog.invalidate()
 
     def _reporter(
         self, credential: Credential, note: str | None, agent: str | None
@@ -302,22 +314,29 @@ class FeedbackService:
         older_than: timedelta | None = None,
         limit: int,
         offset: int = 0,
+        fresh: bool = False,
     ) -> list[FlaggedEntry]:
         """The flag backlog of the caller's home fleet's ``fleet`` memories, whoever wrote them
         (ADR 0198), oldest flag first, on entries the caller can read. Empty without a home
-        fleet."""
+        fleet. Cached per reader and page for ``FLEET_LIST_TTL`` seconds unless ``fresh``."""
         credential = credential.effective(self._require_stored_keys)
         if credential.home_fleet_id is None:
             return []
-        now = self._now_fn()
-        filters = FlagBacklogFilters(
-            fleet_id=credential.home_fleet_id,
-            scope=SCOPE_FLEET,
-            flagged_before=now - older_than if older_than else None,
-        )
-        return await self._store.list_flag_backlog(
-            filters, now, limit, offset, visibility=credential.visibility()
-        )
+        visibility = credential.visibility()
+
+        async def load() -> list[FlaggedEntry]:
+            now = self._now_fn()
+            filters = FlagBacklogFilters(
+                fleet_id=visibility.home_fleet_id,
+                scope=SCOPE_FLEET,
+                flagged_before=now - older_than if older_than else None,
+            )
+            return await self._store.list_flag_backlog(
+                filters, now, limit, offset, visibility=visibility
+            )
+
+        key: _FleetBacklogKey = (visibility, older_than, limit, offset)
+        return await self._fleet_backlog.get_or_load(key, load, fresh=fresh)
 
     async def flag_dismissal(self, entry_id: str) -> FlagDismissal | None:
         """The latest dismissal of the entry's flags (ADR 0193), for the admin's entry read."""
