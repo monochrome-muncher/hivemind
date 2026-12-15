@@ -345,8 +345,8 @@ function redactDialog(e) {
   reasonDialog(e, {
     title: "Redact this memory?",
     intro: [
-      h("p", { class: "plain", text: "This wipes the summary, body, tags, sources, payload, extracted entities and links of this memory, and its embedding and keyword index. It cannot be undone and the text cannot be brought back." }),
-      h("p", { class: "muted small", text: "The author, scope, fleet, dates, feedback and the audit log stay. Feedback notes written by agents and withdrawal reasons in the audit log are not edited: they may quote the text, and the confirmation says how many to review. Backups still hold the text until they age out." }),
+      h("p", { class: "plain", text: "This wipes the summary, body, tags, sources, payload, extracted entities and links of this memory, the reason it was kept with Keep it, and its embedding and keyword index. It cannot be undone and the text cannot be brought back." }),
+      h("p", { class: "muted small", text: "The author, scope, fleet, dates, feedback and the audit log stay. Feedback notes written by agents and reasons in the audit log (withdrawal, move to self, restore, Keep it) are not edited: they may quote the text, and the confirmation says how many to review. Backups still hold the text until they age out." }),
     ],
     reasonId: "f-redact-reason",
     reasonLabel: "Reason (kept in the audit log, so do not repeat the secret)",
@@ -367,7 +367,7 @@ function redactDialog(e) {
       const w = done.withdraw_reasons || 0;
       const todo = [];
       if (n) todo.push(`${n} feedback ${n === 1 ? "note" : "notes"} (${done.flag_notes || 0} flag notes)`);
-      if (w) todo.push(`${w} withdrawal ${w === 1 ? "reason" : "reasons"} in the audit log`);
+      if (w) todo.push(`${w} ${w === 1 ? "reason" : "reasons"} in the audit log`);
       return todo.length ? `Memory redacted. Review ${todo.join(" and ")}: they may quote the text.` : "Memory redacted";
     },
   });

@@ -2,7 +2,7 @@
 
 Amends [ADR 0001](0001-append-only-entries-with-explicit-supersession.md) (entries are immutable) with one narrow, admin-only, irreversible exception. Builds on [ADR 0080](0080-admin-memory-browser-and-activity.md) (the admin memory browser), [ADR 0027](0027-audit-log-of-admin-actions.md) (the audit log), [ADR 0091](0091-admin-panel-shared-front-end-modules.md) (the shared drawer) and [ADR 0119](0119-rollbacks-do-not-silently-erase-the-audit-log.md) (the rollback guard). Touches [ADR 0107](0107-fleet-merge.md), [ADR 0111](0111-agent-cleanup.md), [ADR 0112](0112-move-agents-with-their-memories.md) and [ADR 0118](0118-agent-cleans-up-its-own-work.md) (undo paths). Amends SPEC §4.1, §5.1 and §12.5.
 
-Status: Accepted.
+Status: Accepted; amended by [ADR 0205](0205-redaction-also-wipes-flag-dismissal-reasons.md) (the reason of a flag dismissal is wiped too, and the audit rows of a dismissal and its undo are counted).
 
 ## Context
 

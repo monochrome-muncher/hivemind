@@ -168,14 +168,15 @@ class EntryPort(Protocol):
 
     async def redact_entry(self, entry_id: str) -> RedactOutcome:
         """Wipe a memory's text for good, in one transaction (ADR 0125): summary, body, payload,
-        tags, sources, entities, outgoing see-also links, withdrawal reason, embedding, keyword
-        index.
+        tags, sources, entities, outgoing see-also links, withdrawal reason, the reason of its flag
+        dismissal (Keep it, ADR 0205), embedding, keyword index.
 
         - Sets ``redacted_at``; kind, scope, author, fleet, dates, supersession, feedback and the
           audit log stay.
         - Returns the memory now, the count of feedback notes (and stale/wrong flag notes among
-          them) left unedited, and of audit rows holding a withdrawal reason (``entry.withdraw``
-          ``reason``, ``entry.restore`` ``previous_reason``).
+          them) left unedited, and of audit rows holding a reason: ``entry.withdraw``,
+          ``entry.move_to_self`` and ``entry.dismiss_flags`` ``reason``, ``entry.restore``
+          ``previous_reason``, ``entry.undo_dismiss_flags`` ``reason`` or ``dismissed_reason``.
         - Allowed on ``withdrawn`` or ``superseded``. ``UnknownEntry`` if unknown; ``RedactRefused`` if
           active or already redacted.
         - Every path that reactivates a withdrawn memory skips a redacted one."""
