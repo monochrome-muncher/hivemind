@@ -20,7 +20,13 @@ from hivemind.domain.fleet_withdraw import (
 )
 from hivemind.domain.redaction import RedactOutcome
 from hivemind.domain.self_move import SelfMove
-from hivemind.domain.validation import MAX_REASON_CHARS, InvalidInput, check_text, utcnow
+from hivemind.domain.validation import (
+    MAX_REASON_CHARS,
+    InvalidInput,
+    check_datetime,
+    check_text,
+    utcnow,
+)
 from hivemind.ports import (
     Credential,
     EntryNotActiveConflict,
@@ -52,6 +58,7 @@ def _required_reason(reason: str) -> str:
 def _required_at(at: datetime | None) -> datetime:
     if at is None:
         raise InvalidInput("at is required: the time of the dismissal being undone")
+    check_datetime(at, "at")
     return at
 
 
@@ -139,7 +146,9 @@ class GovernanceService:
         self, credential: Credential, entry: Entry, reason: str
     ) -> Entry:
         """A fleet withdrawal: the cap check, the withdrawal and its audit row are one atomic
-        store step, so a burst of calls cannot pass the cap together."""
+        store step, so a burst of calls cannot pass the cap together. The store also refuses an
+        entry that left the fleet since the gate (a move to self or an admin fleet move)."""
+        assert entry.fleet_id is not None  # ``may_act_on_fleet_memory`` passed
         audit = AuditEvent(
             actor_kind=actor_kind_of(credential),
             actor=credential.audit_actor(),

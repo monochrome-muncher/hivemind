@@ -32,8 +32,8 @@ def is_redaction_stub(
 @dataclass(frozen=True, slots=True)
 class RedactOutcome:
     """A finished redaction: the stub, and the untouched ``feedback_notes`` (``flag_notes`` of
-    them stale/wrong) and audit rows holding a withdrawal reason (``withdraw_reasons``; the
-    audit log is never edited)."""
+    them stale/wrong) and audit rows holding a reason (``withdraw_reasons``: withdrawal, restore,
+    move to self, flag dismissal and its undo; the audit log is never edited)."""
 
     entry: Entry
     feedback_notes: int

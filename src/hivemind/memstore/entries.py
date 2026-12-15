@@ -297,7 +297,7 @@ class EntryStore(MemoryState):
         by_user: str,
         audit: AuditEvent,
         cap: FleetWithdrawCap,
-        fleet_id: str | None,
+        fleet_id: str,
     ) -> Entry:
         if not is_valid_uuid(entry_id):
             raise UnknownEntry(entry_id)
@@ -310,11 +310,13 @@ class EntryStore(MemoryState):
         with self._lock:
             if sum(used.matches(record) for record in self._audit) >= cap.limit:
                 raise FleetWithdrawCapReached(f"{cap.actor} has used its {cap.limit} withdrawals")
-            withdrawn = self._withdraw_locked(entry_id, reason)
+            withdrawn = self._withdraw_locked(entry_id, reason, fleet_id)
             self._append_audit(audit)
             return withdrawn
 
-    def _withdraw_locked(self, entry_id: str, reason: str | None) -> Entry:
+    def _withdraw_locked(
+        self, entry_id: str, reason: str | None, fleet_id: str | None = None
+    ) -> Entry:
         key = str(uuid.UUID(entry_id))
         entry = self._entries.get(key)
         if entry is None:
@@ -323,6 +325,8 @@ class EntryStore(MemoryState):
             raise EntryNotActiveConflict(
                 f"entry {entry_id} is not active (state={entry.state.value})"
             )
+        if fleet_id is not None and not (entry.scope == "fleet" and entry.fleet_id == fleet_id):
+            raise EntryNotActiveConflict(f"entry {entry_id} is no longer a memory of its fleet")
         now = self._clock()
         updated = replace(
             _with_state(entry, EntryState.WITHDRAWN, withdrawn_reason=reason),
@@ -432,6 +436,9 @@ class EntryStore(MemoryState):
                 redacted_at=self._clock(),
             )
             self._entries[key] = wiped
+            dismissal = self._flag_dismissals.get(key)
+            if dismissal is not None:
+                self._flag_dismissals[key] = replace(dismissal, reason=REDACTED_SUMMARY)
             for link in [k for k in self._links if k[0] == key]:
                 del self._links[link]
             notes = [
@@ -440,16 +447,20 @@ class EntryStore(MemoryState):
                 if fb.entry_id == key and (fb.note or "").strip()
             ]
             flags = [fb for fb in notes if fb.verdict in (Verdict.STALE, Verdict.WRONG)]
-            reason_field = {
-                AuditAction.ENTRY_WITHDRAW: "reason",
-                AuditAction.ENTRY_RESTORE: "previous_reason",  # copied from the memory
-                AuditAction.ENTRY_MOVE_TO_SELF: "reason",
+            reason_fields = {
+                AuditAction.ENTRY_WITHDRAW: ("reason",),
+                AuditAction.ENTRY_RESTORE: ("previous_reason",),  # copied from the memory
+                AuditAction.ENTRY_MOVE_TO_SELF: ("reason",),
+                AuditAction.ENTRY_DISMISS_FLAGS: ("reason",),
+                AuditAction.ENTRY_UNDO_DISMISS_FLAGS: ("reason", "dismissed_reason"),
             }
             reasons = sum(
                 1
                 for rec in self._audit
                 if rec.target == key
-                and (field := reason_field.get(rec.action)) is not None
-                and str(rec.detail.get(field) or "").strip()
+                and any(
+                    str(rec.detail.get(field) or "").strip()
+                    for field in reason_fields.get(rec.action, ())
+                )
             )
             return RedactOutcome(wiped, len(notes), len(flags), reasons)

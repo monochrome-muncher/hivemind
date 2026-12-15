@@ -202,6 +202,47 @@ refuse_own_settings() {
   done
 }
 
+# True when Junie is told to read MCP folders beyond the two defaults
+# (JUNIE_MCP_LOCATIONS, JUNIE_CONFIG_LOCATION, JUNIE_PROXY_CONFIG, --mcp-location,
+# --config-location or an "mcp-locations" setting), as hivemind-as's junie_guard
+# detects them. --mcp-default-locations=false does not skip those.
+junie_reads_extra_locations() {
+  [ -z "${JUNIE_MCP_LOCATIONS:-}${JUNIE_CONFIG_LOCATION:-}${JUNIE_PROXY_CONFIG:-}" ] || return 0
+  j_project=${JUNIE_PROJECT:-${EJ_PROJECT:-}}
+  j_want=
+  for j_arg in "$@"; do
+    [ "$j_want" != project ] || j_project=$j_arg
+    [ -z "$j_want" ] || { j_want=; continue; }
+    case "$j_arg" in
+      --mcp-location|--mcp-location=*|--config-location|--config-location=*) return 0 ;;
+      --project|-p) j_want=project ;;
+      --project=*) j_project=${j_arg#*=} ;;
+      -p?*) j_project=${j_arg#-p} ;;
+    esac
+  done
+  grep -qs -- '"mcp-locations"' "${JUNIE_HOME:-$home_dir/.junie}/config.json" "${j_project:-.}/.junie/config.json"
+}
+
+# True when a Codex config.toml defines the mcp_servers.hivemind server in any
+# TOML spelling: a table, dotted keys, a key inside [mcp_servers], or an
+# inline mcp_servers table; the name may be quoted and spaces are allowed.
+codex_defines_hivemind() {
+  awk '
+    BEGIN {
+      ws = "[ \t]*"
+      key = "[\"\047]?hivemind[\"\047]?"
+      servers = "^" ws "mcp_servers" ws
+      in_servers = 0
+    }
+    $0 ~ "^" ws "\\[" { in_servers = ($0 ~ "^" ws "\\[" ws "mcp_servers" ws "\\]") }
+    $0 ~ "^" ws "\\[" ws "mcp_servers" ws "\\." ws key ws "(\\.|\\])" { found = 1 }
+    $0 ~ servers "\\." ws key ws "[.=]" { found = 1 }
+    $0 ~ servers "=.*[{,]" ws key ws "=" { found = 1 }
+    in_servers && $0 ~ "^" ws key ws "[.=]" { found = 1 }
+    END { exit !found }
+  ' "$1"
+}
+
 case "$(basename "$harness")" in
   claude)
     # Deny the server for this session only (--settings outranks user
@@ -243,17 +284,16 @@ PY
     refuse_remote "$@"
     # -c on a server that is not configured creates an invalid entry, so
     # only add it when a config.toml defines mcp_servers.hivemind: the user
-    # one, or the project's .codex/config.toml. Both the table form and
-    # dotted keys count; spaces inside the brackets are allowed. The URL
-    # lives in config.toml; the key is unset either way, so a project
-    # server that reads HIVEMIND_API_KEY gets nothing.
+    # one, or the project's .codex/config.toml. The URL lives in
+    # config.toml; the key is unset either way, so a project server that
+    # reads HIVEMIND_API_KEY gets nothing.
     unset HIVEMIND_API_KEY
     found=0
     codex_home=${CODEX_HOME:-}
     if [ -z "$codex_home" ] && [ -n "$home_dir" ]; then codex_home="$home_dir/.codex"; fi
     for config in "${codex_home:+$codex_home/config.toml}" ".codex/config.toml"; do
       [ -n "$config" ] && [ -f "$config" ] || continue
-      if grep -Eq '^[[:space:]]*(\[[[:space:]]*mcp_servers\.hivemind[[:space:]]*\]|mcp_servers\.hivemind[[:space:].=])' "$config"; then
+      if codex_defines_hivemind "$config"; then
         found=1
       fi
     done
@@ -357,6 +397,10 @@ PY
     done
     plugin_dir=$(cd "$(dirname "$self")/.." && pwd)
     unset HIVEMIND_API_KEY HIVEMIND_MCP_URL
+    if junie_reads_extra_locations "$@"; then
+      note "Junie is told to read extra MCP folders (JUNIE_MCP_LOCATIONS, JUNIE_CONFIG_LOCATION, JUNIE_PROXY_CONFIG, --mcp-location, --config-location or an mcp-locations setting), which --mcp-default-locations=false does not skip, so a hivemind server there would load and the session would not be incognito. Start Junie without them and run this again."
+      exit 1
+    fi
     exec "$harness" --mcp-default-locations=false --ide-guidelines="$plugin_dir/junie/incognito.md" "$@"
     ;;
   omp)
@@ -410,7 +454,10 @@ PY
     # session-only permission rule (--settings is never saved) denies every
     # call to the plugin's server, hivemind_hivemind (checked with agy
     # 1.5.3). The server still connects at startup with the stored key.
+    # The hooks need neither value.
+    unset HIVEMIND_API_KEY HIVEMIND_MCP_URL
     refuse_own_settings "$@"
+    note "Antigravity keeps the plugin's server and key in its own config: it still connects at startup, but every Hivemind call is denied for this session (the plugin's skills and hooks stay installed)"
     exec "$harness" --settings '{"permissions":{"deny":["mcp(hivemind_hivemind/*)"]}}' "$@"
     ;;
   cline)

@@ -231,6 +231,49 @@ async def test_redact_counts_the_withdrawal_reasons_a_restore_copied(adapter: Ad
     assert (await store.redact_entry(entry.id)).withdraw_reasons == 2
 
 
+async def test_redact_wipes_the_flag_dismissal_reason_and_keeps_the_row(adapter: Adapter) -> None:
+    store = adapter.store
+    entry = await write(adapter, "flagged, kept, then withdrawn")
+    await store.record_feedback(Feedback(entry.id, "bob", "bob-agent", Verdict.STALE, "old", T0))
+    dismissal = await store.dismiss_flags(entry.id, "keep it: hunter2canary still works")
+    await store.withdraw_entry(entry.id, "leaked", by_user="admin")
+    await store.redact_entry(entry.id)
+    kept = await store.get_flag_dismissal(entry.id)
+    assert kept is not None
+    assert (kept.dismissed_at, kept.reason) == (dismissal.dismissed_at, REDACTED_SUMMARY)
+
+
+async def test_redact_leaves_a_memory_without_a_dismissal_without_one(adapter: Adapter) -> None:
+    store = adapter.store
+    entry = await write(adapter, "never kept")
+    await store.withdraw_entry(entry.id, "leaked", by_user="admin")
+    await store.redact_entry(entry.id)
+    assert await store.get_flag_dismissal(entry.id) is None
+
+
+async def test_redact_counts_the_dismissal_and_undo_reasons_in_the_audit_log(
+    adapter: Adapter,
+) -> None:
+    store = adapter.store
+    entry = await write(adapter, "kept, undone, kept again")
+    await store.withdraw_entry(entry.id, "leaked", by_user="admin")
+
+    def row(action: AuditAction, **detail: str) -> AuditEvent:
+        return AuditEvent(
+            ActorKind.ADMIN_KEY, "admin:1", action, entry.id, {"author": "alice", **detail}
+        )
+
+    for event in (
+        row(AuditAction.ENTRY_DISMISS_FLAGS, reason="still right"),
+        row(AuditAction.ENTRY_DISMISS_FLAGS, reason="  "),
+        row(AuditAction.ENTRY_UNDO_DISMISS_FLAGS, reason="", dismissed_reason="holds sk-canary"),
+        row(AuditAction.ENTRY_UNDO_DISMISS_FLAGS, reason="changed my mind", dismissed_reason=""),
+        row(AuditAction.ENTRY_UNDO_DISMISS_FLAGS, reason=" ", dismissed_reason=" "),
+    ):
+        await store.record_audit(event)
+    assert (await store.redact_entry(entry.id)).withdraw_reasons == 3
+
+
 async def test_cleanup_does_not_offer_a_redacted_superseded_memory_for_restore(
     adapter: Adapter,
 ) -> None:

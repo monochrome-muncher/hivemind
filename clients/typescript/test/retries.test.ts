@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { AuthenticationError, Hivemind, HivemindError } from "../dist/index.js";
+import { limits } from "../dist/client.js";
 import { timing, waitBefore, worthRetrying, type HttpFailure } from "../dist/retry.js";
 import { GOOD_KEY, startFakeHive, type FakeHive } from "./fake-server.js";
 
@@ -39,6 +40,44 @@ function failNext(times: number, status: number, body: unknown = {}, headers: Re
 }
 
 const callsTo = (name: string) => fake.calls.filter((c) => c.name === name).length;
+
+describe("retries after connect gave up", () => {
+  const connectMs = limits.connectMs;
+  afterEach(() => {
+    limits.connectMs = connectMs;
+  });
+
+  it("stop sleeping, call nothing more and report nothing", async () => {
+    limits.connectMs = 300;
+    const heard: unknown[] = [];
+    const sleeping: Promise<void>[] = [];
+    timing.sleep = (_ms, abandoned) => {
+      const slept = realSleep(60_000, abandoned);
+      sleeping.push(slept);
+      return slept;
+    };
+    fake.trouble.httpFor = {
+      hive_whoami: { times: 99, status: 503, body: { error: "store_unavailable" }, headers: {}, delayMs: 0 },
+    };
+    await assert.rejects(
+      Hivemind.connect({ url: fake.url, apiKey: GOOD_KEY, onCall: (call) => heard.push(call) }),
+      /timed out/,
+    );
+    await Promise.all(sleeping);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(sleeping.length, 1, "no second wait after giving up");
+    assert.deepEqual(heard, []);
+  });
+
+  it("sleep ends at once when abandoned", async () => {
+    const abandoned = new AbortController();
+    const started = performance.now();
+    const slept = realSleep(60_000, abandoned.signal);
+    abandoned.abort();
+    await slept;
+    assert.ok(performance.now() - started < 1_000);
+  });
+});
 
 describe("retries", () => {
   it("never retries a write because of another call's failure", async () => {
@@ -116,6 +155,15 @@ describe("retries", () => {
     assert.equal(reply.id, "e2");
     assert.ok(waits[0]! >= 1_500 && waits[0]! <= 2_500);
   });
+
+  for (const header of ["-30", "", "soon", "Infinity"]) {
+    it(`backs off as usual for the Retry-After ${JSON.stringify(header)}`, async () => {
+      await using hive = await connect();
+      failNext(1, 503, { error: "store_unavailable" }, { "retry-after": header });
+      await hive.runTool("hive_write", { kind: "fact" });
+      assert.ok(waits[0]! >= 750 && waits[0]! <= 1_250);
+    });
+  }
 
   it("retries a read after a gateway error", async () => {
     await using hive = await connect();

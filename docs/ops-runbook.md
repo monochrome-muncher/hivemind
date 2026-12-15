@@ -1265,11 +1265,14 @@ undo, not a rollback and not a restore. (ADR 0125.)
    to the redaction tells you how many exist: `feedback_notes`, and
    `flag_notes` for the stale and wrong ones among them. It also gives
    `withdraw_reasons`, the audit rows for the memory that hold a
-   withdrawal reason: `entry.withdraw` rows with a `reason`, and
-   `entry.restore` rows with a `previous_reason` (the reason a restore
-   copied from the memory). The panel shows the same in its confirmation,
+   reason: `entry.withdraw`, `entry.move_to_self` and
+   `entry.dismiss_flags` rows with a `reason`, `entry.restore` rows with
+   a `previous_reason` (the reason a restore copied from the memory), and
+   `entry.undo_dismiss_flags` rows with a `reason` or `dismissed_reason`.
+   The reason of the memory's flag dismissal (Keep it) is wiped with the
+   text. The panel shows the same in its confirmation,
    and the `entry.redact` audit row records `feedback_notes` and
-   `withdraw_reasons`. Audit rows are never edited, so a withdrawal reason
+   `withdraw_reasons`. Audit rows are never edited, so a reason
    that quotes the secret stays in the log. List the notes in the panel's
    **Feedback** page filtered by the memory, or:
 
@@ -1282,13 +1285,13 @@ undo, not a rollback and not a restore. (ADR 0125.)
    last step of an incident, with `UPDATE feedbacks SET note = NULL WHERE ...`
    (and take a backup first). Hivemind has no route that edits a rating. If
    `withdraw_reasons` is not zero, read those rows with
-   `GET /v1/admin/audit-log?target=$ID` (the `entry.withdraw` and
-   `entry.restore` rows), and decide with the owner of the audit log what to
-   do about a reason that quotes the secret.
+   `GET /v1/admin/audit-log?target=$ID` (the rows of those actions), and
+   decide with the owner of the audit log what to do about a reason that
+   quotes the secret.
 5. **Check other copies.** `GET /v1/admin/audit-log?action=entry.redact`
    shows who redacted what and why (never the text). Look for the same
    secret in other memories (a supersession copy, a `see_also` summary) and
-   in the withdrawal reasons of earlier `entry.withdraw` rows.
+   in the reasons of earlier `entry.withdraw` and `entry.dismiss_flags` rows.
 6. **Backups still hold the text.** Logical dumps, physical backups, WAL
    archives and any replica contain the memory as it was before the
    redaction, until they age out or are rebuilt. Redaction does not touch
