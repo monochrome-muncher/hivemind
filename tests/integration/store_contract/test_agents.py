@@ -513,3 +513,10 @@ async def test_agents_list_shows_no_key_lock_for_an_agent_whose_key_was_never_lo
     assert [a.key_locked_at for a in await adapter.store.list_agents()] == [None]
     got = await adapter.store.get_agent("amy")
     assert got is not None and got.key_locked_at is None
+
+
+async def test_list_agents_orders_names_by_code_point(adapter: Adapter) -> None:
+    store = adapter.store
+    for name in ("alice", "Zed", "bob"):
+        await store.register_agent(name)
+    assert [a.name for a in await store.list_agents()] == ["Zed", "alice", "bob"]

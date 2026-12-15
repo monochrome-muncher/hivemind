@@ -222,3 +222,12 @@ async def test_inherited_pins_count_toward_the_agent_cap(adapter: Adapter) -> No
     )
     assert refused is PinRefusal.AGENT
     assert isinstance(await store.pin_entry(red, es[3].id, "heir", 10, agent_limit=3), PinWrite)
+
+
+async def test_inherited_authors_are_ordered_by_code_point(adapter: Adapter) -> None:
+    store = adapter.store
+    red, _ = await _people(adapter)
+    for name in ("alice", "Zed"):
+        await _active(adapter, name, red)
+        await store.retire_agent(name, "heir", "admin:1")
+    assert await store.inherited_authors("heir") == ("Zed", "alice")

@@ -61,9 +61,10 @@ async def _refuse_renamed_raters(conn: asyncpg.Connection, feedbacks: list[Feedb
 
 
 # Informative rows before bare helpful ones, newest first.
-_FEEDBACK_ORDER = (
-    """(verdict = 'helpful' AND COALESCE(note, '') = ''), updated_at DESC, "user", agent"""
-)
+_FEEDBACK_ORDER = """
+    (verdict = 'helpful' AND COALESCE(note, '') = ''),
+    updated_at DESC, "user" COLLATE "C", agent COLLATE "C"
+"""
 
 COUNT_FEEDBACK = f"""
 SELECT
@@ -101,7 +102,7 @@ SELECT f.entry_id, f."user", f.agent, f.verdict, f.note, f.updated_at,
        e.kind, e.summary, e.author, e.scope, e.fleet_id, e.state
   FROM feedbacks f JOIN entries e ON e.id = f.entry_id
  WHERE {where}
- ORDER BY f.updated_at DESC, f.entry_id, f."user", f.agent
+ ORDER BY f.updated_at DESC, f.entry_id, f."user" COLLATE "C", f.agent COLLATE "C"
  LIMIT ${limit} OFFSET ${offset}
 """
 
@@ -209,7 +210,7 @@ LEFT JOIN LATERAL (
        AND f.verdict IN {FLAG_VERDICTS}
        AND {has_note("f.note")}
        AND {F_RATING_COUNTS}
-     ORDER BY f.updated_at DESC, f."user", f.agent
+     ORDER BY f.updated_at DESC, f."user" COLLATE "C", f.agent COLLATE "C"
      LIMIT 1
 ) corr ON true
 """
