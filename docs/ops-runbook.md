@@ -341,15 +341,16 @@ opposite: its failures are best effort and never block a write. The
 symptom is an entry with empty `entities`, not a failed write.
 
 > **A crashed `CREATE INDEX CONCURRENTLY` leaves an INVALID index**
-> (migrations `0004`, `0008` and `0013`). This comes with `CONCURRENTLY`.
+> (migrations `0004`, `0008`, `0013` and `0041`). This comes with `CONCURRENTLY`.
 > If the build is interrupted (a pod is killed, a connection drops
 > mid-build), Postgres leaves the index catalogued but unusable. The
 > migration uses `IF NOT EXISTS`, so running `make migrate` again quietly
 > skips the index instead of repairing it. This applies to every index the
 > migration chain builds concurrently: `entries_embedding_hnsw_idx` (0004),
 > `entries_superseded_by_idx`, `entries_created_at_id_idx` and
-> `entries_author_created_idx` (0008), and `entry_links_to_created_idx`
-> and `entries_agent_created_idx` (0013). Check for any of them:
+> `entries_author_created_idx` (0008), `entry_links_to_created_idx`
+> and `entries_agent_created_idx` (0013), and `audit_log_dismiss_flags_author_idx`
+> (0041). Check for any of them:
 >
 > ```sql
 > SELECT indexrelid::regclass, indisvalid
