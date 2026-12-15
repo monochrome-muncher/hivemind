@@ -63,7 +63,8 @@ copilot plugin install hivemind@hivemind
 ```
 
 Copilot CLI 1.0.117 may print `Invalid MCP config for plugin "hivemind"
-... mcpServers.hivemind.url: Invalid url` while installing. It is
+... mcpServers.hivemind.url: Invalid url` while installing, and 1.0.125
+and later print it on every command. It is
 harmless: the plugin's `.mcp.json` is for other harnesses, and the server
 comes from the user's entry above.
 
