@@ -232,6 +232,24 @@ async def test_dot_segments_are_refused_not_collapsed(segment: str) -> None:
     assert seen == []
 
 
+async def test_an_alias_the_panel_cannot_offboard_is_refused_and_a_slash_alias_is_not() -> None:
+    hivemind, api = _api()
+    await hivemind.store.register_agent("alice", "ops/jane")
+    async with _panel(httpx.ASGITransport(app=api)) as panel:
+        refused = await panel.patch(
+            "/v1/admin/agents/alice", json={"owner_alias": ".."}, headers=ADMIN
+        )
+        preview = await panel.post(
+            "/v1/admin/owners/ops%2Fjane/offboard",
+            json={"mode": "revoke", "dry_run": True},
+            headers=ADMIN,
+        )
+    assert refused.status_code == 422
+    assert refused.json()["error"]["code"] == "invalid_input"
+    assert preview.status_code == 200
+    assert [a["name"] for a in preview.json()["agents"]] == ["alice"]
+
+
 async def test_patching_bob_hash_through_the_panel_does_not_touch_bob() -> None:
     """The reported bug: PATCH on ``bob%23`` mutated ``bob``."""
     hivemind, api_app = _api()
@@ -457,3 +475,95 @@ async def test_an_oversized_body_is_refused_and_never_forwarded(chunked: bool) -
     assert resp.json()["error"]["code"] == "payload_too_large"
     assert ok.status_code == 201
     assert len(seen) == 1
+
+
+# -- what the proxy never lets through to the upstream ---------------------------
+
+
+@pytest.mark.parametrize("front_end", ["admin", "portal"])
+async def test_an_upstream_cookie_never_reaches_a_later_upstream_request(front_end: str) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=[], headers={"Set-Cookie": "gateway=alice; Path=/"})
+
+    create = {"admin": create_admin_app, "portal": portal_module.create_portal_app}[front_end]
+    app = create("http://hivemind-api.test", transport=httpx.MockTransport(handler))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://panel.test"
+    ) as panel:
+        await panel.get("/v1/health")
+        await panel.get("/v1/health")
+    assert len(seen) == 2
+    assert all("cookie" not in request.headers for request in seen)
+
+
+@pytest.mark.parametrize("key", [b"hm_\xe9", b"hm key"])
+async def test_a_key_httpx_cannot_send_is_the_missing_key_401_with_security_headers(
+    key: bytes,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("nothing may be forwarded")
+
+    app = create_admin_app("http://hivemind-api.test", transport=httpx.MockTransport(handler))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://admin.test"
+    ) as panel:
+        resp = await panel.get("/v1/admin/agents", headers=[(b"x-api-key", key)])
+    assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == "missing_api_key"
+    assert resp.headers["x-frame-options"] == "DENY"
+
+
+async def test_a_non_ascii_content_type_is_a_400_with_security_headers() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("nothing may be forwarded")
+
+    app = create_admin_app("http://hivemind-api.test", transport=httpx.MockTransport(handler))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://admin.test"
+    ) as panel:
+        resp = await panel.post(
+            "/v1/admin/fleets", headers=[(b"x-api-key", b"hm_admin"), (b"content-type", b"a\xe9")]
+        )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "invalid_header"
+    assert resp.headers["x-frame-options"] == "DENY"
+
+
+@pytest.mark.parametrize(
+    ("method", "path"), [("POST", "/v1/portal/register"), ("GET", "/v1/health")]
+)
+async def test_a_public_call_with_an_empty_key_header_is_forwarded_without_it(
+    method: str, path: str
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={})
+
+    app = portal_module.create_portal_app(
+        "http://hivemind-api.test", transport=httpx.MockTransport(handler)
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://portal.test"
+    ) as panel:
+        resp = await panel.request(method, path, headers={"X-API-Key": ""}, json={})
+    assert resp.status_code == 200
+    assert len(seen) == 1
+    assert "x-api-key" not in seen[0].headers
+
+
+async def test_an_empty_key_header_is_the_missing_key_401_on_a_keyed_call() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("nothing may be forwarded")
+
+    app = create_admin_app("http://hivemind-api.test", transport=httpx.MockTransport(handler))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://admin.test"
+    ) as panel:
+        resp = await panel.get("/v1/admin/agents", headers={"X-API-Key": ""})
+    assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == "missing_api_key"

@@ -97,6 +97,69 @@ def test_launcher_denies_every_hivemind_call_in_antigravity(tmp_path: Path) -> N
     assert lines[-2:] == ["-p", "hi"]
 
 
+def test_launcher_unsets_the_antigravity_key_and_url_and_notes_what_still_loads(
+    tmp_path: Path,
+) -> None:
+    env = _fake_harness(tmp_path, "agy")
+    (tmp_path / "bin" / "agy").write_text(
+        '#!/bin/sh\nprintf "%s\\n" "KEY=${HIVEMIND_API_KEY:-unset}" "URL=${HIVEMIND_MCP_URL:-unset}"\n'
+    )
+    env.update(HIVEMIND_API_KEY="hm_x", HIVEMIND_MCP_URL="https://hm.example/mcp")
+    out = _run_launcher(tmp_path, env, "agy")
+    assert out.stdout.splitlines() == ["KEY=unset", "URL=unset"]
+    assert "still connects at startup" in out.stderr
+
+
+def _junie_env(tmp_path: Path) -> dict[str, str]:
+    env = _fake_harness(tmp_path, "junie")
+    (tmp_path / ".junie").mkdir()
+    return env
+
+
+def test_launcher_runs_junie_without_extra_mcp_folders(tmp_path: Path) -> None:
+    env = _junie_env(tmp_path)
+    (tmp_path / ".junie" / "config.json").write_text('{"other": 1}')
+    lines = _launch(tmp_path, env, "junie", "task")
+    assert "--mcp-default-locations=false" in lines
+    assert lines[-1] == "task"
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["env-locations", "env-config", "env-proxy", "flag", "flag-equals", "config-flag", "setting"],
+)
+def test_launcher_refuses_junie_reading_extra_mcp_folders(tmp_path: Path, case: str) -> None:
+    env = _junie_env(tmp_path)
+    args: tuple[str, ...] = ()
+    if case == "env-locations":
+        env["JUNIE_MCP_LOCATIONS"] = str(tmp_path)
+    elif case == "env-config":
+        env["JUNIE_CONFIG_LOCATION"] = str(tmp_path)
+    elif case == "env-proxy":
+        env["JUNIE_PROXY_CONFIG"] = str(tmp_path)
+    elif case == "flag":
+        args = ("--mcp-location", str(tmp_path))
+    elif case == "flag-equals":
+        args = (f"--mcp-location={tmp_path}",)
+    elif case == "config-flag":
+        args = ("--config-location", str(tmp_path))
+    else:
+        (tmp_path / ".junie" / "config.json").write_text('{"mcp-locations": ["/x"]}')
+    out = _run_launcher(tmp_path, env, "junie", *args)
+    assert out.returncode == 1
+    assert out.stdout == ""
+    assert "would not be incognito" in out.stderr
+
+
+def test_launcher_refuses_junie_with_a_project_mcp_locations_setting(tmp_path: Path) -> None:
+    env = _junie_env(tmp_path)
+    project = tmp_path / "proj"
+    (project / ".junie").mkdir(parents=True)
+    (project / ".junie" / "config.json").write_text('{"mcp-locations": ["/x"]}')
+    out = _run_launcher(tmp_path, env, "junie", "--project", str(project))
+    assert out.returncode == 1
+
+
 @pytest.mark.parametrize("harness", ["agy", "claude"])
 @pytest.mark.parametrize("flag", [["--settings", "{}"], ["--settings={}"]])
 def test_launcher_refuses_a_settings_flag_that_would_replace_its_deny_rule(
@@ -160,6 +223,43 @@ def test_launcher_disables_codex_only_when_configured(tmp_path: Path) -> None:
     (tmp_path / "codex" / "config.toml").write_text('[mcp_servers.hivemind]\nurl = "x"\n')
     lines = _launch(tmp_path, env, "codex", "task")
     assert lines[lines.index("-c") + 1] == "mcp_servers.hivemind.enabled=false"
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        '[mcp_servers."hivemind"]\nurl = "x"\n',
+        "[mcp_servers.'hivemind'.http_headers]\nAuthorization = \"x\"\n",
+        '[ mcp_servers . hivemind ]\nurl = "x"\n',
+        'mcp_servers."hivemind".url = "x"\n',
+        '[mcp_servers]\nhivemind = { url = "x" }\n',
+        '[ mcp_servers ]\n"hivemind".url = "x"\n',
+        'mcp_servers = { other = { url = "y" }, hivemind = { url = "x" } }\n',
+    ],
+)
+def test_launcher_disables_codex_for_every_spelling_of_the_server(
+    tmp_path: Path, config: str
+) -> None:
+    env = _fake_harness(tmp_path, "codex")
+    (tmp_path / "codex").mkdir()
+    (tmp_path / "codex" / "config.toml").write_text(config)
+    lines = _launch(tmp_path, env, "codex")
+    assert lines[lines.index("-c") + 1] == "mcp_servers.hivemind.enabled=false"
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        '[mcp_servers.other]\nurl = "x"\n',
+        '[mcp_servers]\nother = { url = "x" }\n[profiles.p]\nhivemind = "y"\n',
+        'hivemind = "x"\n[mcp_servers.other]\nurl = "x"\n',
+    ],
+)
+def test_launcher_adds_no_codex_override_for_other_servers(tmp_path: Path, config: str) -> None:
+    env = _fake_harness(tmp_path, "codex")
+    (tmp_path / "codex").mkdir()
+    (tmp_path / "codex" / "config.toml").write_text(config)
+    assert "-c" not in _launch(tmp_path, env, "codex")
 
 
 @pytest.mark.parametrize(

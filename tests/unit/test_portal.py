@@ -560,6 +560,15 @@ def test_the_home_fleet_filters_and_counts_its_unverified_memories() -> None:
     assert "metrics" not in views
 
 
+def test_every_portal_drawer_marks_the_fleet_lists_stale() -> None:
+    """ADR 0204: a change made in any drawer makes both fleet lists read past the server cache,
+    so only views.js's own ``openEntry`` opens the drawer there."""
+    views = (STATIC_DIR / "views.js").read_text()
+    assert views.count("openDrawerEntry(") == 1 and "openEntry as openDrawerEntry" in views
+    assert views.count("...fleetListQuery()") == 2
+    assert "cacheBypass" not in views
+
+
 def test_the_home_fleet_keeps_the_last_visit_per_agent_and_marks_what_is_new() -> None:
     views = (STATIC_DIR / "views.js").read_text()
     assert "hivemind.portal.lastSeen.${me.name}" in views

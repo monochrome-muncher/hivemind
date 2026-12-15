@@ -508,6 +508,9 @@ _ALLOWED_EXTRA_ENV_VARS: dict[str, str] = {
     # Per-process identity (ADR 0009), so deliberately outside Settings.
     "HIVEMIND_MCP_KEY": "per-agent hivemind-mcp-pg credential, read via os.environ in mcp/runners.py",
     "HIVEMIND_MCP_HTTP_PORT": "mcp-http port for docker compose and `make mcp-http-dev`; the app never reads it",
+    "HIVEMIND_ADMIN_HTTP_PORT": "admin host port in docker-compose.yaml; the app never reads it",
+    "HIVEMIND_PORTAL_HTTP_PORT": "portal host port in docker-compose.yaml; the app never reads it",
+    "HIVEMIND_STANDALONE_MCP_HTTP_PORT": "mcp-http host port in docker-compose.standalone.yaml; the app never reads it",
 }
 
 # Removed settings: ignored with one warning, never an error even under strict env (ADR 0103).

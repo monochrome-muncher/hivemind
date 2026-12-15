@@ -21,6 +21,7 @@ from hivemind.domain.validation import (
     MAX_REQUEST_BODY_BYTES,
     InvalidInput,
     validate_fleet_name,
+    validate_owner_alias_path,
 )
 from hivemind.mcp.app import hive_list, hive_search, hive_write
 from hivemind.memstore import MemoryStore
@@ -246,6 +247,22 @@ def test_zwnj_and_zwj_are_allowed_in_fleet_names(name: str) -> None:
 def test_invisible_and_bidi_characters_are_refused_in_fleet_names(name: str) -> None:
     with pytest.raises(InvalidInput):
         validate_fleet_name(name)
+
+
+# -- owner aliases must fit the offboarding URL path (ADR 0206) -------------------------
+
+
+@pytest.mark.parametrize(
+    "alias", ["Dana", "jane.doe", "ops/jane", "ops/", "x//y", "a.b/c", "q?x#y%z"]
+)
+def test_an_alias_that_fits_a_url_path_is_accepted(alias: str) -> None:
+    assert validate_owner_alias_path(alias) == alias
+
+
+@pytest.mark.parametrize("alias", ["..", ".", "/lead", "/", "a/../b", "a/./b", "ops/..", "./x"])
+def test_an_alias_the_offboarding_path_cannot_carry_is_refused(alias: str) -> None:
+    with pytest.raises(InvalidInput, match="owner_alias"):
+        validate_owner_alias_path(alias)
 
 
 # -- F8: the embedded-character ceiling scales with the knob ----------------------------

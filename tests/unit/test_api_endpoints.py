@@ -958,7 +958,9 @@ class TestAccessEndpoints:
             (AuditAction.AGENT_OWNER_SET, "alice", {"from": "jnae.doe", "to": "jane.doe"})
         ]
 
-    @pytest.mark.parametrize("bad", ["", "   ", "jane\u200bdoe", "x" * 1000])
+    @pytest.mark.parametrize(
+        "bad", ["", "   ", "jane\u200bdoe", "x" * 1000, "..", "/jane", "a/../b"]
+    )
     async def test_patch_bad_owner_alias_is_422_and_changes_nothing(self, bad: str) -> None:
         app = make_hivemind_app()
         await app.store.register_agent("alice", "jane")
@@ -973,6 +975,33 @@ class TestAccessEndpoints:
         assert resp.status_code == 422
         agent = await app.store.get_agent("alice")
         assert agent is not None and agent.owner_alias == "jane" and agent.home_fleet_id is None
+        assert await app.store.list_audit(AuditFilters(), 50) == []
+
+    async def test_an_alias_stored_before_adr_0206_can_re_register_and_be_patched_unchanged(
+        self,
+    ) -> None:
+        app = make_hivemind_app()
+        await app.store.register_agent("alice", "/lead")
+        client = make_client(app)
+        async with client:
+            again = await client.post(
+                "/v1/agents",
+                json={"name": "alice", "owner_alias": "/lead"},
+                headers={"X-API-Key": "key-org"},
+            )
+            same = await client.patch(
+                "/v1/admin/agents/alice",
+                json={"owner_alias": "/lead"},
+                headers={"X-API-Key": "key-admin"},
+            )
+            changed = await client.patch(
+                "/v1/admin/agents/alice",
+                json={"owner_alias": ".."},
+                headers={"X-API-Key": "key-admin"},
+            )
+        assert again.status_code == 200 and again.json()["already_registered"] is True
+        assert same.status_code == 200 and same.json()["owner_alias"] == "/lead"
+        assert changed.status_code == 422
         assert await app.store.list_audit(AuditFilters(), 50) == []
 
     async def test_patch_owner_alias_needs_the_admin_key_and_a_known_agent(self) -> None:

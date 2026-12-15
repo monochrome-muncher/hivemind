@@ -58,7 +58,7 @@ LIST_AGENTS = (
     "SELECT a.*, c.last_used_at, c.created_at AS key_created_at, "
     "c.locked_at AS key_locked_at FROM agents a "
     "LEFT JOIN credentials c ON c.kind = 'agent' AND c.agent_name = a.name "
-    "ORDER BY a.name"
+    'ORDER BY a.name COLLATE "C"'
 )
 
 AGENT_KEY_LAST_USED = (

@@ -46,7 +46,8 @@ replaces the plugin's server, and a project entry of any name can use
 project's `kilo.jsonc` before you trust the folder, and use
 `hivemind-incognito kilo` in repositories you do not trust.
 `hivemind-as` refuses a `hivemind` entry with a key of its own; one that
-sends `Bearer {env:HIVEMIND_API_KEY}` is fine.
+sends `Bearer {env:HIVEMIND_API_KEY}` (or that key in an `X-Api-Key`
+header, or a local server's `environment`) is fine.
 
 **Where the key goes:** a private key file (hivemind-setup, "Key file",
 `~/.config/hivemind/kilocode.env`, mode 600) loaded **only for KiloCode**
