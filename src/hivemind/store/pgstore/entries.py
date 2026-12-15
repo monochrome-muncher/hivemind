@@ -218,16 +218,22 @@ REDACT = (
 
 REDACT_CLEAR_TSV = "UPDATE entries SET search_tsv = NULL WHERE id = $1"
 
-# Audit rows of this memory that hold a withdrawal reason: an `entry.withdraw`
-# row's `reason`, and the `previous_reason` an `entry.restore` row copied from
-# the memory (ADR 0124). The audit log is never edited, so these are counted for
-# the admin to review by hand.
+# Audit rows of this memory that hold a free-text reason: an `entry.withdraw`
+# row's `reason`, the `previous_reason` an `entry.restore` row copied from the
+# memory (ADR 0124), and the reasons of a flag dismissal and its undo (ADR 0205).
+# The audit log is never edited, so these are counted for the admin to review by hand.
 REDACT_COUNT_WITHDRAW_REASONS = (
     "SELECT count(*) FROM audit_log WHERE target = $1::text AND ("
     "(action = 'entry.withdraw' AND btrim(coalesce(detail->>'reason', '')) <> '') "
     "OR (action = 'entry.restore' AND btrim(coalesce(detail->>'previous_reason', '')) <> '') "
-    "OR (action = 'entry.move_to_self' AND btrim(coalesce(detail->>'reason', '')) <> ''))"
+    "OR (action IN ('entry.move_to_self', 'entry.dismiss_flags') "
+    "AND btrim(coalesce(detail->>'reason', '')) <> '') "
+    "OR (action = 'entry.undo_dismiss_flags' AND ("
+    "btrim(coalesce(detail->>'reason', '')) <> '' "
+    "OR btrim(coalesce(detail->>'dismissed_reason', '')) <> '')))"
 )
+
+REDACT_WIPE_DISMISSAL = "UPDATE flag_dismissals SET reason = $2 WHERE entry_id = $1"
 
 REDACT_DROP_LINKS = "DELETE FROM entry_links WHERE from_id = $1"
 
@@ -604,6 +610,7 @@ class EntryStore(PgConnections):
                 raise RedactRefused(f"entry {entry_id} could not be redacted")
             await conn.execute(REDACT_CLEAR_TSV, entry_id)
             await conn.execute(REDACT_DROP_LINKS, entry_id)
+            await conn.execute(REDACT_WIPE_DISMISSAL, entry_id, REDACTED_SUMMARY)
             counts = await conn.fetchrow(REDACT_COUNT_NOTES, entry_id)
             reasons = await conn.fetchval(REDACT_COUNT_WITHDRAW_REASONS, entry_id)
         return RedactOutcome(

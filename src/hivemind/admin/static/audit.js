@@ -63,7 +63,7 @@ export function auditRow(nameOf) {
       const n = d.feedback_notes || 0;
       const w = d.withdraw_reasons || 0;
       return `Redacted a memory by ${d.author || "unknown"}. Reason: ${d.reason || "none given"}. ` +
-        `Left to review: ${n} feedback ${n === 1 ? "note" : "notes"}, ${w} withdrawal ${w === 1 ? "reason" : "reasons"}.`;
+        `Left to review: ${n} feedback ${n === 1 ? "note" : "notes"}, ${w} audit ${w === 1 ? "reason" : "reasons"}.`;
     }
     if (r.action === "fleet.create") delete d.name;
     if (d.home_fleet_id) {
