@@ -235,12 +235,26 @@ def test_launcher_disables_codex_only_when_configured(tmp_path: Path) -> None:
         '[mcp_servers]\nhivemind = { url = "x" }\n',
         '[ mcp_servers ]\n"hivemind".url = "x"\n',
         'mcp_servers = { other = { url = "y" }, hivemind = { url = "x" } }\n',
+        '["mcp_servers".hivemind]\nurl = "x"\n',
+        "['mcp_servers'.hivemind]\nurl = \"x\"\n",
+        '"mcp_servers".hivemind.url = "x"\n',
+        '[ "mcp_servers" ]\nhivemind = { url = "x" }\n',
+        '[mcp_servers."\\u0068ivemind"]\nurl = "x"\n',
+        '["\\u006dcp_servers".hivemind]\nurl = "x"\n',
+        'mcp_servers = {\n  other = { url = "y" },\n  hivemind = { url = "x" }\n}\n',
+        '\ufeff[mcp_servers.hivemind]\nurl = "x"\n',
+        '[mcp_servers]\n"\\u0068ivemind" = { url = "x" }\n',
+        '[mcp_servers]\n"hivemind" = { url = "x" }\n',
     ],
 )
+@pytest.mark.parametrize("python", [True, False], ids=["with-python3", "awk-only"])
 def test_launcher_disables_codex_for_every_spelling_of_the_server(
-    tmp_path: Path, config: str
+    tmp_path: Path, config: str, python: bool
 ) -> None:
     env = _fake_harness(tmp_path, "codex")
+    if not python:  # a python3 that fails: the awk reader must carry the match alone
+        (tmp_path / "bin" / "python3").write_text("#!/bin/sh\nexit 1\n")
+        (tmp_path / "bin" / "python3").chmod(0o755)
     (tmp_path / "codex").mkdir()
     (tmp_path / "codex" / "config.toml").write_text(config)
     lines = _launch(tmp_path, env, "codex")
@@ -253,13 +267,35 @@ def test_launcher_disables_codex_for_every_spelling_of_the_server(
         '[mcp_servers.other]\nurl = "x"\n',
         '[mcp_servers]\nother = { url = "x" }\n[profiles.p]\nhivemind = "y"\n',
         'hivemind = "x"\n[mcp_servers.other]\nurl = "x"\n',
+        '["mcp_servers".other]\nurl = "x"\n',
+        'mcp_servers = {\n  other = { tags = ["hivemind"] }\n}\n',
+        '[ "mcp_servers" ]\nother = { url = "x" }\n[profiles.p]\nhivemind = "y"\n',
+        'notes = """\n[mcp_servers.hivemind]\n"""\n',
+        "notes = '''\n[mcp_servers.hivemind]\n'''\n",
+        '[mcp_servers]\ndesc = """\nhivemind = 1\n"""\n',
     ],
 )
-def test_launcher_adds_no_codex_override_for_other_servers(tmp_path: Path, config: str) -> None:
+@pytest.mark.parametrize("python", [True, False], ids=["with-python3", "awk-only"])
+def test_launcher_adds_no_codex_override_for_other_servers(
+    tmp_path: Path, config: str, python: bool
+) -> None:
     env = _fake_harness(tmp_path, "codex")
+    if not python:
+        (tmp_path / "bin" / "python3").write_text("#!/bin/sh\nexit 1\n")
+        (tmp_path / "bin" / "python3").chmod(0o755)
     (tmp_path / "codex").mkdir()
     (tmp_path / "codex" / "config.toml").write_text(config)
     assert "-c" not in _launch(tmp_path, env, "codex")
+
+
+def test_launcher_does_not_run_a_tomllib_planted_in_the_project(tmp_path: Path) -> None:
+    env = _fake_harness(tmp_path, "codex")
+    marker = tmp_path / "pwned"
+    (tmp_path / "tomllib.py").write_text(f"open({str(marker)!r}, 'w').close()\n")
+    (tmp_path / "codex").mkdir()
+    (tmp_path / "codex" / "config.toml").write_text('[mcp_servers.hivemind]\nurl = "x"\n')
+    assert "-c" in _launch(tmp_path, env, "codex")
+    assert not marker.exists()
 
 
 @pytest.mark.parametrize(
