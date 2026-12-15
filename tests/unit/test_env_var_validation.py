@@ -91,6 +91,9 @@ def test_multiple_unknown_variables_are_all_named(
         "HIVEMIND_PORT",
         "HIVEMIND_MCP_KEY",
         "HIVEMIND_MCP_HTTP_PORT",
+        "HIVEMIND_ADMIN_HTTP_PORT",
+        "HIVEMIND_PORTAL_HTTP_PORT",
+        "HIVEMIND_STANDALONE_MCP_HTTP_PORT",
     ],
 )
 def test_each_allowlisted_variable_is_accepted_alone(

@@ -42,6 +42,13 @@ constructs `Settings` at all:
 | `HIVEMIND_PORT` | k8s Deployment env | the runners via `os.environ` |
 | `HIVEMIND_MCP_KEY` | per-agent operator config | `mcp/runners.py` via `os.environ` |
 | `HIVEMIND_MCP_HTTP_PORT` | `docker-compose.yaml` | compose only; the app never reads it |
+| `HIVEMIND_ADMIN_HTTP_PORT` | `docker-compose.yaml` | compose only; the app never reads it |
+| `HIVEMIND_PORTAL_HTTP_PORT` | `docker-compose.yaml` | compose only; the app never reads it |
+| `HIVEMIND_STANDALONE_MCP_HTTP_PORT` | `docker-compose.standalone.yaml` | compose only; the app never reads it |
+
+The three compose-only host ports were added later, so that exporting one
+for `docker compose` does not stop a local runner under
+`HIVEMIND_STRICT_ENV=true`.
 
 A future reader can tell "deliberately not a setting" (in the table
 above, with a reason) from "forgotten" (not in the table, and now a
