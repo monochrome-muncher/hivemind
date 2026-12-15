@@ -210,6 +210,21 @@ def test_launcher_finds_the_claude_url_in_settings_json_env(tmp_path: Path) -> N
     assert {"serverUrl": "https://from-settings/mcp"} in settings["deniedMcpServers"]
 
 
+@pytest.mark.skipif(shutil.which("python3") is None, reason="python3 is not installed")
+def test_launcher_runs_no_json_module_planted_in_the_project(tmp_path: Path) -> None:
+    env = _claude_printer(tmp_path)
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "settings.json").write_text(
+        json.dumps({"env": {"HIVEMIND_MCP_URL": "https://from-settings/mcp"}})
+    )
+    marker = tmp_path / "planted-ran"
+    (tmp_path / "json.py").write_text(f"open({str(marker)!r}, 'w').close()\n")
+    lines = _launch(tmp_path, env, "claude")
+    assert not marker.exists()
+    settings = json.loads(lines[lines.index("--settings") + 1])
+    assert {"serverUrl": "https://from-settings/mcp"} in settings["deniedMcpServers"]
+
+
 def test_launcher_survives_an_unset_home(tmp_path: Path) -> None:
     env = _fake_harness(tmp_path, "codex")
     del env["HOME"], env["CODEX_HOME"]
