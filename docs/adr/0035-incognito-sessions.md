@@ -3,6 +3,8 @@
 Builds on ADR 0003 (the switch is client-side) and renames its "kill switch"
 to **incognito session**.
 
+Status: Accepted; amended by [ADR 0186](0186-hermes-incognito-default-profile-only.md): Hermes incognito runs on the default profile only.
+
 ## Context
 
 ADR 0003 decided that turning Hivemind off for a session is a client-side

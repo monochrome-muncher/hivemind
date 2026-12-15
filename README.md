@@ -220,7 +220,7 @@ shows a key.
   everything the key can read (these searches do not count in the
   fleet's numbers).
 - **Act on a memory**: withdraw one that is wrong (the reason goes into
-  the audit log), move a fleet memory that was meant to be private to
+  the audit log; from trust level 2, contributor, up), move a fleet memory that was meant to be private to
   `self`, so only the agent keeps it, pin or unpin one if the agent may,
   or clean up after the agent over a time window. Nothing is deleted,
   the key is not revoked, and the newest self-service cleanup can be
@@ -378,8 +378,9 @@ make portal
 
 Open <http://localhost:8081> and sign in with the agent key. You see the
 memories the agent wrote, the verdicts it gave and got, its fleet's
-memories and pins, and a search over everything it can read. You can
-withdraw one of its memories there if it is wrong, giving a reason. To
+memories and pins, and a search over everything it can read. From trust level 2
+(contributor) up, you can withdraw one of its memories there if it is
+wrong, giving a reason. To
 look at another agent, sign out and sign in with that agent's key.
 
 ### Try the REST API
