@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -111,6 +112,28 @@ def test_hivemind_as_passes_claude_codes_profile_as_a_settings_file(tmp_path: Pa
         str(profile),
         "--resume",
     ]
+
+
+@pytest.mark.parametrize("args", [("--settings", "mine.json"), ("--settings=mine.json",)])
+def test_hivemind_as_refuses_claude_given_its_own_settings(
+    tmp_path: Path, args: tuple[str, ...]
+) -> None:
+    """Claude Code keeps only the last --settings, so one from the caller
+    would drop the profile's env block and the session would run as the default agent."""
+    env, config = _profiles(tmp_path, "claude")
+    profile = config / "claude.client.json"
+    profile.write_text(json.dumps({"env": {"HIVEMIND_API_KEY": "hm_client"}}))
+    profile.chmod(0o600)
+    out = _switch(env, tmp_path, "client", "claude", *args, check=False)
+    assert out.returncode == 2 and out.stdout == ""
+    assert "--settings" in out.stderr and "profile client" in out.stderr
+    assert "hm_client" not in out.stderr
+
+
+def test_hivemind_as_lets_default_claude_take_its_own_settings(tmp_path: Path) -> None:
+    env, _ = _profiles(tmp_path, "claude")
+    out = _switch(env, tmp_path, "default", "claude", "--settings", "mine.json")
+    assert out.stdout.splitlines()[-2:] == ["--settings", "mine.json"]
 
 
 def test_hivemind_as_uses_hermes_own_profiles(tmp_path: Path) -> None:
@@ -454,6 +477,110 @@ def test_hivemind_as_reads_a_dsh_project_env_past_a_byte_order_mark(
     assert out.returncode == 2 and "~/.dsh/.env" in out.stderr
 
 
+BUNDLE_BLANKS = [
+    "\u00a0",
+    "\u1680",
+    "\u2000",
+    "\u200a",
+    "\u202f",
+    "\u205f",
+    "\u3000",
+    "\ufeff",
+    "\v",
+    "\f",
+]
+DSH_ENV_FILES = [
+    b"FOO=1\rHIVEMIND_MCP_URL=https://x/mcp\r",
+    b"FOO=1\xe2\x80\xa8HIVEMIND_X=1",
+    b"FOO=1\xe2\x80\xa9HIVEMIND_X=1",
+    b"\xc2\xa0HIVEMIND_API_KEY=x\n",
+    b"\xc2\xa0\xef\xbb\xbfexport HIVEMIND_MCP_URL=y\n",
+    "\u3000HIVEMIND_X=1".encode(),
+    b" HIVEMIND_X=1",
+    b"export HIVEMIND_X=1",
+    b"export\xe2\x80\x83HIVEMIND_X=1",
+    b"HIVEMIND_X =1",
+    "HIVEMIND_X\u2003:1".encode(),
+    b"FOO=1\nHIVEMIND_X\n=1",
+    b"\xff\xfe\nHIVEMIND_X=1\n",
+]
+DSH_ENV_CLEAN = [
+    b"FOO=1\r\n# HIVEMIND_X=1\r\nXHIVEMIND_Y=2\n",
+    b"A=1 HIVEMIND_X=1\n",
+    b"\xe2\x80\x8bHIVEMIND_X=1\n",
+    b"HIVEMIND\n",
+]
+NO_NODE = pytest.mark.parametrize("node", ["with-node", "without-node"])
+
+
+def _dsh_launcher_env(tmp_path: Path, node: str) -> tuple[dict[str, str], Path]:
+    env, config = _profiles(tmp_path, "dsh")
+    _key_file(config / "dsh.client.env", "hm_client")
+    if node == "without-node":
+        dirs = [d for d in env["PATH"].split(os.pathsep) if not (Path(d) / "node").exists()]
+        env["PATH"] = os.pathsep.join(dirs)
+        assert shutil.which("node", path=env["PATH"]) is None
+    elif shutil.which("node") is None:
+        pytest.skip("node is not installed")
+    return env, config
+
+
+@NO_NODE
+@pytest.mark.parametrize("content", DSH_ENV_FILES)
+def test_hivemind_as_reads_a_dsh_project_env_as_the_bundle_does(
+    tmp_path: Path, content: bytes, node: str
+) -> None:
+    """The bundle's /^[BOM\\s]*(export\\s+)?HIVEMIND_\\w*\\s*[=:]/im starts a line after a
+    lone \\r or U+2028/2029, and counts every JS blank as blank, so the launcher must too."""
+    env, _ = _dsh_launcher_env(tmp_path, node)
+    (tmp_path / ".env").write_bytes(content)
+    out = _switch(env, tmp_path, "client", "dsh", check=False)
+    assert out.returncode == 2 and "~/.dsh/.env" in out.stderr
+
+
+@NO_NODE
+@pytest.mark.parametrize("content", DSH_ENV_CLEAN)
+def test_hivemind_as_lets_dsh_run_beside_a_project_env_without_hivemind_settings(
+    tmp_path: Path, content: bytes, node: str
+) -> None:
+    env, _ = _dsh_launcher_env(tmp_path, node)
+    (tmp_path / ".env").write_bytes(content)
+    assert _switch(env, tmp_path, "client", "dsh").stdout.startswith("KEY=hm_client")
+
+
+@pytest.mark.parametrize("blank", BUNDLE_BLANKS)
+def test_hivemind_as_fallback_counts_every_blank_the_bundle_does(
+    tmp_path: Path, blank: str
+) -> None:
+    env, _ = _dsh_launcher_env(tmp_path, "without-node")
+    (tmp_path / ".env").write_text(f"{blank}export{blank}HIVEMIND_X{blank}=1\n", encoding="utf-8")
+    out = _switch(env, tmp_path, "client", "dsh", check=False)
+    assert out.returncode == 2 and "~/.dsh/.env" in out.stderr
+
+
+def test_hivemind_as_falls_back_when_node_fails(tmp_path: Path) -> None:
+    env, _ = _dsh_launcher_env(tmp_path, "with-node")
+    node = tmp_path / "bin" / "node"
+    node.write_text("#!/bin/sh\nexit 3\n")
+    node.chmod(0o755)
+    (tmp_path / ".env").write_bytes(b"\xc2\xa0HIVEMIND_X=1\n")
+    out = _switch(env, tmp_path, "client", "dsh", check=False)
+    assert out.returncode == 2 and "~/.dsh/.env" in out.stderr
+    (tmp_path / ".env").write_bytes(b"FOO=1\n")
+    assert _switch(env, tmp_path, "client", "dsh").stdout.startswith("KEY=hm_client")
+
+
+def test_hivemind_as_tests_a_dsh_project_env_with_the_bundles_regex() -> None:
+    """The launcher runs the bundle's own regex, so the two must stay identical."""
+    regex = r"/^[\uFEFF\s]*(?:export\s+)?HIVEMIND_\w*\s*[=:]/im"
+    launcher = _function(SWITCHER.read_text(), "dsh_env_names_hivemind")
+    bundle = json.loads(
+        re.findall(r'^\s+url: !!js (".*")$', (PLUGIN / "cordis.patch.yml").read_text(), re.M)[0]
+    )
+    assert regex in launcher
+    assert bundle.count(regex) == 1
+
+
 def test_hivemind_as_refuses_dsh_where_a_project_env_would_override_it(tmp_path: Path) -> None:
     """DSH's resolver ignores the environment when the folder's .env names
     HIVEMIND_* and falls back to ~/.dsh/.env, the default agent."""
@@ -649,6 +776,27 @@ def test_hivemind_as_refuses_a_global_hivemind_entry_with_a_key_of_its_own(
     err = _hand_refused(env, work, harness)
     assert f"{path} has its own hivemind server with a key of its own" in err
     assert "instead of profile client" in err and "Bearer {env:HIVEMIND_API_KEY}" in err
+
+
+V2_HAND_KEY = HAND_KEY.replace('{"hivemind"', '{"servers": {"hivemind"').replace("}}}}", "}}}}}")
+V2_HAND_ENV = HAND_ENV.replace('{"hivemind"', '{"servers": {"hivemind"').replace("}}}}", "}}}}}")
+
+
+@pytest.mark.parametrize(
+    ("harness", "stem", "relative"),
+    [("opencode", "opencode", OPENCODE_FILES[1]), ("kilo", "kilocode", KILO_FILES[2])],
+)
+def test_hivemind_as_reads_the_v2_servers_entry_like_the_v1_one(
+    tmp_path: Path, harness: str, stem: str, relative: str
+) -> None:
+    """OpenCode v2 and KiloCode also read mcp.servers.hivemind."""
+    env, work = _hand_env(tmp_path, harness, stem)
+    path = _write(tmp_path / relative, V2_HAND_KEY)
+    assert f"{path} has its own hivemind server" in _hand_refused(env, work, harness)
+    _write(tmp_path / relative, V2_HAND_ENV)
+    _hand_allowed(env, work, harness)
+    _write(tmp_path / relative, '{"mcp": {"servers": {"other": {}}, "hivemind": {}}}')
+    assert "has its own hivemind server" in _hand_refused(env, work, harness)
 
 
 @pytest.mark.parametrize(

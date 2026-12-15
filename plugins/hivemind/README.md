@@ -843,6 +843,7 @@ told to attach to a server or Codex is given `--remote`. OpenCode and KiloCode a
 while one of their config files has a `hivemind` server with a key of
 its own, which would keep the session on that key's agent; point its
 `Authorization` header at `Bearer {env:HIVEMIND_API_KEY}` or remove it.
+Claude Code is refused when you pass your own `--settings`, which would replace the profile's; put those settings in its settings files.
 Antigravity, and Junie before 26.11.4, keep the key in their own
 settings, so there a switch lasts until you switch back (the skill has
 the steps), and an editor or desktop app that is already open keeps the
