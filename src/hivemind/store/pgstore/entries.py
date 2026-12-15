@@ -137,8 +137,11 @@ FLEET_WITHDRAW_LOCK = (
 
 WITHDRAW = (
     "UPDATE entries SET state = 'withdrawn', withdrawn_reason = $2, withdrawn_at = now() "
-    "WHERE id = $1 AND state = 'active' RETURNING " + ENTRY_COLUMNS
+    "WHERE id = $1 AND state = 'active' "
+    "AND ($3::uuid IS NULL OR (scope = 'fleet' AND fleet_id = $3::uuid)) RETURNING " + ENTRY_COLUMNS
 )
+# A NULL ``$3`` withdraws wherever the entry is filed; a fleet withdrawal passes the fleet the
+# service checked, so a move to self or to another fleet since then (ADRs 0145, 0112) refuses it.
 
 # Restoring one withdrawn memory (ADR 0124). The row is locked first, so a
 # concurrent withdraw or supersede of it waits and then sees the new state;
@@ -315,18 +318,22 @@ async def _flip_superseded(conn: asyncpg.Connection, entry_id: str, draft: Entry
         raise SupersedeConflict(denied)
 
 
-async def _withdraw_on(conn: asyncpg.Connection, entry_id: str, reason: str | None) -> Entry:
+async def _withdraw_on(
+    conn: asyncpg.Connection, entry_id: str, reason: str | None, fleet_id: str | None = None
+) -> Entry:
     existing = await conn.fetchrow(LOOKUP_STATE, entry_id)
     if existing is None:
         raise UnknownEntry(f"unknown entry: {entry_id}")
     if existing["state"] != "active":
         raise EntryNotActiveConflict(f"entry {entry_id} is {existing['state']}, not active")
-    row = await conn.fetchrow(WITHDRAW, entry_id, reason)
+    row = await conn.fetchrow(WITHDRAW, entry_id, reason, fleet_id)
     if row is None:
-        # A concurrent flip won the guarded UPDATE: re-read to say why.
+        # A concurrent flip or move won the guarded UPDATE: re-read to say why.
         state = await conn.fetchrow(LOOKUP_STATE, entry_id)
         if state is None:
             raise UnknownEntry(f"unknown entry: {entry_id}")
+        if state["state"] == "active":
+            raise EntryNotActiveConflict(f"entry {entry_id} is no longer a memory of its fleet")
         raise EntryNotActiveConflict(f"entry {entry_id} is {state['state']}, not active")
     return row_to_entry(row)
 
@@ -555,11 +562,12 @@ class EntryStore(PgConnections):
         by_user: str,
         audit: AuditEvent,
         cap: FleetWithdrawCap,
-        fleet_id: str | None,
+        fleet_id: str,
     ) -> Entry:
         """``withdraw_entry`` and the audit row in one transaction, behind an advisory lock on
         the capped actor, so the count it checks cannot go stale before the row lands. The lock
-        and row waits end after ``WRITE_LOCK_TIMEOUT`` as ``FleetBusy``."""
+        and row waits end after ``WRITE_LOCK_TIMEOUT`` as ``FleetBusy``; an entry no longer a
+        fleet memory of ``fleet_id`` is refused before it counts."""
         if not is_valid_uuid(entry_id):
             raise UnknownEntry(f"unknown entry: {entry_id}")
         async with self._write_transaction(fleet_id) as conn:
@@ -567,7 +575,7 @@ class EntryStore(PgConnections):
             await conn.execute(FLEET_WITHDRAW_LOCK, cap.actor)
             if await _fleet_withdrawals_used(conn, cap) >= cap.limit:
                 raise FleetWithdrawCapReached(f"{cap.actor} has used its {cap.limit} withdrawals")
-            entry = await _withdraw_on(conn, entry_id, reason)
+            entry = await _withdraw_on(conn, entry_id, reason, fleet_id)
             await insert_audit(
                 conn, audit.actor_kind, audit.actor, audit.action, audit.target, audit.detail
             )

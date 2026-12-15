@@ -238,3 +238,25 @@ async def test_the_admin_path_is_unchanged(
     assert await _state(store, entry_id) is EntryState.WITHDRAWN
     with pytest.raises(PermissionDenied):
         await governance.withdraw(LEAD, await _memory(store, "dev"), "not an admin")
+
+
+class _MovesToSelfBeforeTheWithdrawal(MemoryStore):
+    """The author narrows the memory between the service's check and the store step."""
+
+    async def withdraw_entry_within_cap(  # type: ignore[no-untyped-def]
+        self, entry_id, *args, **kwargs
+    ):
+        await self.move_entry_to_self(entry_id)
+        return await super().withdraw_entry_within_cap(entry_id, *args, **kwargs)
+
+
+async def test_a_memory_moved_to_self_during_the_withdrawal_stays_active_and_unaudited(
+    clock: FixedClock,
+) -> None:
+    racing = _MovesToSelfBeforeTheWithdrawal(clock)
+    governance = GovernanceService(racing, PinService(racing), clock)
+    entry_id = await _memory(racing, "dev")
+    with pytest.raises(EntryNotActive):
+        await governance.withdraw_from_portal(LEAD, entry_id, "stale")
+    assert await _state(racing, entry_id) is EntryState.ACTIVE
+    assert await _withdrawals(racing) == []

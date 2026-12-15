@@ -16,7 +16,9 @@ from tests.integration.store_contract.helpers import (
     Adapter,
     _clean,
     _fb,
+    _fleet_entry,
     _rate,
+    _two_fleets,
     _vis,
     draft,
     vector_ids,
@@ -977,10 +979,11 @@ async def _record_withdrawal(adapter: Adapter, actor: str, via: str) -> AuditRec
 
 
 async def test_withdraw_within_cap_withdraws_and_audits(adapter: Adapter) -> None:
-    entry = await write(adapter, "stale fleet memory", author="bob")
+    fleet = (await adapter.store.create_fleet("blue")).id
+    entry = await write(adapter, "stale fleet memory", scope="fleet", fleet_id=fleet, author="bob")
     cap = FleetWithdrawCap("agent:boss", T0 - timedelta(days=1), 2)
     withdrawn = await adapter.store.withdraw_entry_within_cap(
-        entry.id, "stale", "u-boss", _withdraw_audit(entry), cap, None
+        entry.id, "stale", "u-boss", _withdraw_audit(entry), cap, fleet
     )
     assert withdrawn.state is EntryState.WITHDRAWN
     assert withdrawn.withdrawn_reason == "stale"
@@ -991,11 +994,12 @@ async def test_withdraw_within_cap_withdraws_and_audits(adapter: Adapter) -> Non
 
 async def test_withdraw_within_cap_refuses_at_the_limit(adapter: Adapter) -> None:
     await _record_withdrawal(adapter, "agent:boss", "fleet")
-    entry = await write(adapter, "stale fleet memory")
+    fleet = (await adapter.store.create_fleet("blue")).id
+    entry = await _fleet_entry(adapter, "stale fleet memory", fleet)
     cap = FleetWithdrawCap("agent:boss", T0 - timedelta(days=1), 1)
     with pytest.raises(FleetWithdrawCapReached):
         await adapter.store.withdraw_entry_within_cap(
-            entry.id, "stale", "u-boss", _withdraw_audit(entry), cap, None
+            entry.id, "stale", "u-boss", _withdraw_audit(entry), cap, fleet
         )
     got = await adapter.store.get_entry(entry.id)
     assert got is not None and got.state is EntryState.ACTIVE
@@ -1008,10 +1012,11 @@ async def test_withdraw_within_cap_counts_only_the_actors_fleet_rows_in_the_wind
     await _record_withdrawal(adapter, "agent:boss", "portal")
     await _record_withdrawal(adapter, "agent:other", "fleet")
     old = await _record_withdrawal(adapter, "agent:boss", "fleet")
-    entry = await write(adapter, "stale fleet memory")
+    fleet = (await adapter.store.create_fleet("blue")).id
+    entry = await _fleet_entry(adapter, "stale fleet memory", fleet)
     cap = FleetWithdrawCap("agent:boss", old.occurred_at + timedelta(days=1), 1)
     withdrawn = await adapter.store.withdraw_entry_within_cap(
-        entry.id, "stale", "u-boss", _withdraw_audit(entry), cap, None
+        entry.id, "stale", "u-boss", _withdraw_audit(entry), cap, fleet
     )
     assert withdrawn.state is EntryState.WITHDRAWN
 
@@ -1019,15 +1024,57 @@ async def test_withdraw_within_cap_counts_only_the_actors_fleet_rows_in_the_wind
 async def test_withdraw_within_cap_keeps_the_withdraw_errors_and_audits_nothing(
     adapter: Adapter,
 ) -> None:
-    gone = await write(adapter, "already gone")
+    fleet = (await adapter.store.create_fleet("blue")).id
+    gone = await _fleet_entry(adapter, "already gone", fleet)
     await adapter.store.withdraw_entry(gone.id, None, by_user="u-boss")
     cap = FleetWithdrawCap("agent:boss", T0 - timedelta(days=1), 5)
     with pytest.raises(EntryNotActiveConflict):
         await adapter.store.withdraw_entry_within_cap(
-            gone.id, "stale", "u-boss", _withdraw_audit(gone), cap, None
+            gone.id, "stale", "u-boss", _withdraw_audit(gone), cap, fleet
         )
     with pytest.raises(UnknownEntry):
         await adapter.store.withdraw_entry_within_cap(
-            NO_SUCH_ID, "stale", "u-boss", _withdraw_audit(gone), cap, None
+            NO_SUCH_ID, "stale", "u-boss", _withdraw_audit(gone), cap, fleet
         )
     assert await _withdrawals(adapter) == []
+
+
+async def _refused_withdrawal_leaves_no_trace(
+    adapter: Adapter, entry: Entry, fleet: str, cap_limit: int = 1
+) -> None:
+    cap = FleetWithdrawCap("agent:boss", T0 - timedelta(days=1), cap_limit)
+    with pytest.raises(EntryNotActiveConflict):
+        await adapter.store.withdraw_entry_within_cap(
+            entry.id, "stale", "u-boss", _withdraw_audit(entry), cap, fleet
+        )
+    got = await adapter.store.get_entry(entry.id)
+    assert got is not None and got.state is EntryState.ACTIVE
+    assert await _withdrawals(adapter) == []
+
+
+async def test_withdraw_within_cap_refuses_a_memory_moved_to_self(adapter: Adapter) -> None:
+    fleet = (await adapter.store.create_fleet("blue")).id
+    entry = await _fleet_entry(adapter, "made private since the check", fleet)
+    await adapter.store.move_entry_to_self(entry.id)
+    await _refused_withdrawal_leaves_no_trace(adapter, entry, fleet)
+
+
+async def test_withdraw_within_cap_refuses_a_memory_filed_in_another_fleet(
+    adapter: Adapter,
+) -> None:
+    fleet, other = await _two_fleets(adapter)
+    entry = await _fleet_entry(adapter, "re-filed since the check", other)
+    await _refused_withdrawal_leaves_no_trace(adapter, entry, fleet)
+
+
+async def test_a_refused_fleet_withdrawal_does_not_use_the_cap(adapter: Adapter) -> None:
+    fleet = (await adapter.store.create_fleet("blue")).id
+    moved = await _fleet_entry(adapter, "made private since the check", fleet)
+    await adapter.store.move_entry_to_self(moved.id)
+    kept = await _fleet_entry(adapter, "still a fleet memory", fleet)
+    await _refused_withdrawal_leaves_no_trace(adapter, moved, fleet)
+    cap = FleetWithdrawCap("agent:boss", T0 - timedelta(days=1), 1)
+    withdrawn = await adapter.store.withdraw_entry_within_cap(
+        kept.id, "stale", "u-boss", _withdraw_audit(kept), cap, fleet
+    )
+    assert withdrawn.state is EntryState.WITHDRAWN
