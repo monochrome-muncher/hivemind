@@ -17,8 +17,9 @@
 #   Junie is refused when a Junie MCP file names its own "hivemind" server,
 #   which would replace the plugin's and keep the session on that agent.
 #   So are OpenCode and KiloCode when a config file of theirs has an
-#   mcp.hivemind entry whose key is not {env:HIVEMIND_API_KEY} (the file is
-#   parsed, so comments and other "hivemind" keys do not count).
+#   mcp.hivemind or mcp.servers.hivemind entry whose key is not
+#   {env:HIVEMIND_API_KEY} (the file is parsed, so comments and other
+#   "hivemind" keys do not count).
 # "default" is what you have today: <harness>.env if it exists, else your
 # usual setup unchanged. `auto` reads ~/.config/hivemind/profiles, lines of
 # "<folder> <profile>"; the longest folder that holds the current one wins,
@@ -165,7 +166,8 @@ junie_check_folder() {
 }
 
 # Reads a config's text on stdin the way OpenCode and KiloCode do ({env:NAME}
-# replaced first, then JSONC) and prints, for the mcp.hivemind entries:
+# replaced first, then JSONC) and prints, for the mcp.hivemind and
+# mcp.servers.hivemind (OpenCode v2, KiloCode) entries:
 #   unreadable  the text is not JSONC this can read, a key uses {file:...}, a
 #               {file:... starts in a comment or ends outside its string (it
 #               could hide an entry from this reader), or a project .env may
@@ -256,7 +258,8 @@ function read_string(   c, e, h, k, v, code) {
 }
 function child_role(role, key) {
   if (role == "root" && key == "mcp") return "mcp"
-  if (role == "mcp" && key == "hivemind") return "entry"
+  if (role == "mcp" && key == "servers") return "servers"
+  if ((role == "mcp" || role == "servers") && key == "hivemind") return "entry"
   if (role == "entry" && key == "headers") return "headers"
   if (role == "entry" && key == "environment") return "env"
   if (role == "headers" && tolower(key) == "authorization") return "credH"
@@ -473,6 +476,40 @@ refuse_shared_server() {
   esac
 }
 
+# The bundle's own test of a project .env (the regex is its, byte for byte;
+# a test keeps them identical). Without node, or if node fails, a byte-level
+# copy of it: U+2028/2029 and a lone \r end a line, and the BOM and the other
+# Unicode blanks JS's \s covers count as blank before and after the name.
+dsh_env_names_hivemind() {
+  [ -r .env ] || return 1
+  if command -v node >/dev/null 2>&1; then
+    found=0
+    node -e 'process.exit(/^[\uFEFF\s]*(?:export\s+)?HIVEMIND_\w*\s*[=:]/im.test(require("fs").readFileSync(".env","utf8"))?10:11)' 2>/dev/null || found=$?
+    case "$found" in
+      10) return 0 ;;
+      11) return 1 ;;
+    esac
+  fi
+  LC_ALL=C tr '\r' '\n' < .env | LC_ALL=C awk '
+    { text = text $0 "\n" }
+    END {
+      blank = "(\302\240|\341\232\200|\342\200[\200-\212\257]|\342\201\237|\343\200\200|\357\273\277|[ \t\n\v\f])"
+      gsub(/\342\200[\250\251]/, "\n", text)
+      pattern = "(^|\n)" blank "*(export" blank "+)?HIVEMIND_[A-Za-z0-9_]*" blank "*[=:]"
+      exit !(tolower(text) ~ tolower(pattern))
+    }'
+}
+
+# Claude Code keeps only the last --settings, so a caller's would drop the
+# profile's env block.
+refuse_own_settings() {
+  for arg in "$@"; do
+    case "$arg" in
+      --settings|--settings=*) die "--settings would replace the settings file that carries profile $profile's key, so the session would not run as that agent: put those settings in Claude Code's own settings files instead" ;;
+    esac
+  done
+}
+
 [ "$#" -ge 1 ] || usage
 if [ "$1" = "--list" ]; then
   list_profiles
@@ -509,9 +546,7 @@ case "$stem" in
     fi
     ;;
   dsh)
-    # The bundle's own test, which also skips a byte-order mark.
-    bom=$(printf '\357\273\277')
-    if [ "$profile" != default ] && grep -Eiqs "^($bom|[[:space:]])*(export[[:space:]]+)?HIVEMIND_[A-Za-z0-9_]*[[:space:]]*[=:]" .env; then
+    if [ "$profile" != default ] && dsh_env_names_hivemind; then
       die "this folder's .env names HIVEMIND_* settings, so DeepSeek Harness would ignore the profile and use ~/.dsh/.env (your default agent): start it from another folder"
     fi
     ;;
@@ -539,6 +574,7 @@ fi
 
 unset HIVEMIND_API_KEY HIVEMIND_MCP_URL
 if [ "$stem" = claude ]; then
+  refuse_own_settings "$@"
   file="$dir/claude.$profile.json"
   private_file "$file"
   grep -q '"HIVEMIND_API_KEY"' "$file" || die "$file has no HIVEMIND_API_KEY in its env block"
