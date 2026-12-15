@@ -69,6 +69,12 @@ apply.)
 ## Stay aware
 
 - **Instruction block:** `~/.codex/AGENTS.md`.
+- **Skill descriptions:** Codex 0.177.4 and later leave skill descriptions
+  out of the model's skill list by default (`features.omit_skill_descriptions`),
+  so the model sees the hivemind skills by name only; the instruction
+  block and the startup hook still point it at them. `omit_skill_descriptions
+  = false` under `[features]` in `~/.codex/config.toml` brings the
+  descriptions back, for every skill.
 - **Startup and stop hooks:** the hivemind plugin has both (the stop
   hook asks once, at the end of a long session that rated nothing and either wrote nothing or read entries, to
   write and rate before finishing). Codex runs a plugin's hooks only once
