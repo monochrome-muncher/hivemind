@@ -6,6 +6,7 @@ import asyncio
 import json
 import math
 import os
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -58,11 +59,13 @@ KEY_ENV = "HIVEMIND_API_KEY"
 
 _CONNECT_TIMEOUT = 30.0
 _REPLY_TIMEOUT = 300.0
+_ASCII_WHITESPACE = " \t\r\n"
+_DECIMAL_SECONDS = re.compile(r"[0-9]+(\.[0-9]+)?")
 _REJECTED = "the server rejected the API key (HTTP 401)"
 
 
 def _setting(value: str | None, env_name: str, what: str) -> str:
-    resolved = (value or os.environ.get(env_name) or "").strip()
+    resolved = (value or os.environ.get(env_name) or "").strip(_ASCII_WHITESPACE)
     if not resolved:
         raise ValueError(f"no {what}: pass it as an argument or set {env_name}")
     return resolved
@@ -205,11 +208,11 @@ def _attempt_of(request: httpx2.Request) -> str | None:
 
 
 def _seconds(header: str | None) -> float | None:
-    try:
-        seconds = float(header) if header else None
-    except ValueError:
+    text = (header or "").strip(_ASCII_WHITESPACE)
+    if not _DECIMAL_SECONDS.fullmatch(text):
         return None
-    return seconds if seconds is not None and math.isfinite(seconds) and seconds >= 0 else None
+    seconds = float(text)
+    return seconds if math.isfinite(seconds) else None
 
 
 class _Attempts:

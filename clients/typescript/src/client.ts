@@ -57,8 +57,11 @@ export interface ConnectOptions {
 /** How long connecting takes in all, and one call waits for its reply. */
 export const limits = { connectMs: 30_000, replyMs: 300_000 };
 
+const ASCII_WHITESPACE = /^[ \t\r\n]+|[ \t\r\n]+$/g;
+const DECIMAL_SECONDS = /^\d+(\.\d+)?$/;
+
 function setting(value: string | undefined, variable: string): string {
-  const resolved = (value || process.env[variable] || "").trim();
+  const resolved = (value || process.env[variable] || "").replace(ASCII_WHITESPACE, "");
   if (!resolved) {
     throw new Error(`Hivemind needs ${variable} (or the matching connect option)`);
   }
@@ -126,10 +129,11 @@ interface Failure {
 
 async function failureOf(response: Response): Promise<Failure> {
   const body = (await response.json().catch(() => ({}))) as { error?: unknown; detail?: unknown } | null;
-  const retryAfter = Number(response.headers.get("retry-after")?.trim() || Number.NaN);
+  const header = (response.headers.get("retry-after") ?? "").replace(ASCII_WHITESPACE, "");
+  const retryAfter = DECIMAL_SECONDS.test(header) ? Number(header) : Number.NaN;
   const http: HttpFailure = { status: response.status };
   if (typeof body?.error === "string") http.error = body.error;
-  if (Number.isFinite(retryAfter) && retryAfter >= 0) http.retryAfter = retryAfter;
+  if (Number.isFinite(retryAfter)) http.retryAfter = retryAfter;
   return { http, detail: body?.detail };
 }
 

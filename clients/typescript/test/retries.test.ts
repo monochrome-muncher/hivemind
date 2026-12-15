@@ -156,12 +156,21 @@ describe("retries", () => {
     assert.ok(waits[0]! >= 1_500 && waits[0]! <= 2_500);
   });
 
-  for (const header of ["-30", "", "soon", "Infinity"]) {
+  for (const header of ["-30", "", "soon", "Infinity", "0x10", "1_0", "1e1", "+5", "5.", ".5"]) {
     it(`backs off as usual for the Retry-After ${JSON.stringify(header)}`, async () => {
       await using hive = await connect();
       failNext(1, 503, { error: "store_unavailable" }, { "retry-after": header });
       await hive.runTool("hive_write", { kind: "fact" });
       assert.ok(waits[0]! >= 750 && waits[0]! <= 1_250);
+    });
+  }
+
+  for (const header of ["5", " 5 ", "5.0"]) {
+    it(`waits for the Retry-After ${JSON.stringify(header)}`, async () => {
+      await using hive = await connect();
+      failNext(1, 503, { error: "store_unavailable" }, { "retry-after": header });
+      await hive.runTool("hive_write", { kind: "fact" });
+      assert.ok(waits[0]! >= 3_750 && waits[0]! <= 6_250);
     });
   }
 

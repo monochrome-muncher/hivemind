@@ -11,7 +11,7 @@ from mcp.server.mcpserver import MCPServer
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from hivemind_memory import AuthenticationError, Hivemind, HivemindError, retry
-from hivemind_memory.client import ATTEMPT_META, _FailedResponse
+from hivemind_memory.client import ATTEMPT_META, _FailedResponse, _seconds
 from hivemind_memory.retry import HttpFailure
 from tests.conftest import GOOD_KEY, RequireBearer, _serve, build_fake_server
 
@@ -239,10 +239,32 @@ async def test_each_attempt_sees_only_its_own_failure() -> None:
     assert responses.take() == HttpFailure(503, "store_unavailable")
 
 
-@pytest.mark.parametrize("header", ["nan", "inf", "-1", "soon"])
+@pytest.mark.parametrize(
+    "header", ["nan", "inf", "-1", "soon", "0x10", "1_0", "1e1", "+5", "5.", ".5", ""]
+)
 async def test_an_unusable_retry_after_is_ignored(header: str) -> None:
     response = _answer(503, "store_unavailable", "a")
     response.headers["retry-after"] = header
     responses = _FailedResponse()
     await responses.observe(response)
     assert responses.take("a") == HttpFailure(503, "store_unavailable")
+
+
+@pytest.mark.parametrize(
+    ("header", "seconds"), [("5", 5.0), (" 5 ", 5.0), ("1.5", 1.5), ("\t0\r\n", 0.0)]
+)
+async def test_a_decimal_retry_after_is_read_without_its_surrounding_whitespace(
+    header: str, seconds: float
+) -> None:
+    response = _answer(503, "store_unavailable", "a")
+    response.headers["retry-after"] = header
+    responses = _FailedResponse()
+    await responses.observe(response)
+    assert responses.take("a") == HttpFailure(503, "store_unavailable", seconds)
+
+
+@pytest.mark.parametrize(
+    "header", ["\u0661\u0660", "\uff11\uff10", "0x10", "1_0", "1e1", "5\x0b", "5\x85"]
+)
+def test_a_retry_after_with_other_than_ascii_decimal_digits_is_ignored(header: str) -> None:
+    assert _seconds(header) is None

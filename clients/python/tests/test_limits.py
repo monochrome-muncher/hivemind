@@ -90,13 +90,23 @@ class Recorded:
 
 async def test_a_key_is_sent_without_its_surrounding_whitespace() -> None:
     app = Recorded(RequireBearer(build_fake_server().streamable_http_app(stateless_http=True)))
-    async with _serve(app) as url, Hivemind.connect(url, f"  {GOOD_KEY}\n"):
+    async with _serve(app) as url, Hivemind.connect(url, f" \t{GOOD_KEY}\r\n"):
         pass
     assert app.authorization == {f"Bearer {GOOD_KEY}".encode()}
 
 
 @pytest.mark.parametrize(
-    "key", ["hm_SECRET\r\nX-Evil: 1", "hm_SECRET KEY", "hm_SECRÉT", "hm_SECRET\x00"]
+    "key",
+    [
+        "hm_SECRET\r\nX-Evil: 1",
+        "hm_SECRET KEY",
+        "hm_SECRÉT",
+        "hm_SECRET\x00",
+        "\ufeffhm_SECRET",
+        "hm_SECRET\x85",
+        "hm_SECRET\x1f",
+        "hm_SECRET\x0b",
+    ],
 )
 def test_a_key_that_is_not_visible_ascii_is_refused_without_echoing_it(
     key: str, caplog: pytest.LogCaptureFixture
