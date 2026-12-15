@@ -2,7 +2,7 @@
 
 Amends [ADR 0178](0178-key-profiles-refuse-hand-entries.md): replaces its decision and its "Parsing the JSON" item.
 
-Status: Accepted.
+Status: Accepted; amended by [ADR 0207](0207-key-profiles-close-three-launcher-gaps.md): an `mcp.servers.hivemind` entry is read like `mcp.hivemind`.
 
 ## Context
 
