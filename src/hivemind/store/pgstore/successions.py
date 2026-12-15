@@ -12,15 +12,15 @@ from hivemind.store.inheritance import INHERITED_FROM
 from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.rows import row_to_succession
 
-LOCK_AGENT_ROWS = (
-    "SELECT name, status FROM agents WHERE name = ANY($1::text[]) ORDER BY name FOR NO KEY UPDATE"
-)
+LOCK_AGENT_ROWS = 'SELECT name, status FROM agents WHERE name = ANY($1::text[]) ORDER BY name COLLATE "C" FOR NO KEY UPDATE'
 
 _SUCCESSION_COLUMNS = 'retired_agent, successor, "by", at'
 
 GET_SUCCESSION = f"SELECT {_SUCCESSION_COLUMNS} FROM successions WHERE retired_agent = $1"
 
-LIST_SUCCESSIONS = f"SELECT {_SUCCESSION_COLUMNS} FROM successions ORDER BY at DESC, retired_agent"
+LIST_SUCCESSIONS = (
+    f'SELECT {_SUCCESSION_COLUMNS} FROM successions ORDER BY at DESC, retired_agent COLLATE "C"'
+)
 
 INSERT_SUCCESSION = (
     'INSERT INTO successions (retired_agent, successor, "by") VALUES ($1, $2, $3) '
