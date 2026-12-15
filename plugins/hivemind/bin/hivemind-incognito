@@ -223,22 +223,152 @@ junie_reads_extra_locations() {
   grep -qs -- '"mcp-locations"' "${JUNIE_HOME:-$home_dir/.junie}/config.json" "${j_project:-.}/.junie/config.json"
 }
 
-# True when a Codex config.toml defines the mcp_servers.hivemind server in any
-# TOML spelling: a table, dotted keys, a key inside [mcp_servers], or an
-# inline mcp_servers table; the name may be quoted and spaces are allowed.
+# True when a Codex config.toml may define the mcp_servers.hivemind server:
+# the awk reader (always available) understands tables, dotted keys, a key
+# inside [mcp_servers] and inline tables (also multi-line), with bare or
+# quoted names and spaces around the dots. A quoted name with a \u (or \U, \x)
+# escape could spell anything, so it counts as a match: the override is the
+# safe side. When python3 is present its TOML parser is asked too.
 codex_defines_hivemind() {
+  case "$(codex_toml_defines_hivemind "$1")" in
+    found) return 0 ;;
+    absent) return 1 ;;
+  esac
+  codex_awk_defines_hivemind "$1"
+}
+
+# Prints found or absent when python3 can parse the file, nothing otherwise.
+# -I keeps a tomllib.py in the project folder off sys.path.
+codex_toml_defines_hivemind() {
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 -I - "$1" <<'PY' 2>/dev/null
+import sys
+
+try:
+    import tomllib
+
+    with open(sys.argv[1], "rb") as fh:
+        servers = tomllib.loads(fh.read().decode("utf-8-sig")).get("mcp_servers")
+    print("found" if isinstance(servers, dict) and "hivemind" in servers else "absent")
+except Exception:
+    pass
+PY
+}
+
+codex_awk_defines_hivemind() {
   awk '
-    BEGIN {
-      ws = "[ \t]*"
-      key = "[\"\047]?hivemind[\"\047]?"
-      servers = "^" ws "mcp_servers" ws
-      in_servers = 0
+    # Parses the dotted key at the start of s into seg[1..nseg]; klen is the
+    # length consumed. A name with an escape that could spell any text
+    # becomes the wildcard.
+    function parse_key(s,    i, n, c, q, start, v) {
+      nseg = 0; n = length(s); i = 1
+      while (1) {
+        while (substr(s, i, 1) ~ /[ \t]/) i++
+        c = substr(s, i, 1)
+        if (c == "\"" || c == "\047") {
+          q = c; start = i + 1
+          for (i++; i <= n && substr(s, i, 1) != q; i++) if (q == "\"" && substr(s, i, 1) == "\\") i++
+          v = substr(s, start, i - start); i++
+          if (q == "\"" && v ~ /\\[uUx]/) v = wild
+        } else if (match(substr(s, i), /^[A-Za-z0-9_-]+/)) {
+          v = substr(s, i, RLENGTH); i += RLENGTH
+        } else break
+        seg[++nseg] = v
+        while (substr(s, i, 1) ~ /[ \t]/) i++
+        if (substr(s, i, 1) != ".") break
+        i++
+      }
+      klen = i - 1
     }
-    $0 ~ "^" ws "\\[" { in_servers = ($0 ~ "^" ws "\\[" ws "mcp_servers" ws "\\]") }
-    $0 ~ "^" ws "\\[" ws "mcp_servers" ws "\\." ws key ws "(\\.|\\])" { found = 1 }
-    $0 ~ servers "\\." ws key ws "[.=]" { found = 1 }
-    $0 ~ servers "=.*[{,]" ws key ws "=" { found = 1 }
-    in_servers && $0 ~ "^" ws key ws "[.=]" { found = 1 }
+    function is(v, name) { return v == name || v == wild }
+
+    # Reads the inline table value of mcp_servers, one line at a time, and
+    # looks for a hivemind key directly inside it.
+    function scan(text,    i, n, c, q) {
+      n = length(text)
+      for (i = 1; i <= n; i++) {
+        c = substr(text, i, 1)
+        if (c ~ /[ \t]/) continue
+        if (c == "#") return
+        if (depth == 0) {
+          if (c != "{") { inline = 0; return }
+          depth = 1; expect = 1; continue
+        }
+        if (c == "}" || c == "]") {
+          if (--depth == 0) { inline = 0; return }
+          continue
+        }
+        if (depth == 1 && expect) {
+          parse_key(substr(text, i))
+          if (nseg >= 1 && is(seg[1], "hivemind")) found = 1
+          expect = 0; i += (klen > 0 ? klen : 1) - 1
+        } else if (c == "{" || c == "[") depth++
+        else if (c == "," && depth == 1) expect = 1
+        else if (c == "\"" || c == "\047") {
+          q = c
+          for (i++; i <= n && substr(text, i, 1) != q; i++) if (q == "\"" && substr(text, i, 1) == "\\") i++
+        }
+      }
+      if (inline && depth == 1) expect = 1
+    }
+
+    # Index just past the closing delimiter d at or after from, 0 when none.
+    function find_close(s, from, d,    i, n) {
+      n = length(s)
+      for (i = from; i <= n; i++) {
+        if (d == "\"\"\"" && substr(s, i, 1) == "\\") { i++; continue }
+        if (substr(s, i, 3) == d) return i + 3
+      }
+      return 0
+    }
+
+    # Sets ml to the delimiter when a multi-line string opens on this line
+    # and stays open past its end.
+    function track_ml(s,    i, n, c, d, e) {
+      n = length(s)
+      for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "#") return
+        if (c != "\"" && c != "\047") continue
+        d = c c c
+        if (substr(s, i, 3) == d) {
+          e = find_close(s, i + 3, d)
+          if (!e) { ml = d; return }
+          i = e - 1
+        } else {
+          for (i++; i <= n && substr(s, i, 1) != c; i++) if (c == "\"" && substr(s, i, 1) == "\\") i++
+        }
+      }
+    }
+
+    BEGIN { wild = "\034"; ml = "" }
+    NR == 1 { sub(/^\357\273\277/, "") }
+    ml != "" {
+      e = find_close($0, 1, ml)
+      if (e) { ml = ""; track_ml(substr($0, e)) }
+      next
+    }
+    { track_ml($0) }
+    inline { scan($0); next }
+    /^[ \t]*(#|$)/ { next }
+    /^[ \t]*\[\[/ { in_servers = 0; next }
+    /^[ \t]*\[/ {
+      parse_key(substr($0, index($0, "[") + 1))
+      in_servers = (nseg == 1 && is(seg[1], "mcp_servers"))
+      if (nseg >= 2 && is(seg[1], "mcp_servers") && is(seg[2], "hivemind")) found = 1
+      next
+    }
+    {
+      parse_key($0)
+      rest = substr($0, klen + 1)
+      if (rest !~ /^[ \t]*=/) next
+      if (nseg >= 2 && is(seg[1], "mcp_servers") && is(seg[2], "hivemind")) found = 1
+      else if (in_servers && is(seg[1], "hivemind")) found = 1
+      else if (nseg == 1 && is(seg[1], "mcp_servers")) {
+        inline = 1; depth = 0; expect = 0
+        scan(substr(rest, index(rest, "=") + 1))
+      }
+    }
     END { exit !found }
   ' "$1"
 }
