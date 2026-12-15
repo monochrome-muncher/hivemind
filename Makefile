@@ -206,10 +206,10 @@ measure-experiments: ## Re-run the settled decay, recency-floor and rrf_k experi
 	$(TEST_ENV) $(PYTEST) tests/eval/test_decay_experiment.py tests/eval/test_rrf_k_experiment.py -m measurement -s
 
 # Hermes's install scan blocks a plugin it rates dangerous, even with --force.
-# The pin is Hermes v1.0.2; move it to each new Hermes release, with the
+# The pin is Hermes v1.0.4; move it to each new Hermes release, with the
 # ruamel.yaml that release pins in its pyproject.toml (the scan imports it).
 HERMES_REPO ?= https://github.com/NousResearch/hermes-agent
-HERMES_REF ?= 750c82d8c6ea29fe0d431cd71d4baef86692eb64
+HERMES_REF ?= 3158e0779add50282a6fa69e16e4eb2a26a9a623
 HERMES_SCAN_DEPS ?= ruamel.yaml==0.18.16
 HERMES_SOURCE ?= .cache/hermes-agent
 

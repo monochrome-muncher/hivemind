@@ -7,7 +7,7 @@ import {
   stat, fmtAgo, fmtTime, kindBadge, stateBadge, verdictBadge,
   KINDS, SCOPES, VERDICTS,
 } from "./session.js";
-import { openEntry } from "./drawer.js";
+import { openEntry as openDrawerEntry } from "./drawer.js";
 import { PIN_HEADERS, cursorPages, entryTable, feedbackTable, flaggedTable, pagedTable, pinRow } from "./lists.js";
 import { column } from "./csv.js";
 import { filterFields, memoryFilterFields, parseNames } from "./memfilters.js";
@@ -168,18 +168,20 @@ export const viewFleetRatings = feedbackView("fleet");
 // --- memories that need attention -----------------------------------------------------------
 
 /**
- * The fleet lists are cached on the server for a minute, per replica. For a minute after an action
- * in the drawer, every read of that list asks for `fresh` rows, so the agent does not see again the
- * memory it just withdrew or kept, whichever replica answers. Module-level, so it outlives a re-render.
+ * The fleet lists are cached on the server for a minute, per replica. For a minute after any change
+ * made in the drawer, every read of either fleet list asks for `fresh` rows, so the agent does not see
+ * again the memory it just withdrew or kept, whichever page it acted from and whichever replica answers.
+ * Module-level, so it outlives a re-render.
  */
 const SERVER_CACHE_MS = 60_000;
-const freshUntil = {};
-function cacheBypass(list) {
-  return {
-    changed: () => { freshUntil[list] = Date.now() + SERVER_CACHE_MS; },
-    query: () => (Date.now() < (freshUntil[list] || 0) ? { fresh: true } : {}),
-  };
-}
+let freshUntil = 0;
+const fleetListQuery = () => (Date.now() < freshUntil ? { fresh: true } : {});
+
+/** Open the drawer on a memory; `changed` runs after a change made there, once the fleet lists are marked stale. */
+const openEntry = (id, changed, options) => openDrawerEntry(id, () => {
+  freshUntil = Date.now() + SERVER_CACHE_MS;
+  changed();
+}, options);
 
 const ATTENTION_TABS = [["own", "This agent"], ["fleet", "Whole fleet"]];
 const FLAG_AGES = [["", "Any age"], ["7", "Flagged over 7 days"], ["14", "Flagged over 14 days"], ["30", "Flagged over 30 days"]];
@@ -192,16 +194,15 @@ export async function viewAttention(root) {
     FLAG_AGES.map(([value, text]) => h("option", { value, text, selected: value === params.get("older") })));
   const own = flaggedTable({
     fetchPage: ({ limit, offset }) => guarded(() => api("GET", "portal/flagged", { query: { limit, offset } })),
-    onOpen: (id) => openEntry(id, () => own.load(true)),
+    onOpen: (id) => openEntry(id, reloadAttention),
     fleetName,
     emptyText: "Nothing needs attention: none of its active memories carries a stale or wrong verdict.",
     csvName: `${me.name}-needs-attention`,
     owners: false,
   });
-  const fleetCache = cacheBypass("fleet-flagged");
   const fleet = flaggedTable({
-    fetchPage: ({ limit, offset }) => guarded(() => api("GET", "portal/fleet-flagged", { query: { older_than_days: age.value, limit, offset, ...fleetCache.query() } })),
-    onOpen: (id) => openEntry(id, () => { fleetCache.changed(); fleet.load(true); }),
+    fetchPage: ({ limit, offset }) => guarded(() => api("GET", "portal/fleet-flagged", { query: { older_than_days: age.value, limit, offset, ...fleetListQuery() } })),
+    onOpen: (id) => openEntry(id, reloadAttention),
     fleetName,
     emptyText: "Nothing needs attention in the fleet: no fleet memory carries a stale or wrong verdict.",
     csvName: me.home_fleet_id ? `${fleetName(me.home_fleet_id)}-needs-attention` : null,
@@ -210,6 +211,7 @@ export async function viewAttention(root) {
   const tabs = h("div", { class: "segmented", role: "group", "aria-label": "Whose memories" });
   const intro = h("p", { class: "muted small" });
   const loaded = new Set();
+  const reloadAttention = () => { loaded.clear(); paint(); };
   const paint = () => {
     own.el.hidden = tab !== "own";
     fleet.el.hidden = tab !== "fleet";
@@ -439,10 +441,9 @@ export async function viewFleet(root) {
     csvName: `${fleetName(me.home_fleet_id)}-fleet-memories`,
   });
   onlyUnverified.addEventListener("change", () => memories.load(true));
-  const nearCopyCache = cacheBypass("near-copies");
   const nearCopies = nearCopyTable({
-    fetchPage: ({ limit, offset }) => guarded(() => api("GET", "portal/near-copies", { query: { limit, offset, ...nearCopyCache.query() } })),
-    onOpen: (id) => openEntry(id, () => { nearCopyCache.changed(); nearCopies.load(true); memories.load(true); }),
+    fetchPage: ({ limit, offset }) => guarded(() => api("GET", "portal/near-copies", { query: { limit, offset, ...fleetListQuery() } })),
+    onOpen: (id) => openEntry(id, () => { nearCopies.load(true); memories.load(true); }),
     fleetName,
     emptyText: "No recent write to this fleet repeats an earlier memory this agent can read.",
     csvName: `${fleetName(me.home_fleet_id)}-near-copies`,

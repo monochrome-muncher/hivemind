@@ -90,8 +90,9 @@ other harnesses.
 `~/.hermes/config.yaml`. It works on the **default profile only**: the
 host-wide gateway (below) resolves a named profile's `${VAR}` from that
 profile's own `.env`, never from the launch, so the launcher refuses a
-session whose profile is a named one (`-p <name>`, or the one `hermes
-profile use` saved) and says to use `-p default`. **Never put
+session whose profile is a named one (`-p <name>`, the one `hermes
+profile use` saved, or a `HERMES_HOME` that leads into one) and says to
+use `-p default`. **Never put
 `HIVEMIND_ENABLED` in the Hermes env file** (`~/.hermes/.env`): Hermes loads that file
 over the environment, so a value there overrides the launcher and the
 server stays on in incognito sessions. For normal sessions leave it unset

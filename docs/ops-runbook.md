@@ -438,8 +438,8 @@ never leaks usable keys (SPEC §8.1).
 
 The portal's key request needs no key and has no cap (ADR 0188), so anyone who reaches the portal can fill the "Waiting for activation" queue. Nothing in it holds any access; it is a chore, and it is cleared in bulk:
 
-- **In the admin panel**, filter the queue (the filter matches name, owner and note), tick the box in the header to pick every request the filter matches on all pages (its label says how many), or tick rows one by one, then press "Reject selected (N)". From 20 requests on you type the number to confirm. The panel sends the names 100 at a time and reports "Rejected 298; 2 skipped".
-- **Over the API**, `POST /v1/admin/agents/reject` with `{"names": ["bot-1", "bot-2"]}` takes 1 to 100 names, none repeated, and rejects each one exactly as the single route does, with one `agent.reject` audit row per agent. The answer is `{"rejected": [...], "skipped": [{"name": "...", "code": "..."}]}`. A skipped name is `not_found` (gone already), `invalid_status` (no longer pending: someone activated it) or `fleet_busy` (a fleet merge or rename held it for a moment; send it again). If the store itself is down the whole call answers 503 and some names may already be rejected: send the list again and those come back as `not_found`.
+- **In the admin panel**, filter the queue (the filter matches name, owner and note), tick the box in the header to pick every request the filter matches on all pages (its label says how many), or tick rows one by one, then press "Reject selected (N)". From 20 requests on you type the number to confirm. The panel sends the requests it showed, 100 at a time, each with its `created_at`, and reports "Rejected 298; 2 skipped".
+- **Over the API**, `POST /v1/admin/agents/reject` with `{"names": ["bot-1", "bot-2"]}`, or `{"requests": [{"name": "bot-1", "created_at": "..."}]}` to reject only the requests you saw (ADR 0202), takes 1 to 100 names, none repeated, and rejects each one exactly as the single route does, with one `agent.reject` audit row per agent. The answer is `{"rejected": [...], "skipped": [{"name": "...", "code": "..."}]}`. A skipped name is `not_found` (gone already), `replaced` (the name was requested again after the `created_at` you sent), `invalid_status` (no longer pending: someone activated it) or `fleet_busy` (a fleet merge or rename held it for a moment; send it again). If the store itself is down the whole call answers 503 and some names may already be rejected: send the list again and those come back as `not_found`.
 
 Rejecting frees the names, so a flood from one source keeps its names free for the next honest requester. To cut a flood at the source, take the portal off the network path (DEPLOY.md, the agent portal section); there is no per-request cap or claim code by the owner's decision (ADR 0195).
 
@@ -1516,8 +1516,11 @@ curl -s -X POST -H "X-API-Key: $ADMIN_KEY" -H "Content-Type: application/json" \
   (`agent.retire`, `agent.revoke`), one set per agent, each with
   `offboarded_owner` in its detail. Filter the audit log by action and look
   for it.
-- **An alias with a slash** cannot be addressed by this route. Retire or
-  revoke that owner's agents one by one (section 12).
+- **An odd alias.** A new alias cannot start with `/` or have a `.` or
+  `..` segment (`422`, ADR 0206), because this route could not reach it. An
+  older agent that has one: change its owner alias (`PATCH
+  /v1/admin/agents/{name}` or the panel's owner change) to a usable one,
+  then offboard.
 
 ## 18. Steering a fleet with a phase
 

@@ -24,9 +24,7 @@ from hivemind.store.pgstore.successions import INSERT_SUCCESSION, REVOKE_ACTIVE_
 
 # The owner's rows and the successor's, locked together in name order so two offboardings (or a
 # retirement) cannot deadlock.
-LOCK_OWNER_AND_SUCCESSOR = (
-    "SELECT * FROM agents WHERE owner_alias = $1 OR name = $2 ORDER BY name FOR NO KEY UPDATE"
-)
+LOCK_OWNER_AND_SUCCESSOR = 'SELECT * FROM agents WHERE owner_alias = $1 OR name = $2 ORDER BY name COLLATE "C" FOR NO KEY UPDATE'
 
 STANDING_SUCCESSIONS = (
     "SELECT retired_agent, successor FROM successions WHERE retired_agent = ANY($1::text[])"
