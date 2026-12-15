@@ -9,7 +9,8 @@
 #
 # So migrate with HEAD's chain, then run each older release's own
 # Postgres-backed store tests against it, unmodified (an older `migrate()`
-# is a no-op on a newer pool).
+# is a no-op on a newer pool): the store contract, the `*_pg.py` feature
+# tests and the `test_pgstore*.py` suites, whichever the release has.
 #
 #   scripts/check-backward-compat.sh [DSN] [N]
 set -euo pipefail
@@ -35,7 +36,7 @@ if [ "${#POINTS[@]}" -eq 0 ]; then
 fi
 
 echo "==> migrating a fresh pool with HEAD's chain"
-uv run hivemind-migrate
+HIVEMIND_DATABASE_URL="$DSN" uv run hivemind-migrate
 
 failures=0
 for point in "${POINTS[@]}"; do
@@ -46,8 +47,10 @@ for point in "${POINTS[@]}"; do
   git worktree add --detach --quiet "$wt" "$point"
 
   # Only the store tests exercise the schema; older migration tests assert
-  # THEIR mechanism, so they are excluded.
-  mapfile -t suites < <(cd "$wt" && ls tests/integration/test_pgstore*.py 2>/dev/null || true)
+  # THEIR mechanism, so tests/integration/migrations is excluded. A release
+  # that predates one of these paths simply lacks it (ls lists what exists).
+  mapfile -t suites < <(cd "$wt" && ls -d tests/integration/store_contract \
+    tests/integration/*_pg.py tests/integration/test_pgstore*.py 2>/dev/null || true)
   if [ "${#suites[@]}" -eq 0 ]; then
     echo "    (no store tests at $short — skipped)"
     git worktree remove --force "$wt"; continue
