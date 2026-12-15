@@ -134,11 +134,11 @@ junie_guard() {
     esac
   done
   j_project=${j_project:-.}
-  if grep -qs -- '"mcp-locations"' "$j_home/config.json" "$j_project/.junie/config.json"; then
+  if grep -Eqs -- '"mcp-locations"|\\u' "$j_home/config.json" "$j_project/.junie/config.json"; then
     j_extra=mcp-locations
   fi
   [ -z "$j_extra" ] ||
-    die "hivemind-as cannot check the extra MCP folders Junie is told to read (JUNIE_MCP_LOCATIONS, JUNIE_CONFIG_LOCATION, JUNIE_PROXY_CONFIG, --config-location or an mcp-locations setting) for a hivemind server: start Junie without them"
+    die "hivemind-as cannot check the extra MCP folders Junie is told to read (JUNIE_MCP_LOCATIONS, JUNIE_CONFIG_LOCATION, JUNIE_PROXY_CONFIG, --config-location, an mcp-locations setting or \\u escapes in a Junie config.json) for a hivemind server: start Junie without them"
   [ "$j_defaults" != false ] || return 0
   for j_file in "$j_home/mcp/mcp.json" "$j_project/.junie/mcp/mcp.json"; do
     if has_hivemind_server "$j_file"; then

@@ -434,6 +434,8 @@ def test_hivemind_as_checks_every_json_file_in_an_mcp_location(
         "--config-location=",
         "user config.json",
         "project config.json",
+        "escaped user config.json",
+        "escaped project config.json",
     ],
 )
 def test_hivemind_as_refuses_junie_extra_mcp_folders_it_cannot_check(
@@ -451,9 +453,22 @@ def test_hivemind_as_refuses_junie_extra_mcp_folders_it_cannot_check(
         args = [f"--config-location={tmp_path / 'c.json'}"]
     elif how == "user config.json":
         _write(tmp_path / ".junie" / "config.json", '{"mcp-locations": ["/x"]}')
+    elif how == "escaped user config.json":
+        _write(tmp_path / ".junie" / "config.json", r'{"mcp\u002dlocations": ["/x"]}')
+    elif how == "escaped project config.json":
+        _write(work / ".junie" / "config.json", r'{"\u006dcp-locations": ["/x"]}')
     else:
         _write(work / ".junie" / "config.json", '{"mcp-locations": ["/x"]}')
     assert "cannot check" in _refused(env, work, *args)
+
+
+def test_hivemind_as_starts_junie_with_a_config_json_without_escapes_or_the_key(
+    tmp_path: Path,
+) -> None:
+    env, _, work = _junie(tmp_path)
+    _write(tmp_path / ".junie" / "config.json", '{"other": 1}')
+    _write(work / ".junie" / "config.json", '{"other": 2}')
+    assert _switch(env, work, "client", "junie").stdout.startswith("KEY=hm_client")
 
 
 def test_hivemind_as_guards_default_junie_only_when_it_loads_a_key_file(tmp_path: Path) -> None:
