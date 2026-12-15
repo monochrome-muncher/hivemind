@@ -27,7 +27,7 @@ from hivemind.domain.feedback import (
     truncate_note,
 )
 from hivemind.domain.validation import canonical_uuid, canonical_uuids, is_valid_uuid
-from hivemind.ports import UnknownEntry
+from hivemind.ports import EntryNotActiveConflict, UnknownEntry
 from hivemind.store.pgstore.connection import PgConnections
 from hivemind.store.pgstore.fleet_guards import refuse_stale_author
 from hivemind.store.pgstore.rows import row_to_feedback
@@ -151,6 +151,15 @@ SET dismissed_at = EXCLUDED.dismissed_at, reason = EXCLUDED.reason
 RETURNING dismissed_at, reason
 """
 
+# The entry a dismissal or its undo acts on, share-locked so a concurrent withdraw, redaction or
+# move to self waits and the check sees its result (ADR 0205). A non-NULL ``$2`` is the fleet the
+# caller checked; the entry must still be a ``fleet`` memory of it.
+LOCK_DISMISSAL_TARGET = """
+SELECT state = 'active' AND ($2::uuid IS NULL OR (scope = 'fleet' AND fleet_id = $2::uuid))
+       AS actionable
+  FROM entries WHERE id = $1 FOR SHARE
+"""
+
 GET_FLAG_DISMISSAL = "SELECT dismissed_at, reason FROM flag_dismissals WHERE entry_id = $1"
 
 DELETE_FLAG_DISMISSAL = """
@@ -238,6 +247,11 @@ WHERE f.verdict IN {FLAG_VERDICTS}
   AND {F_RATING_COUNTS}
 GROUP BY f."user"
 """
+
+
+def _require_actionable(entry_id: str, target: asyncpg.Record) -> None:
+    if not target["actionable"]:
+        raise EntryNotActiveConflict(f"entry {entry_id} is no longer an active memory to keep")
 
 
 class FeedbackStore(PgConnections):
@@ -505,14 +519,21 @@ class FeedbackStore(PgConnections):
         ]
 
     async def dismiss_flags(
-        self, entry_id: str, reason: str, at: datetime | None = None
+        self,
+        entry_id: str,
+        reason: str,
+        at: datetime | None = None,
+        fleet_id: str | None = None,
     ) -> FlagDismissal:
         if not is_valid_uuid(entry_id):
             raise UnknownEntry(f"unknown entry: {entry_id}")
-        async with self._write_transaction(None) as conn:
+        async with self._write_transaction(fleet_id) as conn:
+            target = await conn.fetchrow(LOCK_DISMISSAL_TARGET, entry_id, fleet_id)
+            if target is None:
+                raise UnknownEntry(f"unknown entry: {entry_id}")
+            _require_actionable(entry_id, target)
             row = await conn.fetchrow(UPSERT_FLAG_DISMISSAL, entry_id, at, reason)
-        if row is None:
-            raise UnknownEntry(f"unknown entry: {entry_id}")
+        assert row is not None
         return FlagDismissal(row["dismissed_at"], row["reason"])
 
     async def get_flag_dismissal(self, entry_id: str) -> FlagDismissal | None:
@@ -522,9 +543,15 @@ class FeedbackStore(PgConnections):
             row = await conn.fetchrow(GET_FLAG_DISMISSAL, entry_id)
         return FlagDismissal(row["dismissed_at"], row["reason"]) if row else None
 
-    async def undo_flag_dismissal(self, entry_id: str, at: datetime) -> FlagDismissal | None:
+    async def undo_flag_dismissal(
+        self, entry_id: str, at: datetime, fleet_id: str | None = None
+    ) -> FlagDismissal | None:
         if not is_valid_uuid(entry_id):
             return None
-        async with self._write_transaction(None) as conn:
+        async with self._write_transaction(fleet_id) as conn:
+            target = await conn.fetchrow(LOCK_DISMISSAL_TARGET, entry_id, fleet_id)
+            if target is None:
+                return None
+            _require_actionable(entry_id, target)
             row = await conn.fetchrow(DELETE_FLAG_DISMISSAL, entry_id, at)
         return FlagDismissal(row["dismissed_at"], row["reason"]) if row else None

@@ -177,3 +177,23 @@ async def test_the_admin_path_is_unchanged(
     assert row.detail == {"author": "dev", "reason": "checked", "flags": 1}
     with pytest.raises(PermissionDenied):
         await governance.dismiss_flags(LEAD, await _flagged(store, "dev"), "not an admin")
+
+
+class _MovesToSelfBeforeTheDismissal(MemoryStore):
+    """The author narrows the memory between the service's check and the store step."""
+
+    async def dismiss_flags(self, entry_id, *args, **kwargs):  # type: ignore[no-untyped-def]
+        await self.move_entry_to_self(entry_id)
+        return await super().dismiss_flags(entry_id, *args, **kwargs)
+
+
+async def test_a_memory_moved_to_self_during_a_fleet_keep_gets_no_dismissal_or_audit(
+    clock: FixedClock,
+) -> None:
+    racing = _MovesToSelfBeforeTheDismissal(clock)
+    governance = GovernanceService(racing, PinService(racing), clock)
+    entry_id = await _flagged(racing, "dev")
+    with pytest.raises(EntryNotActive):
+        await governance.dismiss_flags_from_portal(LEAD, entry_id, "it holds")
+    assert await racing.get_flag_dismissal(entry_id) is None
+    assert await _dismissals(racing) == []

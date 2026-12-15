@@ -29,7 +29,10 @@ agent. Neither the admin nor the agent who kept the memory could take it back.
    between. No dismissal, or one from another time, is 409 `conflict` (`FlagDismissalChanged`): reload
    and look again. A second undo of the same dismissal answers the same.
 4. **A reason is required** (non-blank, at most 2000 characters) and the memory must be **active**
-   (409 otherwise), as for keeping it.
+   (409 otherwise), as for keeping it. The store re-checks this under a row lock, and on the fleet
+   path that the memory is still a `fleet` memory of the fleet the service checked, for the keep
+   and the undo alike (as ADR 0201's withdrawal): a withdrawal, redaction or move since the check
+   is 409 with nothing written or audited.
 5. **Audited as `entry.undo_dismiss_flags`** (migration `0042` widens the CHECK; rolling it back
    deletes those rows and needs `--discard-audit-rows`). Detail `{author, reason, dismissed_at,
    dismissed_reason}`, the removed dismissal kept on the record, plus `via: "portal"` or `"fleet"`

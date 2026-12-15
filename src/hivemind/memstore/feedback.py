@@ -28,7 +28,7 @@ from hivemind.domain.feedback import (
 from hivemind.domain.validation import canonical_uuid, canonical_uuids, is_valid_uuid
 from hivemind.memstore.helpers import EPOCH, canonical_or_same, count_for, last_confirmed_at
 from hivemind.memstore.state import MemoryState
-from hivemind.ports import UnknownEntry
+from hivemind.ports import EntryNotActiveConflict, UnknownEntry
 
 
 def _signals_for(feedback: dict[tuple[str, str, str], Feedback], entry_id: str) -> FeedbackSignals:
@@ -289,8 +289,19 @@ class FeedbackStore(MemoryState):
                     confirmed[fb.user] = confirmed.get(fb.user, 0) + 1
             return [FlagCount(u, n, confirmed.get(u, 0)) for u, n in flags.items()]
 
+    def _require_actionable(self, key: str, fleet_id: str | None) -> None:
+        entry = self._entries[key]
+        if entry.state is not EntryState.ACTIVE or (
+            fleet_id is not None and not (entry.scope == "fleet" and entry.fleet_id == fleet_id)
+        ):
+            raise EntryNotActiveConflict(f"entry {key} is no longer an active memory to keep")
+
     async def dismiss_flags(
-        self, entry_id: str, reason: str, at: datetime | None = None
+        self,
+        entry_id: str,
+        reason: str,
+        at: datetime | None = None,
+        fleet_id: str | None = None,
     ) -> FlagDismissal:
         if not is_valid_uuid(entry_id):
             raise UnknownEntry(f"unknown entry: {entry_id}")
@@ -298,6 +309,7 @@ class FeedbackStore(MemoryState):
         with self._lock:
             if key not in self._entries:
                 raise UnknownEntry(f"unknown entry: {entry_id}")
+            self._require_actionable(key, fleet_id)
             dismissal = FlagDismissal(at or self._clock(), reason)
             self._flag_dismissals[key] = dismissal
             return dismissal
@@ -308,11 +320,16 @@ class FeedbackStore(MemoryState):
         with self._lock:
             return self._flag_dismissals.get(str(uuid.UUID(entry_id)))
 
-    async def undo_flag_dismissal(self, entry_id: str, at: datetime) -> FlagDismissal | None:
+    async def undo_flag_dismissal(
+        self, entry_id: str, at: datetime, fleet_id: str | None = None
+    ) -> FlagDismissal | None:
         if not is_valid_uuid(entry_id):
             return None
         key = str(uuid.UUID(entry_id))
         with self._lock:
+            if key not in self._entries:
+                return None
+            self._require_actionable(key, fleet_id)
             dismissal = self._flag_dismissals.get(key)
             if dismissal is None or dismissal.dismissed_at != at:
                 return None
