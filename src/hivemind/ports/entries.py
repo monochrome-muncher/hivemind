@@ -154,28 +154,31 @@ class EntryPort(Protocol):
         by_user: str,
         audit: AuditEvent,
         cap: FleetWithdrawCap,
-        fleet_id: str | None,
+        fleet_id: str,
     ) -> Entry:
         """Withdraw like ``withdraw_entry`` and append ``audit`` in the same atomic step, unless
         ``cap.actor`` already has ``cap.limit`` or more ``entry.withdraw`` audit rows with
         ``detail.via == "fleet"`` since ``cap.since``: then ``FleetWithdrawCapReached``, with the
         entry untouched and no row appended. Calls for one actor are serialised, so concurrent
         calls can never pass the limit together. ``UnknownEntry`` if unknown,
-        ``EntryNotActiveConflict`` if not active (both leave the audit log untouched). ``fleet_id`` is
-        the entry's fleet: a wait on the actor's lock or a row lock past the write timeout is
-        ``FleetBusy`` (retryable), as for every fleet write."""
+        ``EntryNotActiveConflict`` if not active, or no longer a ``fleet`` memory of ``fleet_id`` (a
+        move to self or to another fleet since the caller's check); both leave the audit log
+        untouched and use none of the cap. ``fleet_id`` is the fleet the caller checked: a wait on
+        the actor's lock or a row lock past the write timeout is ``FleetBusy`` (retryable), as for
+        every fleet write."""
         ...
 
     async def redact_entry(self, entry_id: str) -> RedactOutcome:
         """Wipe a memory's text for good, in one transaction (ADR 0125): summary, body, payload,
-        tags, sources, entities, outgoing see-also links, withdrawal reason, embedding, keyword
-        index.
+        tags, sources, entities, outgoing see-also links, withdrawal reason, the reason of its flag
+        dismissal (Keep it, ADR 0205), embedding, keyword index.
 
         - Sets ``redacted_at``; kind, scope, author, fleet, dates, supersession, feedback and the
           audit log stay.
         - Returns the memory now, the count of feedback notes (and stale/wrong flag notes among
-          them) left unedited, and of audit rows holding a withdrawal reason (``entry.withdraw``
-          ``reason``, ``entry.restore`` ``previous_reason``).
+          them) left unedited, and of audit rows holding a reason: ``entry.withdraw``,
+          ``entry.move_to_self`` and ``entry.dismiss_flags`` ``reason``, ``entry.restore``
+          ``previous_reason``, ``entry.undo_dismiss_flags`` ``reason`` or ``dismissed_reason``.
         - Allowed on ``withdrawn`` or ``superseded``. ``UnknownEntry`` if unknown; ``RedactRefused`` if
           active or already redacted.
         - Every path that reactivates a withdrawn memory skips a redacted one."""
