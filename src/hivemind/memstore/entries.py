@@ -297,7 +297,7 @@ class EntryStore(MemoryState):
         by_user: str,
         audit: AuditEvent,
         cap: FleetWithdrawCap,
-        fleet_id: str | None,
+        fleet_id: str,
     ) -> Entry:
         if not is_valid_uuid(entry_id):
             raise UnknownEntry(entry_id)
@@ -310,11 +310,13 @@ class EntryStore(MemoryState):
         with self._lock:
             if sum(used.matches(record) for record in self._audit) >= cap.limit:
                 raise FleetWithdrawCapReached(f"{cap.actor} has used its {cap.limit} withdrawals")
-            withdrawn = self._withdraw_locked(entry_id, reason)
+            withdrawn = self._withdraw_locked(entry_id, reason, fleet_id)
             self._append_audit(audit)
             return withdrawn
 
-    def _withdraw_locked(self, entry_id: str, reason: str | None) -> Entry:
+    def _withdraw_locked(
+        self, entry_id: str, reason: str | None, fleet_id: str | None = None
+    ) -> Entry:
         key = str(uuid.UUID(entry_id))
         entry = self._entries.get(key)
         if entry is None:
@@ -323,6 +325,8 @@ class EntryStore(MemoryState):
             raise EntryNotActiveConflict(
                 f"entry {entry_id} is not active (state={entry.state.value})"
             )
+        if fleet_id is not None and not (entry.scope == "fleet" and entry.fleet_id == fleet_id):
+            raise EntryNotActiveConflict(f"entry {entry_id} is no longer a memory of its fleet")
         now = self._clock()
         updated = replace(
             _with_state(entry, EntryState.WITHDRAWN, withdrawn_reason=reason),

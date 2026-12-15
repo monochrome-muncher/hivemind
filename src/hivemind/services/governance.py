@@ -139,7 +139,9 @@ class GovernanceService:
         self, credential: Credential, entry: Entry, reason: str
     ) -> Entry:
         """A fleet withdrawal: the cap check, the withdrawal and its audit row are one atomic
-        store step, so a burst of calls cannot pass the cap together."""
+        store step, so a burst of calls cannot pass the cap together. The store also refuses an
+        entry that left the fleet since the gate (a move to self or an admin fleet move)."""
+        assert entry.fleet_id is not None  # ``may_act_on_fleet_memory`` passed
         audit = AuditEvent(
             actor_kind=actor_kind_of(credential),
             actor=credential.audit_actor(),

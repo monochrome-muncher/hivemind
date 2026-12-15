@@ -154,16 +154,18 @@ class EntryPort(Protocol):
         by_user: str,
         audit: AuditEvent,
         cap: FleetWithdrawCap,
-        fleet_id: str | None,
+        fleet_id: str,
     ) -> Entry:
         """Withdraw like ``withdraw_entry`` and append ``audit`` in the same atomic step, unless
         ``cap.actor`` already has ``cap.limit`` or more ``entry.withdraw`` audit rows with
         ``detail.via == "fleet"`` since ``cap.since``: then ``FleetWithdrawCapReached``, with the
         entry untouched and no row appended. Calls for one actor are serialised, so concurrent
         calls can never pass the limit together. ``UnknownEntry`` if unknown,
-        ``EntryNotActiveConflict`` if not active (both leave the audit log untouched). ``fleet_id`` is
-        the entry's fleet: a wait on the actor's lock or a row lock past the write timeout is
-        ``FleetBusy`` (retryable), as for every fleet write."""
+        ``EntryNotActiveConflict`` if not active, or no longer a ``fleet`` memory of ``fleet_id`` (a
+        move to self or to another fleet since the caller's check); both leave the audit log
+        untouched and use none of the cap. ``fleet_id`` is the fleet the caller checked: a wait on
+        the actor's lock or a row lock past the write timeout is ``FleetBusy`` (retryable), as for
+        every fleet write."""
         ...
 
     async def redact_entry(self, entry_id: str) -> RedactOutcome:
