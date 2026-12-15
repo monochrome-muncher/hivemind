@@ -20,7 +20,13 @@ from hivemind.domain.fleet_withdraw import (
 )
 from hivemind.domain.redaction import RedactOutcome
 from hivemind.domain.self_move import SelfMove
-from hivemind.domain.validation import MAX_REASON_CHARS, InvalidInput, check_text, utcnow
+from hivemind.domain.validation import (
+    MAX_REASON_CHARS,
+    InvalidInput,
+    check_datetime,
+    check_text,
+    utcnow,
+)
 from hivemind.ports import (
     Credential,
     EntryNotActiveConflict,
@@ -52,6 +58,7 @@ def _required_reason(reason: str) -> str:
 def _required_at(at: datetime | None) -> datetime:
     if at is None:
         raise InvalidInput("at is required: the time of the dismissal being undone")
+    check_datetime(at, "at")
     return at
 
 
