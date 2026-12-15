@@ -30,6 +30,10 @@ key is exactly the burst it must stop.
    `fleet_busy`, so a stuck holder cannot pin the pool.
 3. **The service builds the audit event and the cap** (`FleetWithdrawCap` in `domain/fleet_withdraw.py`)
    and writes no second row. The own path (`via: "portal"`) and every other withdrawal are unchanged.
+4. **The step re-checks the filing.** `fleet_id` is the fleet the service checked: the entry must still
+   be a `fleet` memory of it, or the step raises `EntryNotActiveConflict` (409) with no row and no use of
+   the cap, so a move to self (ADR 0145) or an admin fleet move (ADR 0112) between the check and the
+   step cannot be overridden.
 
 ## Consequences
 

@@ -46,5 +46,15 @@ export function waitBefore(retry: number, http?: HttpFailure): number {
 }
 
 export const timing = {
-  sleep: (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)),
+  /** Resolves after `ms`, or as soon as `abandoned` aborts, so a stopped retry holds nothing open. */
+  sleep: (ms: number, abandoned?: AbortSignal): Promise<void> =>
+    new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        abandoned?.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      abandoned?.addEventListener("abort", done, { once: true });
+    }),
 };

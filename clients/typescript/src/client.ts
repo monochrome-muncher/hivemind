@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { Conversation, type ConversationOptions } from "./conversation.js";
 import { HivemindError, refusal, rejectedKey } from "./errors.js";
 import {
@@ -53,16 +54,35 @@ export interface ConnectOptions {
   onCall?: OnCall;
 }
 
-const CONNECT_TIMEOUT_MS = 30_000;
-const REPLY_TIMEOUT_MS = 300_000;
-const REPLY_WAIT = { timeout: REPLY_TIMEOUT_MS };
+/** How long connecting takes in all, and one call waits for its reply. */
+export const limits = { connectMs: 30_000, replyMs: 300_000 };
 
 function setting(value: string | undefined, variable: string): string {
-  const resolved = value || process.env[variable];
+  const resolved = (value || process.env[variable] || "").trim();
   if (!resolved) {
     throw new Error(`Hivemind needs ${variable} (or the matching connect option)`);
   }
   return resolved;
+}
+
+function apiKey(value: string | undefined): string {
+  const key = setting(value, "HIVEMIND_API_KEY");
+  if (!/^[\x21-\x7e]+$/.test(key)) {
+    throw new Error("the API key must be visible ASCII characters without spaces");
+  }
+  return key;
+}
+
+async function within<T>(ms: number, work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new McpError(ErrorCode.RequestTimeout, "Request timed out")), ms);
+  });
+  try {
+    return await Promise.race([work, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function defined(args: Record<string, unknown>): Record<string, unknown> {
@@ -86,7 +106,7 @@ async function listAllTools(client: Client): Promise<ToolDefinition[]> {
   const seen = new Set<string>();
   let cursor: string | undefined;
   do {
-    const page = await client.listTools({ cursor }, REPLY_WAIT);
+    const page = await client.listTools({ cursor }, { timeout: limits.replyMs });
     for (const tool of page.tools) {
       tools.push({ name: tool.name, description: tool.description ?? "", inputSchema: tool.inputSchema });
     }
@@ -106,10 +126,10 @@ interface Failure {
 
 async function failureOf(response: Response): Promise<Failure> {
   const body = (await response.json().catch(() => ({}))) as { error?: unknown; detail?: unknown } | null;
-  const retryAfter = Number(response.headers.get("retry-after") ?? Number.NaN);
+  const retryAfter = Number(response.headers.get("retry-after")?.trim() || Number.NaN);
   const http: HttpFailure = { status: response.status };
   if (typeof body?.error === "string") http.error = body.error;
-  if (Number.isFinite(retryAfter)) http.retryAfter = retryAfter;
+  if (Number.isFinite(retryAfter) && retryAfter >= 0) http.retryAfter = retryAfter;
   return { http, detail: body?.detail };
 }
 
@@ -161,6 +181,7 @@ export class Hivemind implements AsyncDisposable {
     private readonly onCall: OnCall | undefined,
     readonly tools: readonly ToolDefinition[],
     private current: WhoAmI,
+    private readonly abandoned?: AbortSignal,
   ) {}
 
   /** The key's standing from the last hive_whoami. */
@@ -171,20 +192,25 @@ export class Hivemind implements AsyncDisposable {
   static async connect(options: ConnectOptions = {}): Promise<Hivemind> {
     const url = setting(options.url, "HIVEMIND_MCP_URL");
     const retries = checkedRetries(options.retries ?? DEFAULT_RETRIES);
-    const apiKey = setting(options.apiKey, "HIVEMIND_API_KEY");
+    const key = apiKey(options.apiKey);
     const client = new Client({ name: "hivemind-memory", version: VERSION });
     const responses = new FailedResponse();
     const transport = new StreamableHTTPClientTransport(new URL(url), {
-      requestInit: { headers: { Authorization: `Bearer ${apiKey}` } },
+      requestInit: { headers: { Authorization: `Bearer ${key}` } },
       fetch: responses.fetch,
     });
-    try {
-      await client.connect(transport, { timeout: CONNECT_TIMEOUT_MS });
+    const gaveUp = new AbortController();
+    const handshake = async () => {
+      await client.connect(transport);
       const tools = await listAllTools(client);
-      const hive = new Hivemind(client, responses, retries, options.onCall, tools, {} as WhoAmI);
+      const hive = new Hivemind(client, responses, retries, options.onCall, tools, {} as WhoAmI, gaveUp.signal);
       await hive.refreshWhoami();
       return hive;
+    };
+    try {
+      return await within(limits.connectMs, handshake());
     } catch (error) {
+      gaveUp.abort(error);
       await client.close().catch(() => undefined);
       await responses.take();
       throw error;
@@ -211,7 +237,7 @@ export class Hivemind implements AsyncDisposable {
     try {
       reply = await this.retrying(name, args, attempts);
     } catch (error) {
-      tell("error", error instanceof HivemindError ? error.code : undefined);
+      if (!this.abandoned?.aborted) tell("error", error instanceof HivemindError ? error.code : undefined);
       throw error;
     }
     const code = refusal(parsed(reply))?.code;
@@ -222,6 +248,7 @@ export class Hivemind implements AsyncDisposable {
   /** The reply text, once a brief server error has had its retries (ADR 0180). */
   private async retrying(name: string, args: Record<string, unknown>, attempts: { made: number }): Promise<string> {
     for (;;) {
+      this.abandoned?.throwIfAborted();
       attempts.made++;
       const attemptId = randomUUID();
       let http: HttpFailure | undefined;
@@ -236,14 +263,14 @@ export class Hivemind implements AsyncDisposable {
         http = await this.responses.take(attemptId);
         if (attempts.made > this.retries || !worthRetrying(name, { http })) throw error;
       }
-      await timing.sleep(waitBefore(attempts.made, http));
+      await timing.sleep(waitBefore(attempts.made, http), this.abandoned);
     }
   }
 
   /** One call's reply text; a failed call that is not already the error envelope is wrapped. */
   private async attempt(name: string, args: Record<string, unknown>, attemptId: string): Promise<string> {
     const params = { name, arguments: args, _meta: { [ATTEMPT_META]: attemptId } };
-    const result = await this.client.callTool(params, undefined, REPLY_WAIT);
+    const result = await this.client.callTool(params, undefined, { timeout: limits.replyMs });
     const blocks = (result.content ?? []) as { type: string; text?: string }[];
     const text = blocks.map((b) => (b.type === "text" ? (b.text ?? "") : "")).join("");
     if (result.isError && !refusal(parsed(text))) {

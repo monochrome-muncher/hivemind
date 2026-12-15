@@ -51,6 +51,8 @@ export interface Trouble {
   http: HttpTrouble;
   /** Calls to one tool answered with this HTTP status, after `delayMs`; status 0 drops the connection. */
   httpFor: Record<string, HttpTrouble & { delayMs: number }>;
+  /** JSON-RPC methods the fake accepts and never answers. */
+  stalled: string[];
 }
 
 interface HttpTrouble {
@@ -68,7 +70,7 @@ export interface FakeHive {
 }
 
 function calm(): Trouble {
-  return { refusals: { code: "", times: 0 }, http: { times: 0, status: 503, body: {}, headers: {} }, httpFor: {} };
+  return { refusals: { code: "", times: 0 }, http: { times: 0, status: 503, body: {}, headers: {} }, httpFor: {}, stalled: [] };
 }
 
 function bearer(req: IncomingMessage): string | undefined {
@@ -134,6 +136,7 @@ export async function startFakeHive(): Promise<FakeHive> {
     req.on("data", (c: Buffer) => chunks.push(c));
     req.on("end", async () => {
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+      if (trouble.stalled.includes(body?.method)) return;
       const targeted = body?.method === "tools/call" ? trouble.httpFor[body.params.name] : undefined;
       if (targeted && targeted.times > 0) {
         targeted.times--;
@@ -159,6 +162,10 @@ export async function startFakeHive(): Promise<FakeHive> {
     url: `http://127.0.0.1:${port}/mcp`,
     calls,
     trouble,
-    close: () => new Promise<void>((resolve) => http.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => {
+        http.close(() => resolve());
+        http.closeAllConnections();
+      }),
   };
 }

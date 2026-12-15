@@ -27,7 +27,14 @@ from hivemind.mcp.app import hive_list, hive_search, hive_write
 from hivemind.memstore import MemoryStore
 from hivemind.ports import Credential
 from hivemind.services.write import WriteService
-from tests.builders import ALICE, make_draft, make_hivemind_app, mcp_app
+from tests.builders import (
+    ALICE,
+    CAROL_HEADERS,
+    make_draft,
+    make_hivemind_app,
+    mcp_app,
+    seed_portal,
+)
 from tests.fakes import CountingEmbedder, make_client, make_clock
 
 minimal_draft = partial(make_draft, author="a", agent="g")
@@ -275,3 +282,67 @@ async def test_a_surrogate_in_a_constrained_field_is_a_422_without_an_input_echo
         )
     assert resp.status_code == 422
     assert all("input" not in error for error in resp.json()["detail"])
+
+
+# -- caller timestamps and names on the governance and admin routes --------------
+
+ENTRY_ID = "00000000-0000-4000-8000-000000000001"
+EARLY = "0001-01-01T00:00:00+14:00"
+LATE = "9999-12-31T23:59:59-14:00"
+
+
+@pytest.mark.parametrize("moment", [EARLY, LATE])
+@pytest.mark.parametrize(
+    ("path", "headers"),
+    [
+        (f"/v1/admin/entries/{ENTRY_ID}/undo-dismiss-flags", ADMIN),
+        (f"/v1/portal/entries/{ENTRY_ID}/undo-dismiss-flags", CAROL_HEADERS),
+    ],
+)
+async def test_undoing_a_dismissal_at_an_out_of_range_time_is_a_422(
+    path: str, headers: dict[str, str], moment: str
+) -> None:
+    app, *_ = await seed_portal()
+    async with make_client(app) as client:
+        resp = await client.post(path, json={"reason": "r", "at": moment}, headers=headers)
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["error"]["code"] == "invalid_input"
+
+
+@pytest.mark.parametrize("moment", [EARLY, LATE])
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/v1/admin/agents/x/activate", {"home_fleet_id": "f", "created_at": "{moment}"}),
+        ("/v1/admin/agents/x/reject", {"created_at": "{moment}"}),
+        (
+            "/v1/admin/agents/reject",
+            {"requests": [{"name": "x", "created_at": "{moment}"}]},
+        ),
+    ],
+)
+async def test_a_key_request_seen_at_an_out_of_range_time_is_a_422(
+    path: str, body: dict, moment: str
+) -> None:
+    app = make_hivemind_app()
+    await app.store.register_agent("x", "owner")
+    text = json.dumps(body).replace("{moment}", moment)
+    async with make_client(app) as client:
+        resp = await client.post(
+            path, content=text, headers={**ADMIN, "content-type": "application/json"}
+        )
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["error"]["code"] == "invalid_input"
+    assert (await app.store.get_agent("x")) is not None  # nothing was rejected
+
+
+async def test_searching_as_an_agent_with_a_nul_in_its_name_is_a_422() -> None:
+    app = make_hivemind_app()
+    async with make_client(app) as client:
+        resp = await client.post(
+            "/v1/admin/search",
+            content=json.dumps({"query": "x", "as_agent": "a\x00b"}),
+            headers={**ADMIN, "content-type": "application/json"},
+        )
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["error"]["code"] == "invalid_input"

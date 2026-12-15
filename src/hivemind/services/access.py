@@ -45,6 +45,8 @@ from hivemind.domain.validation import (
     RESERVED_AGENT_NAMES,  # noqa: F401  (re-exported: ADR 0033 names, ADR 0040 rules)
     InvalidInput,
     canonical_uuid,
+    check_datetime,
+    check_no_nul,
     utcnow,
     validate_agent_name,
     validate_agent_request_note,
@@ -252,6 +254,7 @@ class AccessService:
         (ADR 0202).
         """
         require_admin(credential)
+        check_datetime(created_at, "created_at")
         await self._require_fleet(home_fleet_id)
         agent = await self._store.activate_agent(
             name, trust_level=trust_level, home_fleet_id=home_fleet_id, created_at=created_at
@@ -533,6 +536,7 @@ class AccessService:
         activation that won the race stands: ``InvalidAgentStatus``. ``created_at`` is the
         registration time the admin saw; another one is ``RequestReplaced`` (ADR 0202)."""
         require_admin(credential)
+        check_datetime(created_at, "created_at")
         agent = await self._store.reject_agent(name, created_at=created_at)
         detail = {"owner_alias": agent.owner_alias} if agent.owner_alias is not None else None
         await self._audit(credential, AuditAction.AGENT_REJECT, name, detail)
@@ -556,6 +560,8 @@ class AccessService:
             raise InvalidInput(f"names must name at most {MAX_BULK_REJECT_NAMES} agents")
         if len(set(names)) != len(names):
             raise InvalidInput("names must not repeat a name")
+        for seen_at in (created_at or {}).values():
+            check_datetime(seen_at, "created_at")
         rejected: list[str] = []
         skipped: list[SkippedRejection] = []
         for name in names:
@@ -623,6 +629,7 @@ class AccessService:
         """The credential an active agent searches with, for the admin's "search as" (ADR 0136):
         ``UnknownSearchAgent`` or ``AgentNotActive`` when it has none. Never carries key material."""
         require_admin(credential)
+        check_no_nul(name, "as_agent")
         agent_credential = await self.require_authenticator().credential_for_agent(name)
         if agent_credential is not None:
             return agent_credential

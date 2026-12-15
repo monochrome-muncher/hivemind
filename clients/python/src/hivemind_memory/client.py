@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import os
@@ -55,15 +56,23 @@ EntryIds = list[str] | tuple[str, ...]
 URL_ENV = "HIVEMIND_MCP_URL"
 KEY_ENV = "HIVEMIND_API_KEY"
 
-_TIMEOUT = httpx2.Timeout(30.0, read=300.0)
+_CONNECT_TIMEOUT = 30.0
+_REPLY_TIMEOUT = 300.0
 _REJECTED = "the server rejected the API key (HTTP 401)"
 
 
 def _setting(value: str | None, env_name: str, what: str) -> str:
-    resolved = value or os.environ.get(env_name)
+    resolved = (value or os.environ.get(env_name) or "").strip()
     if not resolved:
         raise ValueError(f"no {what}: pass it as an argument or set {env_name}")
     return resolved
+
+
+def _api_key(value: str | None) -> str:
+    key = _setting(value, KEY_ENV, "API key")
+    if not (key.isascii() and key.isprintable()) or any(c.isspace() for c in key):
+        raise ValueError("the API key must be visible ASCII characters without spaces")
+    return key
 
 
 def _present(arguments: Mapping[str, Any]) -> dict[str, Any]:
@@ -243,7 +252,7 @@ class Hivemind:
         """
         return cls._open_http(
             _setting(url, URL_ENV, "server URL"),
-            _setting(api_key, KEY_ENV, "API key"),
+            _api_key(api_key),
             retry.checked_retries(retries),
             on_call,
         )
@@ -277,7 +286,7 @@ class Hivemind:
         responses = _FailedResponse()
         async with httpx2.AsyncClient(
             headers={"Authorization": f"Bearer {api_key}"},
-            timeout=_TIMEOUT,
+            timeout=httpx2.Timeout(_CONNECT_TIMEOUT, read=_REPLY_TIMEOUT),
             event_hooks={"response": [responses.observe]},
         ) as http:
             transport = streamable_http_client(url, http_client=http)
@@ -298,9 +307,10 @@ class Hivemind:
         info = Implementation(name="hivemind-memory", version=__version__)
         async with _without_task_group_wrapping(), AsyncExitStack() as stack:
             try:
-                client = await stack.enter_async_context(Client(target, client_info=info))
-                hive = cls(client, responses, retries, on_call)
-                await hive._handshake()
+                async with asyncio.timeout(_CONNECT_TIMEOUT):
+                    client = await stack.enter_async_context(Client(target, client_info=info))
+                    hive = cls(client, responses, retries, on_call)
+                    await hive._handshake()
             except Exception:
                 responses.take()
                 raise
@@ -369,7 +379,8 @@ class Hivemind:
     async def _attempt(self, name: str, arguments: Mapping[str, Any], attempt_id: str) -> str:
         """One call's reply text; a failed call that is not already the error envelope is wrapped."""
         meta = cast(RequestParamsMeta, {ATTEMPT_META: attempt_id})
-        result = await self._client.call_tool(name, dict(arguments), meta=meta)
+        async with asyncio.timeout(_REPLY_TIMEOUT):
+            result = await self._client.call_tool(name, dict(arguments), meta=meta)
         reply = "".join(b.text for b in result.content if isinstance(b, TextContent))
         if result.is_error and _refusal(_parsed(reply)) is None:
             return _error_text("tool_error", reply or f"{name} failed")
