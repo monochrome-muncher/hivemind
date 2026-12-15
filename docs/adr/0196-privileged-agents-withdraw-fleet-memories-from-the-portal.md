@@ -7,7 +7,7 @@ Amends [ADR 0095](0095-agent-portal.md) (a portal withdrawal is the caller's own
 [ADR 0123](0123-agent-history.md) (another agent's withdrawal reason is hidden; two fleet summaries
 are added). Builds on [ADR 0011](0011-fleets-and-trust-levels.md) (trust levels and scopes),
 [ADR 0113](0113-retire-an-agent-with-a-successor.md) (ownership) and
-[ADR 0124](0124-admin-restore-of-withdrawn-memories.md) (restore).
+[ADR 0124](0124-admin-restores-a-withdrawn-memory.md) (restore).
 
 Status: Accepted. Owner decision of 2026-12-11.
 

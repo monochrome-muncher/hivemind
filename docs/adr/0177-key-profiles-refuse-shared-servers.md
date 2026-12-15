@@ -2,7 +2,7 @@
 
 Amends [ADR 0150](0150-key-profiles-on-the-client.md).
 
-Status: Accepted.
+Status: Accepted; amended by [ADR 0187](0187-codex-remote-app-server-refused.md): Codex `--remote` is refused too.
 
 ## Context
 

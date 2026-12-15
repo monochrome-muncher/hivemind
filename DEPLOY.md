@@ -795,7 +795,11 @@ Someone signs in with one agent's key. They see:
 
 They can also:
 
-- withdraw the agent's own memories;
+- withdraw the agent's own memories (trust level 2, contributor, or
+  higher), and at level 3 a fleet-mate's `fleet` memory of its home
+  fleet (at most 20 in 24 hours; ADR 0196);
+- keep a flagged memory with a reason ("Keep it", on the same gate;
+  ADR 0197);
 - move a fleet memory of the agent's to its `self` scope (ADR 0145);
 - pin or unpin entries as the agent (same rights and limits as
   `hive_pin`);
@@ -888,8 +892,12 @@ and sign in with that agent's key.
 **What it forwards.** `GET /v1/whoami`, `GET /v1/entries/{id}` (the
 drawer, with `?history=true`), `GET /v1/pins`, `GET /v1/health` and the
 portal's own routes: `GET /v1/portal/entries`, `POST /v1/portal/search`,
-`GET /v1/portal/feedback`, `GET /v1/portal/flagged`, `GET /v1/portal/relied-on`,
+`GET /v1/portal/feedback`, `GET /v1/portal/fleet-feedback`,
+`GET /v1/portal/flagged`, `GET /v1/portal/fleet-flagged`,
+`GET /v1/portal/near-copies`, `GET /v1/portal/relied-on`,
 `POST /v1/portal/entries/{id}/withdraw`,
+`POST /v1/portal/entries/{id}/dismiss-flags` and `.../undo-dismiss-flags`,
+`GET /v1/portal/entries/{id}/flag-dismissal`,
 `POST /v1/portal/entries/{id}/move-to-self`,
 `PUT`/`DELETE /v1/portal/entries/{id}/pin`, `POST /v1/portal/cleanup`,
 `GET /v1/portal/cleanups`, `POST /v1/portal/cleanups/{id}/undo`,
