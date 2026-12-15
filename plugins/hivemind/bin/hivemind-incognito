@@ -204,8 +204,9 @@ refuse_own_settings() {
 
 # True when Junie is told to read MCP folders beyond the two defaults
 # (JUNIE_MCP_LOCATIONS, JUNIE_CONFIG_LOCATION, JUNIE_PROXY_CONFIG, --mcp-location,
-# --config-location or an "mcp-locations" setting), as hivemind-as's junie_guard
-# detects them. --mcp-default-locations=false does not skip those.
+# --config-location or an "mcp-locations" setting, or a config.json with \u
+# escapes, which could spell that key), as hivemind-as's junie_guard detects them.
+# --mcp-default-locations=false does not skip those.
 junie_reads_extra_locations() {
   [ -z "${JUNIE_MCP_LOCATIONS:-}${JUNIE_CONFIG_LOCATION:-}${JUNIE_PROXY_CONFIG:-}" ] || return 0
   j_project=${JUNIE_PROJECT:-${EJ_PROJECT:-}}
@@ -220,7 +221,7 @@ junie_reads_extra_locations() {
       -p?*) j_project=${j_arg#-p} ;;
     esac
   done
-  grep -qs -- '"mcp-locations"' "${JUNIE_HOME:-$home_dir/.junie}/config.json" "${j_project:-.}/.junie/config.json"
+  grep -Eqs -- '"mcp-locations"|\\u' "${JUNIE_HOME:-$home_dir/.junie}/config.json" "${j_project:-.}/.junie/config.json"
 }
 
 # True when a Codex config.toml may define the mcp_servers.hivemind server:
@@ -528,7 +529,7 @@ PY
     plugin_dir=$(cd "$(dirname "$self")/.." && pwd)
     unset HIVEMIND_API_KEY HIVEMIND_MCP_URL
     if junie_reads_extra_locations "$@"; then
-      note "Junie is told to read extra MCP folders (JUNIE_MCP_LOCATIONS, JUNIE_CONFIG_LOCATION, JUNIE_PROXY_CONFIG, --mcp-location, --config-location or an mcp-locations setting), which --mcp-default-locations=false does not skip, so a hivemind server there would load and the session would not be incognito. Start Junie without them and run this again."
+      note "Junie is told to read extra MCP folders (JUNIE_MCP_LOCATIONS, JUNIE_CONFIG_LOCATION, JUNIE_PROXY_CONFIG, --mcp-location, --config-location, an mcp-locations setting or \\u escapes in a Junie config.json), which --mcp-default-locations=false does not skip, so a hivemind server there would load and the session would not be incognito. Start Junie without them and run this again."
       exit 1
     fi
     exec "$harness" --mcp-default-locations=false --ide-guidelines="$plugin_dir/junie/incognito.md" "$@"

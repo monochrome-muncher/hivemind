@@ -126,7 +126,16 @@ def test_launcher_runs_junie_without_extra_mcp_folders(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "case",
-    ["env-locations", "env-config", "env-proxy", "flag", "flag-equals", "config-flag", "setting"],
+    [
+        "env-locations",
+        "env-config",
+        "env-proxy",
+        "flag",
+        "flag-equals",
+        "config-flag",
+        "setting",
+        "escaped-setting",
+    ],
 )
 def test_launcher_refuses_junie_reading_extra_mcp_folders(tmp_path: Path, case: str) -> None:
     env = _junie_env(tmp_path)
@@ -143,6 +152,8 @@ def test_launcher_refuses_junie_reading_extra_mcp_folders(tmp_path: Path, case: 
         args = (f"--mcp-location={tmp_path}",)
     elif case == "config-flag":
         args = ("--config-location", str(tmp_path))
+    elif case == "escaped-setting":
+        (tmp_path / ".junie" / "config.json").write_text(r'{"mcp\u002dlocations": ["/x"]}')
     else:
         (tmp_path / ".junie" / "config.json").write_text('{"mcp-locations": ["/x"]}')
     out = _run_launcher(tmp_path, env, "junie", *args)
@@ -151,13 +162,17 @@ def test_launcher_refuses_junie_reading_extra_mcp_folders(tmp_path: Path, case: 
     assert "would not be incognito" in out.stderr
 
 
-def test_launcher_refuses_junie_with_a_project_mcp_locations_setting(tmp_path: Path) -> None:
+@pytest.mark.parametrize("config", ['{"mcp-locations": ["/x"]}', r'{"\u006dcp-locations": ["/x"]}'])
+def test_launcher_refuses_junie_with_a_project_mcp_locations_setting(
+    tmp_path: Path, config: str
+) -> None:
     env = _junie_env(tmp_path)
     project = tmp_path / "proj"
     (project / ".junie").mkdir(parents=True)
-    (project / ".junie" / "config.json").write_text('{"mcp-locations": ["/x"]}')
+    (project / ".junie" / "config.json").write_text(config)
     out = _run_launcher(tmp_path, env, "junie", "--project", str(project))
     assert out.returncode == 1
+    assert "would not be incognito" in out.stderr
 
 
 @pytest.mark.parametrize("harness", ["agy", "claude"])
