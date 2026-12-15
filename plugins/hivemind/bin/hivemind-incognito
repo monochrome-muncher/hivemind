@@ -256,7 +256,7 @@ case "$(basename "$harness")" in
     url=${HIVEMIND_MCP_URL:-}
     if [ -z "$url" ] && [ -n "$home_dir" ] && [ -f "$home_dir/.claude/settings.json" ] \
       && command -v python3 >/dev/null 2>&1; then
-      url=$(python3 - "$home_dir/.claude/settings.json" <<'PY' 2>/dev/null || true
+      url=$(python3 -I - "$home_dir/.claude/settings.json" <<'PY' 2>/dev/null || true
 import json, sys
 try:
     with open(sys.argv[1]) as fh:
