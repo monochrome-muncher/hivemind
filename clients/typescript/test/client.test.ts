@@ -85,7 +85,7 @@ describe("connect", () => {
   });
 
   it("sends the key without its surrounding whitespace", async () => {
-    await using hive = await Hivemind.connect({ url: fake.url, apiKey: `  ${GOOD_KEY}\n` });
+    await using hive = await Hivemind.connect({ url: fake.url, apiKey: ` \t${GOOD_KEY}\r\n` });
     assert.equal(hive.whoami.key_kind, "agent");
   });
 
@@ -93,7 +93,7 @@ describe("connect", () => {
     await assert.rejects(Hivemind.connect({ url: fake.url, apiKey: " \n" }), /HIVEMIND_API_KEY/);
   });
 
-  for (const key of ["hm_SECRET\r\nX-Evil: 1", "hm_SECRET KEY", "hm_SECRÉT", "hm_SECRET\u0000"]) {
+  for (const key of ["hm_SECRET\r\nX-Evil: 1", "hm_SECRET KEY", "hm_SECRÉT", "hm_SECRET\u0000", "\uFEFFhm_SECRET", "hm_SECRET\u0085", "hm_SECRET\u001f", "hm_SECRET\u000b"]) {
     it(`refuses the key ${JSON.stringify(key)} without echoing it`, async () => {
       await assert.rejects(Hivemind.connect({ url: fake.url, apiKey: key }), (e: unknown) => {
         assert.ok(e instanceof Error && !/SECR/.test(String(e) + JSON.stringify(e)));
