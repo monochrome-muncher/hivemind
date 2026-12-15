@@ -3,6 +3,7 @@ import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 import { AuthenticationError, Hivemind, HivemindError, INSTRUCTIONS as SHIPPED_INSTRUCTIONS, REMINDER } from "../dist/index.js";
 import { aiSdkTools, systemPrompt } from "../dist/ai-sdk.js";
+import { limits } from "../dist/client.js";
 import { GOOD_KEY, INSTRUCTIONS, LOCKED_DETAIL, LOCKED_KEY, LOOPING_KEY, TOOLS, startFakeHive, type FakeHive } from "./fake-server.js";
 
 const ENV = ["HIVEMIND_MCP_URL", "HIVEMIND_API_KEY"] as const;
@@ -81,6 +82,48 @@ describe("connect", () => {
   it("names the missing variable", async () => {
     await assert.rejects(Hivemind.connect({ apiKey: GOOD_KEY }), /HIVEMIND_MCP_URL/);
     await assert.rejects(Hivemind.connect({ url: fake.url }), /HIVEMIND_API_KEY/);
+  });
+
+  it("sends the key without its surrounding whitespace", async () => {
+    await using hive = await Hivemind.connect({ url: fake.url, apiKey: `  ${GOOD_KEY}\n` });
+    assert.equal(hive.whoami.key_kind, "agent");
+  });
+
+  it("counts a key of only whitespace as missing", async () => {
+    await assert.rejects(Hivemind.connect({ url: fake.url, apiKey: " \n" }), /HIVEMIND_API_KEY/);
+  });
+
+  for (const key of ["hm_SECRET\r\nX-Evil: 1", "hm_SECRET KEY", "hm_SECRÉT", "hm_SECRET\u0000"]) {
+    it(`refuses the key ${JSON.stringify(key)} without echoing it`, async () => {
+      await assert.rejects(Hivemind.connect({ url: fake.url, apiKey: key }), (e: unknown) => {
+        assert.ok(e instanceof Error && !/SECR/.test(String(e) + JSON.stringify(e)));
+        return true;
+      });
+    });
+  }
+
+  describe("with a server that stops answering", () => {
+    const connectMs = limits.connectMs;
+    beforeEach(() => {
+      limits.connectMs = 300;
+    });
+    afterEach(() => {
+      limits.connectMs = connectMs;
+      fake.trouble.stalled = [];
+    });
+
+    for (const [stage, method] of [
+      ["the handshake", "initialize"],
+      ["the tool list", "tools/list"],
+      ["hive_whoami", "tools/call"],
+    ] as const) {
+      it(`gives up on ${stage}`, async () => {
+        fake.trouble.stalled = [method];
+        const started = performance.now();
+        await assert.rejects(connect(), /timed out/);
+        assert.ok(performance.now() - started < 5_000);
+      });
+    }
   });
 
   it("throws AuthenticationError on HTTP 401", async () => {
