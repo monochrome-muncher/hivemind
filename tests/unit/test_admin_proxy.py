@@ -232,6 +232,24 @@ async def test_dot_segments_are_refused_not_collapsed(segment: str) -> None:
     assert seen == []
 
 
+async def test_an_alias_the_panel_cannot_offboard_is_refused_and_a_slash_alias_is_not() -> None:
+    hivemind, api = _api()
+    await hivemind.store.register_agent("alice", "ops/jane")
+    async with _panel(httpx.ASGITransport(app=api)) as panel:
+        refused = await panel.patch(
+            "/v1/admin/agents/alice", json={"owner_alias": ".."}, headers=ADMIN
+        )
+        preview = await panel.post(
+            "/v1/admin/owners/ops%2Fjane/offboard",
+            json={"mode": "revoke", "dry_run": True},
+            headers=ADMIN,
+        )
+    assert refused.status_code == 422
+    assert refused.json()["error"]["code"] == "invalid_input"
+    assert preview.status_code == 200
+    assert [a["name"] for a in preview.json()["agents"]] == ["alice"]
+
+
 async def test_patching_bob_hash_through_the_panel_does_not_touch_bob() -> None:
     """The reported bug: PATCH on ``bob%23`` mutated ``bob``."""
     hivemind, api_app = _api()

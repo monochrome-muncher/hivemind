@@ -50,6 +50,7 @@ from hivemind.domain.validation import (
     validate_agent_request_note,
     validate_fleet_name,
     validate_owner_alias,
+    validate_owner_alias_path,
 )
 from hivemind.ports import Authenticator, Credential, Store
 from hivemind.services.audit import actor_kind_of, record_admin_action, with_former_names
@@ -216,6 +217,8 @@ class AccessService:
             if not _same_owner(existing.owner_alias, owner_alias):
                 raise NameTaken(_NAME_TAKEN)
             return Registration(existing, True, _status_message(existing.status))
+        if owner_alias is not None:
+            validate_owner_alias_path(owner_alias)
         agent = await self._store.register_agent(name, owner_alias, note)
         # A racing registrant won, or ``name`` is a case variant of an existing one (ADR 0045).
         if agent.name != name or not _same_owner(agent.owner_alias, owner_alias):
@@ -280,6 +283,7 @@ class AccessService:
         validate_agent_name(name)
         validate_owner_alias(owner_alias)
         _require_owner_alias(owner_alias)
+        validate_owner_alias_path(owner_alias)
         self.require_authenticator()  # dev mode has no keys to issue: fail before any write
         await self._require_fleet(home_fleet_id)
         existing = await self._store.get_agent(name)
@@ -402,6 +406,12 @@ class AccessService:
         )
         return agent
 
+    async def _require_alias_fits_path_if_changed(self, name: str, owner_alias: str) -> None:
+        """ADR 0206 holds a new alias to the URL-path rule; the stored one may stay as it is."""
+        current = await self._store.get_agent(name)
+        if current is None or current.owner_alias != owner_alias:
+            validate_owner_alias_path(owner_alias)
+
     async def set_owner_alias(self, name: str, owner_alias: str, credential: Credential) -> Agent:
         """Correct an agent's owner alias, any status (ADR 0122). An unchanged value writes no
         audit row; a case-only change is a change."""
@@ -409,6 +419,7 @@ class AccessService:
         validate_owner_alias(owner_alias)
         if not owner_alias.strip():
             raise InvalidInput("owner_alias must not be blank")
+        await self._require_alias_fits_path_if_changed(name, owner_alias)
         before, agent = await self._store.set_agent_owner_alias(name, owner_alias)
         if before.owner_alias != owner_alias:
             await self._audit(
@@ -482,6 +493,7 @@ class AccessService:
             validate_owner_alias(owner_alias)
             if not owner_alias.strip():
                 raise InvalidInput("owner_alias must not be blank")
+            await self._require_alias_fits_path_if_changed(name, owner_alias)
         if home_fleet_id is not None:
             await self._require_fleet(home_fleet_id)
         agent: Agent | None = None

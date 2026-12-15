@@ -279,11 +279,24 @@ def validate_fleet_name(name: str) -> str:
 
 
 def validate_owner_alias(alias: str | None) -> str | None:
+    """An owner alias: bounded visible text. A new value must also fit a URL path
+    (``validate_owner_alias_path``)."""
     if alias is None:
         return None
     check_text(alias, "owner_alias", MAX_ALIAS_CHARS)
     if _has_hidden_chars(alias):
         raise InvalidInput("owner_alias must not contain control or zero-width characters")
+    return alias
+
+
+def validate_owner_alias_path(alias: str) -> str:
+    """A new owner alias must fit a URL path, because offboarding addresses it there (ADR 0206).
+    An alias already stored is never held to this."""
+    if alias.startswith("/") or {".", ".."} & set(alias.split("/")):
+        raise InvalidInput(
+            "owner_alias must not start with '/' or contain a '.' or '..' segment "
+            "(the admin panel could not offboard it)"
+        )
     return alias
 
 

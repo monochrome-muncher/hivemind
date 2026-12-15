@@ -1512,8 +1512,11 @@ curl -s -X POST -H "X-API-Key: $ADMIN_KEY" -H "Content-Type: application/json" \
   (`agent.retire`, `agent.revoke`), one set per agent, each with
   `offboarded_owner` in its detail. Filter the audit log by action and look
   for it.
-- **An alias with a slash** cannot be addressed by this route. Retire or
-  revoke that owner's agents one by one (section 12).
+- **An odd alias.** A new alias cannot start with `/` or have a `.` or
+  `..` segment (`422`, ADR 0206), because this route could not reach it. An
+  older agent that has one: change its owner alias (`PATCH
+  /v1/admin/agents/{name}` or the panel's owner change) to a usable one,
+  then offboard.
 
 ## 18. Steering a fleet with a phase
 
