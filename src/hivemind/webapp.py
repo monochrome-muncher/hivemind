@@ -14,8 +14,10 @@ import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from http.cookiejar import Cookie, CookieJar, DefaultCookiePolicy
 from pathlib import Path
 from urllib.parse import quote, urlsplit
+from urllib.request import Request as UrllibRequest
 
 import httpx
 from starlette.applications import Starlette
@@ -42,6 +44,11 @@ _RELAYED_RESPONSE_HEADERS = (
     "x-hivemind-degraded",
     "x-hivemind-recency",
 )
+# httpx sends only ASCII header values; a key is visible ASCII, without spaces. The shared
+# browser client sends an empty X-API-Key when signed out, which counts as no key.
+_API_KEY = re.compile(r"[\x21-\x7e]+")
+_TEXT_HEADERS = ("content-type", "accept")
+_HEADER_TEXT = re.compile(r"[\x20-\x7e]*")
 # The allowlisted calls the API answers without a key (SPEC §5.1, ADR 0188).
 _PUBLIC_PATHS = frozenset({"health", "portal/register"})
 _STATE_CHANGING_METHODS = frozenset({"POST", "PATCH", "PUT", "DELETE"})
@@ -63,6 +70,16 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cross-Origin-Opener-Policy": "same-origin",
 }
+
+
+class _NoCookies(DefaultCookiePolicy):
+    """Stores no cookie and sends none: one upstream ``Set-Cookie`` must never reach another user."""
+
+    def set_ok(self, cookie: Cookie, request: UrllibRequest) -> bool:
+        return False
+
+    def return_ok(self, cookie: Cookie, request: UrllibRequest) -> bool:
+        return False
 
 
 def allowlist(pairs: Iterable[tuple[str, str]]) -> Allowlist:
@@ -155,7 +172,13 @@ def create_proxy_app(
     base = api_url.rstrip("/")
     if not base:
         raise ValueError(f"{api_url_setting} is required")
-    client = httpx.AsyncClient(base_url=base, verify=verify, transport=transport, timeout=timeout)
+    client = httpx.AsyncClient(
+        base_url=base,
+        verify=verify,
+        transport=transport,
+        timeout=timeout,
+        cookies=CookieJar(policy=_NoCookies()),
+    )
     hosts = parse_allowed_hosts(allowed_hosts, setting=allowed_hosts_setting)
     proxy = _ApiProxy(client, allowed, refusal=f"{name} does not forward this call")
     middleware = [Middleware(SecurityHeaders), Middleware(StaticCacheHeaders)]
@@ -237,8 +260,13 @@ class _ApiProxy:
             return _error(403, "cross_site_request", "cross-site requests are not accepted")
         # The API's pre-auth guard (ADR 0040) applies here too: otherwise any body would be
         # buffered, with no key at all, before the API could refuse it.
-        if path not in _PUBLIC_PATHS and "x-api-key" not in request.headers:
+        api_key = request.headers.get("x-api-key") or None
+        if (api_key is None and path not in _PUBLIC_PATHS) or (
+            api_key is not None and not _API_KEY.fullmatch(api_key)
+        ):
             return _error(401, "missing_api_key", "the X-API-Key header is required")
+        if not all(_HEADER_TEXT.fullmatch(request.headers.get(name, "")) for name in _TEXT_HEADERS):
+            return _error(400, "invalid_header", "a Content-Type or Accept header is not ASCII")
         body = await _read_body(request, MAX_REQUEST_BODY_BYTES)
         if body is None:
             return _error(
@@ -271,7 +299,7 @@ def _upstream_path(path: str) -> str | None:
 
 
 def _picked(headers: Mapping[str, str], names: Iterable[str]) -> dict[str, str]:
-    return {name: value for name in names if (value := headers.get(name)) is not None}
+    return {name: headers[name] for name in names if headers.get(name)}
 
 
 def _relay(upstream: httpx.Response) -> Response:
