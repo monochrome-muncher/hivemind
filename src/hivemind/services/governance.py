@@ -55,6 +55,11 @@ def _required_reason(reason: str) -> str:
     return reason.strip()
 
 
+def _gated_fleet(entry: Entry, via: str | None) -> str | None:
+    """The fleet the portal's fleet gate checked, for the store to re-check; none otherwise."""
+    return entry.fleet_id if via == FLEET_VIA else None
+
+
 def _required_at(at: datetime | None) -> datetime:
     if at is None:
         raise InvalidInput("at is required: the time of the dismissal being undone")
@@ -298,9 +303,13 @@ class GovernanceService:
             )
         _, stale, wrong = await self._store.feedback_counts(entry.id)
         try:
-            dismissal = await self._store.dismiss_flags(entry.id, reason)
+            dismissal = await self._store.dismiss_flags(
+                entry.id, reason, fleet_id=_gated_fleet(entry, via)
+            )
         except UnknownEntry as exc:
             raise EntryNotFound(f"unknown entry: {entry.id}") from exc
+        except EntryNotActiveConflict as exc:  # a withdrawal or move won the race
+            raise EntryNotActive(str(exc)) from exc
         self._changed()
         detail: dict[str, str | int] = {
             "author": entry.author,
@@ -353,7 +362,12 @@ class GovernanceService:
             raise EntryNotActive(
                 f"entry {entry.id} is {entry.state.value}; only an active memory has flags to put back"
             )
-        removed = await self._store.undo_flag_dismissal(entry.id, at)
+        try:
+            removed = await self._store.undo_flag_dismissal(
+                entry.id, at, fleet_id=_gated_fleet(entry, via)
+            )
+        except EntryNotActiveConflict as exc:  # a withdrawal or move won the race
+            raise EntryNotActive(str(exc)) from exc
         if removed is None:
             raise FlagDismissalChanged("the memory has no dismissal from that time; reload it")
         self._changed()

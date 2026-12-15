@@ -449,7 +449,7 @@ class _GoneAtTheWrite(MemoryStore):
     async def redact_entry(self, entry_id: str):  # type: ignore[no-untyped-def]
         raise UnknownEntry(entry_id)
 
-    async def dismiss_flags(self, entry_id: str, reason: str, at=None):  # type: ignore[no-untyped-def]
+    async def dismiss_flags(self, entry_id: str, reason: str, at=None, fleet_id=None):  # type: ignore[no-untyped-def]
         raise UnknownEntry(entry_id)
 
 

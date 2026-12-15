@@ -133,21 +133,30 @@ class FeedbackPort(Protocol):
         ...
 
     async def dismiss_flags(
-        self, entry_id: str, reason: str, at: datetime | None = None
+        self,
+        entry_id: str,
+        reason: str,
+        at: datetime | None = None,
+        fleet_id: str | None = None,
     ) -> FlagDismissal:
         """Record that the flags on ``entry_id`` filed at or before ``at`` (default: the store's
         clock, the one feedback is stamped with) are dismissed (ADR 0193), replacing an earlier
-        dismissal; the verdict rows are not touched. Raises ``UnknownEntry``
-        for an id naming no entry."""
+        dismissal; the verdict rows are not touched. Raises ``UnknownEntry`` for an id naming no
+        entry and ``EntryNotActiveConflict`` when the entry is not active (withdrawn, superseded
+        or redacted since the caller's check) or, given ``fleet_id``, no longer a ``fleet`` memory
+        of that fleet (a move to self or to another fleet); nothing is written then."""
         ...
 
     async def get_flag_dismissal(self, entry_id: str) -> FlagDismissal | None:
         """The entry's latest dismissal, or ``None`` (also for a malformed id)."""
         ...
 
-    async def undo_flag_dismissal(self, entry_id: str, at: datetime) -> FlagDismissal | None:
+    async def undo_flag_dismissal(
+        self, entry_id: str, at: datetime, fleet_id: str | None = None
+    ) -> FlagDismissal | None:
         """Remove the entry's dismissal if it was made at ``at``, the one the caller saw, so a newer
         dismissal is never undone by a stale click; the flags it covered stand again. Returns the
         removed dismissal, or ``None`` when there is none, it was made at another time or the id is
-        malformed."""
+        unknown or malformed. ``EntryNotActiveConflict`` as for ``dismiss_flags``, ``fleet_id``
+        included; the dismissal is then left in place."""
         ...

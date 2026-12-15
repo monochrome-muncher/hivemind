@@ -193,3 +193,23 @@ async def test_a_fleet_mates_private_note_stays_unknown(
     entry_id, at = await _kept(store, "dev", scope="self", fleet_id=None)
     with pytest.raises(EntryNotFound):
         await governance.undo_flag_dismissal_from_portal(LEAD, entry_id, "no", at)
+
+
+class _MovesToSelfBeforeTheUndo(MemoryStore):
+    """The author narrows the memory between the service's check and the store step."""
+
+    async def undo_flag_dismissal(self, entry_id, *args, **kwargs):  # type: ignore[no-untyped-def]
+        await self.move_entry_to_self(entry_id)
+        return await super().undo_flag_dismissal(entry_id, *args, **kwargs)
+
+
+async def test_a_memory_moved_to_self_during_a_fleet_undo_keeps_its_dismissal_and_audits_nothing(
+    clock: FixedClock,
+) -> None:
+    racing = _MovesToSelfBeforeTheUndo(clock)
+    governance = GovernanceService(racing, PinService(racing), clock)
+    entry_id, at = await _kept(racing, "dev")
+    with pytest.raises(EntryNotActive):
+        await governance.undo_flag_dismissal_from_portal(LEAD, entry_id, "flag was right", at)
+    assert await racing.get_flag_dismissal(entry_id) is not None
+    assert await _undos(racing) == []

@@ -7,7 +7,15 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 
 import pytest
-from tests.integration.store_contract.helpers import NO_SUCH_ID, T0, Adapter, _vis, write
+from tests.integration.store_contract.helpers import (
+    NO_SUCH_ID,
+    T0,
+    Adapter,
+    _fleet_entry,
+    _two_fleets,
+    _vis,
+    write,
+)
 
 from hivemind.domain.access import TrustLevel, Visibility
 from hivemind.domain.entry import Entry, EntryFilters, EntryState, Kind
@@ -21,7 +29,7 @@ from hivemind.domain.feedback import (
     is_contested,
 )
 from hivemind.domain.health import FleetHealth
-from hivemind.ports import UnknownEntry
+from hivemind.ports import EntryNotActiveConflict, UnknownEntry
 
 # -- feedback (SPEC §4.2, ADRs 0051, 0059) ---------------------------------------------
 
@@ -765,3 +773,79 @@ async def test_contested_inputs_are_the_counts_after_exclusions(adapter: Adapter
     await store.activate_agent("Scout", trust_level=TrustLevel.LURKER, home_fleet_id=fleet.id)
     await store.revoke_agent("Scout")
     assert not is_contested(*(await store.feedback_signals([entry.id]))[entry.id].counts)
+
+
+# -- Keep it re-checks the memory at the write (ADRs 0201, 0205) ----------------------------
+
+
+async def test_keeping_a_fleet_memory_moved_to_self_is_refused(adapter: Adapter) -> None:
+    store = adapter.store
+    fleet = (await store.create_fleet("blue")).id
+    entry = await _fleet_entry(adapter, "made private since the check", fleet)
+    await store.move_entry_to_self(entry.id)
+    with pytest.raises(EntryNotActiveConflict):
+        await store.dismiss_flags(entry.id, "it holds", fleet_id=fleet)
+    assert await store.get_flag_dismissal(entry.id) is None
+
+
+async def test_keeping_a_memory_filed_in_another_fleet_is_refused(adapter: Adapter) -> None:
+    store = adapter.store
+    fleet, other = await _two_fleets(adapter)
+    entry = await _fleet_entry(adapter, "re-filed since the check", other)
+    with pytest.raises(EntryNotActiveConflict):
+        await store.dismiss_flags(entry.id, "it holds", fleet_id=fleet)
+    assert await store.get_flag_dismissal(entry.id) is None
+
+
+async def test_keeping_a_withdrawn_memory_is_refused_and_leaves_no_reason(
+    adapter: Adapter,
+) -> None:
+    store = adapter.store
+    entry = await write(adapter, "withdrawn since the check", author="bob")
+    await store.withdraw_entry(entry.id, "gone", by_user="u1")
+    with pytest.raises(EntryNotActiveConflict):
+        await store.dismiss_flags(entry.id, "it holds")
+    assert await store.get_flag_dismissal(entry.id) is None
+
+
+async def test_keeping_a_fleet_memory_still_in_the_fleet_lands(adapter: Adapter) -> None:
+    store = adapter.store
+    fleet = (await store.create_fleet("blue")).id
+    entry = await _fleet_entry(adapter, "still a fleet memory", fleet)
+    dismissal = await store.dismiss_flags(entry.id, "it holds", fleet_id=fleet)
+    assert await store.get_flag_dismissal(entry.id) == dismissal
+
+
+async def test_undoing_a_dismissal_of_a_memory_moved_to_self_is_refused(
+    adapter: Adapter,
+) -> None:
+    store = adapter.store
+    fleet = (await store.create_fleet("blue")).id
+    entry = await _fleet_entry(adapter, "made private since the check", fleet)
+    dismissal = await store.dismiss_flags(entry.id, "it holds", fleet_id=fleet)
+    await store.move_entry_to_self(entry.id)
+    with pytest.raises(EntryNotActiveConflict):
+        await store.undo_flag_dismissal(entry.id, dismissal.dismissed_at, fleet_id=fleet)
+    assert await store.get_flag_dismissal(entry.id) == dismissal
+
+
+async def test_undoing_a_dismissal_of_a_withdrawn_memory_is_refused(adapter: Adapter) -> None:
+    store = adapter.store
+    entry = await write(adapter, "withdrawn since the check", author="bob")
+    dismissal = await store.dismiss_flags(entry.id, "it holds")
+    await store.withdraw_entry(entry.id, "gone", by_user="u1")
+    with pytest.raises(EntryNotActiveConflict):
+        await store.undo_flag_dismissal(entry.id, dismissal.dismissed_at)
+    assert await store.get_flag_dismissal(entry.id) == dismissal
+
+
+async def test_undoing_a_dismissal_of_a_memory_filed_in_another_fleet_is_refused(
+    adapter: Adapter,
+) -> None:
+    store = adapter.store
+    fleet, other = await _two_fleets(adapter)
+    entry = await _fleet_entry(adapter, "re-filed since the check", other)
+    dismissal = await store.dismiss_flags(entry.id, "it holds")
+    with pytest.raises(EntryNotActiveConflict):
+        await store.undo_flag_dismissal(entry.id, dismissal.dismissed_at, fleet_id=fleet)
+    assert await store.get_flag_dismissal(entry.id) == dismissal
