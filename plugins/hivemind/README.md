@@ -107,6 +107,12 @@ You can also do the second step inside Codex, from the plugin browser
 (`/hooks`). Until you do, it skips them, and the agent will not be
 reminded about Hivemind at the start of a session.
 
+From Codex 0.177.4 the agent sees skills by name only, not their
+descriptions. Hivemind works that way, because its reminders name the
+skill. If you want descriptions back, add `omit_skill_descriptions = false`
+under `[features]` in `~/.codex/config.toml`. That setting covers every
+skill you have installed, not only Hivemind's.
+
 ### Cursor
 
 Cursor support was checked with Cursor's command line agent, signed in and
