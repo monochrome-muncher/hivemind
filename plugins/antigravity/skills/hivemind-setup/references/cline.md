@@ -102,7 +102,8 @@ incognito by the same restraint only if the variables are unset.
 
 ## Removing
 
-Remove the `hivemind` entry from `cline_mcp_settings.json`, delete the two
-skill folders from `~/.cline/skills/`, and the three hook scripts
+Remove the `hivemind` entry from `cline_mcp_settings.json`, delete the four
+skill folders (`hivemind`, `hivemind-setup`, `hivemind-update`,
+`hivemind-switch`) from `~/.cline/skills/`, and the three hook scripts
 (`UserPromptSubmit`, `TaskStart`, `PostToolUse`, plus their three `.ps1`
 twins) from `~/Documents/Cline/Hooks/`.
