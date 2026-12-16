@@ -1015,40 +1015,90 @@ The agent reads these hints itself; there is nothing to set up.
 
 First uninstall the plugin, in a terminal:
 
-- **Claude Code**: `claude plugin uninstall hivemind@hivemind`
-- **Codex**: `codex plugin remove hivemind@hivemind`, then delete the
-  `mcp_servers.hivemind` section from `~/.codex/config.toml`.
+- **Claude Code**: `claude plugin uninstall hivemind@hivemind`, then
+  `claude plugin marketplace remove hivemind`. The uninstall leaves the
+  marketplace behind: its clone in `~/.claude/plugins/marketplaces/hivemind`,
+  its entry in `~/.claude/plugins/known_marketplaces.json` and
+  `extraKnownMarketplaces.hivemind` in `~/.claude/settings.json`. The second
+  command removes all three. An empty `~/.claude/plugins/cache/hivemind`
+  folder stays; delete it if you like.
+- **Codex**: `codex plugin remove hivemind@hivemind`, then
+  `codex plugin marketplace remove hivemind`. The second command removes
+  `[marketplaces.hivemind]` from `~/.codex/config.toml` and the clone in
+  `~/.codex/.tmp/marketplaces/hivemind`. Delete the `mcp_servers.hivemind`
+  section and the two hook trust tables,
+  `[hooks.state."hivemind@hivemind:hooks/hooks.json:session_start:0:0"]` and
+  `[hooks.state."hivemind@hivemind:hooks/hooks.json:stop:0:0"]`, from
+  `~/.codex/config.toml` by hand. The empty `~/.codex/plugins/cache/hivemind`
+  folder stays.
 - **DeepSeek Harness**:
   `dsh plugin --profile <name> remove hivemind-agent-plugin` (or
-  `hivemind-dsh-plugin` if you installed it before 2.0.1).
+  `hivemind-dsh-plugin` if you installed it before 2.0.1). pnpm keeps copies
+  of the repository under `~/.local/share/pnpm/store/v10/` (folders that start
+  with `git+` and contain `hivemind`, and clones under `tmp/`). You can delete
+  them.
 - **Gemini CLI**: `gemini extensions uninstall hivemind`. If you set it up
   by hand, delete the Hivemind skill folders from `~/.gemini/skills/`, and
   `mcpServers.hivemind` and the Hivemind hooks from
   `~/.gemini/settings.json`.
 - **Antigravity**: `agy plugin uninstall hivemind`. This also deletes the
-  stored address and key.
+  stored address and key. It leaves
+  `~/.gemini/antigravity-cli/mcp/hivemind_hivemind/` (tool schemas and the
+  server's instructions text) and
+  `~/.gemini/antigravity-cli/plugin_data/hivemind/`. You can delete both.
 - **GitHub Copilot CLI**: `copilot plugin uninstall hivemind@hivemind`,
-  then `copilot mcp remove hivemind`.
+  then `copilot mcp remove hivemind` and
+  `copilot plugin marketplace remove hivemind`. The last one removes
+  `extraKnownMarketplaces.hivemind` from `~/.copilot/settings.json`. An
+  `enabledPlugins."hivemind@hivemind": false` entry and empty folders under
+  `~/.copilot/plugin-data/hivemind/` stay. They are harmless.
 - **Cursor**: delete the `hivemind` link and the `.hivemind-src` clone
   from `~/.cursor/plugins/local/`, the `hivemind` entry from
   `~/.cursor/mcp.json`, the rule `~/.cursor/rules/hivemind.mdc`, the
   stop hook that runs `hivemind-stop.sh` in `~/.cursor/hooks.json` and
-  the script `~/.cursor/hooks/hivemind-stop.sh`.
+  the script `~/.cursor/hooks/hivemind-stop.sh`. If you added the plugin
+  through `~/.cursor/plugins/local-marketplaces.json`, also delete the
+  `hivemind` entry from that file, and `~/.cursor/plugins/cache/hivemind/` if
+  you like. Until you do, the plugin keeps loading, and so does its own MCP
+  server (Cursor names it `plugin-hivemind-hivemind`, and
+  `cursor-agent mcp list` does not show it), which connects whenever
+  `HIVEMIND_MCP_URL` and `HIVEMIND_API_KEY` are exported.
 - **Junie**: in `/extensions`, uninstall hivemind from the Installed tab,
-  then delete the `hivemind` entry from `~/.junie/mcp/mcp.json`.
+  then delete the `hivemind` entry from `~/.junie/mcp/mcp.json`. The
+  marketplace stays: its entry in `~/.junie/extensions/marketplaces.json` and a
+  clone of the whole repository under `~/.junie/extensions/marketplaces/`.
+  In a Junie session, `/extensions marketplace remove <name>` removes both.
+  Use the name you added it as, for example
+  `github-monochrome-muncher-hivemind`; `/extensions marketplace list` shows
+  it.
 - **Hermes**: `hermes plugins remove hivemind`, then delete the
-  `hivemind` entry from `~/.hermes/config.yaml`.
+  `hivemind` entry from `~/.hermes/config.yaml`, then `hermes gateway stop`.
+  A running gateway keeps serving the removed plugin (its Hivemind section and
+  skill names) until it stops. Older copies of `config.yaml` in
+  `~/.hermes/backups/config/` still hold the entry (with `${...}`
+  references, not the key).
 - **OpenCode**: remove the entry from the `plugin` list. On v2,
-  `opencode plugin remove <package>` does it. v1 has no remove command,
-  so edit the config file.
+  `opencode plugin remove <package>` does it. Give the specifier exactly as
+  configured, for example
+  `git+https://github.com/monochrome-muncher/hivemind.git#v2.41.0` after a
+  tag bump. v1 has no remove command, so edit the config file. Cached
+  copies stay and can be deleted: on v1
+  `~/.cache/opencode/packages/git+...hivemind.git#<tag>` (one folder for
+  every tag you ever installed, never pruned), on v2
+  `~/.cache/opencode/npm/git-hivemind-*/`.
 - **KiloCode**: remove the entry from the `plugin` list in
-  `kilo.jsonc` (edit the file).
+  `kilo.jsonc` (edit the file). The cached copy stays; delete
+  `~/.cache/kilo/packages/git/git_*_hivemind-*` and its `.json`.
 - **Cline**: remove the `hivemind` entry from
   `~/.cline/data/settings/cline_mcp_settings.json`, delete the Hivemind skill
   folders from `~/.cline/skills/`, and the hook scripts from
   `~/Documents/Cline/Hooks/`.
 - **Pi**: `pi remove <source>`, with the same source you installed from.
-- **Oh My Pi**: `omp plugin uninstall hivemind@hivemind`
+- **Oh My Pi**: `omp plugin uninstall hivemind@hivemind`, then
+  `omp plugin marketplace remove hivemind`. The uninstall leaves the
+  marketplace record in `~/.omp/marketplaces.json` and a full clone of the
+  repository in `~/.omp/plugins/cache/marketplaces/hivemind/`. The second
+  command removes both.
 - **Any other agent**: delete the skill folders you copied.
 
 Then delete the block between `<!-- hivemind:begin -->` and
