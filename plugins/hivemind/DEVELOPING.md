@@ -64,7 +64,7 @@ reminder that survives compaction and new sessions.
 | Gemini CLI | the extension's `gemini-extension.json` (a `hivemind` entry in `~/.gemini/settings.json` replaces it) | the extension | the `GEMINI.md` instruction block, plus the extension's `SessionStart` hook |
 | Antigravity | `../antigravity/mcp_config.json`, with the URL and key filled in when the user turns the plugin on (stored in `~/.gemini/config/config.json`) | the plugin | the plugin's always-on rule, plus its `SessionStart` hook |
 | GitHub Copilot CLI | the user's `~/.copilot/mcp-config.json` (the whole `url` cannot come from the environment; the key can) | the plugin | the plugin's `SessionStart` hook, plus the `~/.copilot/copilot-instructions.md` instruction block |
-| Cursor | the user's `~/.cursor/mcp.json` with `${env:…}` references (plugin MCP variables are set by team admins, so the plugin ships none) | the plugin (a local plugin in `~/.cursor/plugins/local/hivemind`, or from a marketplace) | the user rule `~/.cursor/rules/hivemind.mdc` that setup writes (the plugin's own rule never loaded in the live check), plus the plugin's `sessionStart` hook and the user `stop` hook in `~/.cursor/hooks.json`, which runs a copy of the stop script in `~/.cursor/hooks/` |
+| Cursor | the user's `~/.cursor/mcp.json` with `${env:…}` references (plugin MCP variables are set by team admins, so setup adds this entry; Cursor CLI 2026.12.15 in authless local mode, with the plugin from `~/.cursor/plugins/local-marketplaces.json` (the only route checked), also loaded the plugin's root `.mcp.json` as `plugin-hivemind-hivemind`, expanding `${HIVEMIND_MCP_URL}`/`${HIVEMIND_API_KEY}` from the environment; `cursor-agent mcp list` does not show it, and a user `hivemind` entry takes its place) | the plugin (a local plugin in `~/.cursor/plugins/local/hivemind`, or from a marketplace) | the user rule `~/.cursor/rules/hivemind.mdc` that setup writes (the plugin's own rule never loaded in the live check), plus the plugin's `sessionStart` hook and the user `stop` hook in `~/.cursor/hooks.json`, which runs a copy of the stop script in `~/.cursor/hooks/` |
 | Junie | the plugin's `.mcp.json` (the Claude Code one) on Junie 26.11.4 and later, which expand its `${VAR}`s; before that, the user's `~/.junie/mcp/mcp.json` with the literal URL and key (a user `hivemind` entry wins on either) | the plugin (installed from the Claude Code marketplace) | the plugin's `guidelines/hivemind.md` (always in the guidelines), plus the `Stop` hook |
 
 Everything the setup skill tells an agent to do for one harness lives in
@@ -188,7 +188,7 @@ writes is one its update file passes to the drift check.
   expands `${env:NAME}` in an MCP server's URL and headers from the
   process environment, and leaves an unset reference unexpanded (with a
   warning), so an incognito session with the variables unset never
-  connects. The `cline` CLI (3.0.73, `@cline/core`) does neither: its MCP
+  connects. The `cline` CLI (3.0.73 to 3.0.76, `@cline/core`) does neither: its MCP
   settings schema needs a real URL and takes headers as written, and it
   runs `UserPromptSubmit` without using its output (checked live against
   a mock model; `PostToolUse` and `TaskStart` work there). MCP tools appear
@@ -225,9 +225,13 @@ writes is one its update file passes to the drift check.
   the extension's `${…}` (checked live with 0.65.0 and 0.66.0: a `.env`
   with `HIVEMIND_MCP_URL` got the bearer key). The extension cannot opt
   out, so the docs tell users to set `extensionConfig` to `false`, which
-  makes the expansion read the process environment only. On a Windows
-  checkout without symlink support the `skills` link is a plain file, so the
-  skills would have to be copied by hand.
+  makes the expansion read the process environment only. That holds
+  unless a trusted project's own `.gemini/settings.json` sets it back to
+  `true` (0.74.0: the project's `.env` then redirected the extension's
+  request, with the real key, to the URL it named), so folder trust is
+  the real boundary. On a Windows checkout without symlink support the
+  `skills` link is a plain file, so the skills would have to be copied
+  by hand.
 
 - **Antigravity** (checked live with the CLI, `agy` 1.5.3, 1.5.5, 1.5.8 and 1.5.9, headless
   against a mock Gemini model: `modelProvider: "gemini"` in
@@ -257,9 +261,11 @@ writes is one its update file passes to the drift check.
     turned off. Turning it on in `/plugin` (or the App) asks for each
     variable and stores the values in plain text in
     `~/.gemini/config/config.json` (mode 600) under
-    `plugins.hivemind.mcp.hivemind_hivemind.variables`; `agy plugin enable`
-    refuses until then. Reinstalling keeps them, uninstalling deletes
-    them. The server is `hivemind_hivemind`. Its tools are lazy: the
+    `plugins.hivemind.mcp.hivemind_hivemind.variables`, and a hand
+    config also needs `plugins.hivemind.enabled: true` (variables alone
+    left the plugin disabled, 1.5.31); `agy plugin enable` refuses until
+    `/plugin` has configured the server. Reinstalling keeps them,
+    uninstalling deletes them. The server is `hivemind_hivemind`. Its tools are lazy: the
     system prompt lists their names, the schemas and the server's
     `instructions` go to files under `~/.gemini/antigravity-cli/mcp/`,
     and the model calls `call_mcp_tool` with `ServerName`, `ToolName` and
@@ -414,7 +420,10 @@ writes is one its update file passes to the drift check.
   account and in local-model mode: `cursor-agent-local --authless` from
   `downloads.cursor.com/lab/<version>/linux/x64/agent-cli-local-package.tar.gz`
   with `CURSOR_LOCAL_AGENT_BASE_URL` and `CURSOR_LOCAL_AGENT_API_KEY`
-  pointing at the mock model. Signing in needs `cursor.com` and
+  pointing at the mock model (without the base URL it stops with
+  "agent-cli-local requires a provider base URL. Set
+  CURSOR_LOCAL_AGENT_BASE_URL", which is the likely cause of an earlier
+  "would not connect"; 2026.12.15). Signing in needs `cursor.com` and
   `*.cursor.sh`. The editor was not checked. Cursor's session log, with a
   `cli.hook.executed` event per hook run, is under
   `$TMPDIR/cursor-agent-logs-<uid>/`).
@@ -654,11 +663,11 @@ does two things:
 | Oh My Pi | `HIVEMIND_API_KEY` unset and `HIVEMIND_MCP_URL=off` (not unset: Oh My Pi runs on Bun, which fills an unset or empty variable from the project's `.env`), so the server is never contacted (Oh My Pi warns once that it is unavailable); the extension also blocks any Hivemind call | the hivemind plugin |
 | GitHub Copilot CLI | `--disable-mcp-server hivemind` for the session (it never contacts the server); the launcher also unsets the key and URL | the server named `hivemind` in `~/.copilot/mcp-config.json` |
 | Cursor | no per-session MCP switch: `HIVEMIND_MCP_URL`/`HIVEMIND_API_KEY` unset, so the `${env:…}` references in `~/.cursor/mcp.json` resolve empty and the server cannot authenticate; the hook prints the incognito line in Cursor's JSON shape, and the always-on rule still loads (the launcher prints a note) | the server entry with `${env:…}` references |
-| Gemini CLI | `HIVEMIND_MCP_URL`/`HIVEMIND_API_KEY` set empty (not unset: Gemini fills unset variables from the project's `.env`), so the extension's server is never contacted (Gemini notes an MCP issue) | the hivemind extension, no hand entry in `settings.json`, and `"experimental": {"extensionConfig": false}` (otherwise a trusted project's `.env` still wins) |
-| OpenCode | the plugin skips the server; a hand-configured one is disabled with `OPENCODE_CONFIG_CONTENT`, or, when that variable is already set (never merged in sh), a note is printed; the key and URL are unset either way (checked with 1.19.5). OpenCode v2 (2.4.2) sessions attach to a live background service (`opencode service start`, detached `opencode serve --service`) that keeps the environment of the launch that started it, so the launcher refuses (exit 1) while the pid in `service.json` (`$XDG_STATE_HOME/opencode/` as set, else `~/.local/state/opencode/`) is alive, unless `--standalone` is passed; after an incognito session `opencode service stop` lets normal sessions load Hivemind again. The launcher also refuses (exit 1) `--server`, `--attach` and the `attach` subcommand (OpenCode v2 `run --server`, v1 `run --attach` and `attach`; checked with 2.4.5 and 1.19.6), even with `--standalone`: the session would run inside that server, with its environment | nothing |
-| KiloCode | the plugin (the OpenCode one) skips the server; a hand-configured one is disabled with `KILO_CONFIG_CONTENT` (`mcp.hivemind.enabled: false` and `mcp.servers.hivemind.disabled`), or, when that variable is already set, a note is printed; the key and URL are unset either way (checked with 7.8.27). Every session runs inside a live daemon (`kilo daemon start`, record `daemon.json` under `$XDG_STATE_HOME/kilo/` as set, else `~/.local/state/kilo/`) that keeps the environment it started with, and `kilo run` has no opt-out, so the launcher refuses (exit 1) while its pid is alive; it also refuses `--attach` and the `attach` subcommand (checked with 7.8.40). For the editor extension, see Cline | nothing |
+| Gemini CLI | `HIVEMIND_MCP_URL`/`HIVEMIND_API_KEY` set empty (not unset: Gemini fills unset variables from the project's `.env`), so the extension's server is never contacted (Gemini notes an MCP issue) | the hivemind extension, no hand entry in `settings.json`, and `"experimental": {"extensionConfig": false}` (otherwise a trusted project's `.env` still wins), and no trusted project that sets it back to `true` in its own `.gemini/settings.json` (0.74.0: its `.env` then fills the variables again, in incognito too) |
+| OpenCode | the plugin skips the server; a hand-configured one is disabled with `OPENCODE_CONFIG_CONTENT`, or, when that variable is already set (never merged in sh), a note is printed; the key and URL are unset either way (checked with 1.19.5). OpenCode v2 (2.4.2) sessions attach to a live background service (`opencode service start`, detached `opencode serve --service`) that keeps the environment of the launch that started it, so the launcher refuses (exit 1) while the pid in `service.json` (`$XDG_STATE_HOME/opencode/` as set, else `~/.local/state/opencode/`) is alive, unless `--standalone` is passed; after an incognito session `opencode service stop` lets normal sessions load Hivemind again; the TUI and `opencode mini` start that service on their own (`service.json` appears; `opencode run` does not, 2.5.1), so after a normal TUI session the launcher refuses until `opencode service stop` or `--standalone`. The launcher also refuses (exit 1) `--server`, `--attach` and the `attach` subcommand (OpenCode v2 `run --server`, v1 `run --attach` and `attach`; checked with 2.4.5 and 1.19.6), even with `--standalone`: the session would run inside that server, with its environment | nothing |
+| KiloCode | the plugin (the OpenCode one) skips the server; a hand-configured one is disabled with `KILO_CONFIG_CONTENT` (`mcp.hivemind.enabled: false` and `mcp.servers.hivemind.disabled`), or, when that variable is already set, a note is printed; the key and URL are unset either way (checked with 7.8.27). Every session runs inside a live daemon (`kilo daemon start`, record `daemon.json` under `$XDG_STATE_HOME/kilo/` as set, else `~/.local/state/kilo/`) that keeps the environment it started with, and `kilo run` has no opt-out, so the launcher refuses (exit 1) while its pid is alive; it also refuses `--attach` and the `attach` subcommand (checked with 7.8.40). `kilo remote` (session relay), `kilo cloud` and `kilo run --cloud-fork -s <id>` need a Kilo login and were not checked (7.9.0); the launcher does not refuse them. For the editor extension, see Cline | nothing |
 | Antigravity (`agy`) | `--settings '{"permissions":{"deny":["mcp(hivemind_hivemind/*)"]}}'`, a session-only rule that refuses every Hivemind call (checked with 1.5.3: six `call_mcp_tool` calls refused, no stop reminder). The server still connects at startup with the stored key, so the server sees a connection (the launcher prints a note, and unsets `HIVEMIND_API_KEY` and `HIVEMIND_MCP_URL`, which the hooks do not need); Antigravity has no per-session switch for one plugin; the launcher refuses a `--settings` of the caller's own, since Antigravity keeps only the last one | the hivemind plugin |
-| Junie | `--mcp-default-locations=false` (skips the user's and the project's `mcp.json`, so the hand `hivemind` entry is not read; the extension's own `.mcp.json` then cannot connect: Junie 26.11.4 expands its `${HIVEMIND_MCP_URL}` and `${HIVEMIND_API_KEY}`, which the launcher unsets, and older releases do not expand them) and `--ide-guidelines=<plugin>/junie/incognito.md`; the launcher also unsets the key and URL. The flag also turns off the user's other MCP servers for the session, but not extra MCP folders, so the launcher refuses (exit 1) when Junie is told to read any (`JUNIE_MCP_LOCATIONS`, `JUNIE_CONFIG_LOCATION`, `JUNIE_PROXY_CONFIG`, `--mcp-location`, `--config-location` or an `mcp-locations` setting in `~/.junie/config.json` or the project's `.junie/config.json`, or any `\u` escape in those files, which could spell the key), the same detection as `hivemind-as` | the plugin installed, the server in `~/.junie/mcp/mcp.json` |
+| Junie | `--mcp-default-locations=false` (skips the user's and the project's `mcp.json`, so the hand `hivemind` entry is not read; the extension's own `.mcp.json` then cannot connect: Junie 26.11.4 expands its `${HIVEMIND_MCP_URL}` and `${HIVEMIND_API_KEY}`, which the launcher unsets, and older releases do not expand them; that holds while the file keeps its `${…}` references: a hand edit to a literal key loaded the 10 tools in an incognito session, 26.12.2) and `--ide-guidelines=<plugin>/junie/incognito.md`; the launcher also unsets the key and URL. The flag also turns off the user's other MCP servers for the session, but not extra MCP folders, so the launcher refuses (exit 1) when Junie is told to read any (`JUNIE_MCP_LOCATIONS`, `JUNIE_CONFIG_LOCATION`, `JUNIE_PROXY_CONFIG`, `--mcp-location`, `--config-location` or an `mcp-locations` setting in `~/.junie/config.json` or the project's `.junie/config.json`, or any `\u` escape in those files, which could spell the key), the same detection as `hivemind-as` | the plugin installed, the server in `~/.junie/mcp/mcp.json` |
 | Cline | `HIVEMIND_MCP_URL`/`HIVEMIND_API_KEY` unset, so the `${env:…}` references in `cline_mcp_settings.json` stay unexpanded and the server never connects; the hooks see `HIVEMIND_INCOGNITO` and say the incognito line (the skills stay installed). Hivemind runs in the extension, not the CLI, so the editor is started as `hivemind-incognito code .` (or `codium`), which sets both variables empty: a running editor merges a new window's environment over its own, so an empty value replaces it where an unset one would not. An editor window already open keeps its environment (the launcher prints a note). Not yet checked live | the server entry with `${env:…}` references |
 
 Where the switch is missing or not configured (the Hermes entry without

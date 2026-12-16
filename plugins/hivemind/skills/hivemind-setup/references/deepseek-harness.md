@@ -86,3 +86,9 @@ when `HIVEMIND_INCOGNITO` is set in the environment or in `~/.dsh/.env`.
 A project `.env` can never turn incognito off, and one that names
 `HIVEMIND_INCOGNITO` at all (even as `0`) makes the session incognito. The launcher also removes the key
 and URL from the session's environment.
+
+With the documented `~/.dsh/.env` setup, DSH reloads the URL from that
+file, so `HIVEMIND_MCP_URL` is visible again in an incognito session's
+shell (checked with DSH 0.3.0-rc.2). The key is not: DSH strips variables
+with `KEY` in the name from child processes. This is harmless, because
+the server row is off.

@@ -83,9 +83,10 @@ apply.)
   the user has **trusted them in `/hooks`** (until then they are listed as
   untrusted and skipped, in `codex exec` too): tell the user to do that
   after installing or updating the plugin. The trust covers the plugin's
-  files, so an update that changes them lists the hooks as modified and
-  skips them until they are trusted again (checked with Codex 0.166.0 and
-  0.172.0).
+  files, so an update that changes them lists the hooks as modified until
+  they are trusted again (checked with Codex 0.166.0 and 0.172.0); on
+  0.178.0 `codex exec` reports them as `SessionStart Failed` and `Stop
+  Failed` meanwhile.
   Codex expands `${CLAUDE_PLUGIN_ROOT}` in plugin hooks (checked with
   0.162.1); on a Codex older
   than 0.145 hooks also need `[features]` `codex_hooks = true` in

@@ -23,7 +23,11 @@ it as step 2 of the skill says.
 
 `hermes plugins update hivemind`: it installs the plugin again from the
 recorded address and prints the install scan; it ends with "Plugin
-hivemind updated" and the old and new commits.
+hivemind updated" and the old and new commits. Without a terminal the
+install scan blocks the update ("Use --force"), as it does the install
+(checked with Hermes v1.0.4): ask the user before using `--force`
+(`-f`), as for the install below. A running gateway keeps serving the
+old plugin until `hermes gateway stop`, so stop it too if one is up.
 
 A plugin installed at a pinned ref needs `hermes plugins install <source>
 --force --ref <commit-sha>` instead. The ref must be the full
@@ -39,7 +43,7 @@ git ls-remote <repo> 'refs/tags/<tag>' 'refs/tags/<tag>^{}'
 Hivemind a "caution" verdict and asks "Install anyway?" (without a
 terminal it stops and says to use `--force`): ask the user before using
 `--force`. A "dangerous" verdict cannot be overridden: stop and tell the
-user. Start a new session.
+user. Start a new session (after `hermes gateway stop`, if a gateway is running).
 
 ## Your copies
 

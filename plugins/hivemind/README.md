@@ -141,11 +141,13 @@ plugin's stop hook, so the setup in step 2 also adds a user rule
 (`~/.cursor/hooks.json`, running a copy of the stop script in
 `~/.cursor/hooks/`, so it keeps working wherever the plugin lives).
 
-The plugin brings the skills and a startup hook. It does not bring the
-connection: Cursor sets a plugin's MCP variables from a team admin's
-dashboard, so you add the MCP server once yourself (see
+The plugin brings the skills and a startup hook. Don't count on it for
+the connection, because Cursor sets a plugin's MCP variables from a team
+admin's dashboard: add the MCP server once yourself (see
 [Setting it up by hand](#setting-it-up-by-hand)), or let the setup in
-step 2 do it.
+step 2 do it. (Cursor CLI 2026.12.15 in local mode did also load the
+plugin's own server from the two environment variables; a `hivemind`
+entry in `~/.cursor/mcp.json` takes its place.)
 
 ### DeepSeek Harness
 
@@ -285,8 +287,9 @@ also brings the connection, built from the two variables in
 not fill in `${…}` variables in a server's address or header, so there
 you put the address and key in `~/.junie/mcp/mcp.json` once, or let the
 setup in step 2 do it. Checked with Junie CLI 26.9.7, 26.11.1 and 26.11.4
-(with a local copy of the repository; GitHub addresses are documented by
-Junie but were not tried).
+(with a local copy of the repository). GitHub addresses work too (26.12.2):
+`/extensions marketplace add https://github.com/monochrome-muncher/hivemind`,
+then `/extensions install hivemind@github-monochrome-muncher-hivemind`.
 The Junie plugin inside JetBrains IDEs and the JetBrains AI Assistant chat
 are not tested: see
 [the setup skill's Junie notes](skills/hivemind-setup/references/junie.md).
@@ -353,8 +356,9 @@ them in step 2, or do them by hand):
 1. Add Hivemind to `~/.cline/data/settings/cline_mcp_settings.json` with
    `${env:HIVEMIND_MCP_URL}` and `${env:HIVEMIND_API_KEY}` (Cline expands
    them from the environment; the key is never written into the file).
-   The `cline` CLI (3.0.73) does not expand them, so Hivemind stays off
-   there; see [the Cline setup notes](skills/hivemind-setup/references/cline.md).
+   The `cline` CLI (3.0.73 to 3.0.76) does not expand them, so Hivemind
+   stays off there; see
+   [the Cline setup notes](skills/hivemind-setup/references/cline.md).
 2. Copy the four skill folders from [`skills/`](skills/) to
    `~/.cline/skills/`.
 3. Copy the plugin's `cline/` hook scripts (`UserPromptSubmit`,
@@ -525,7 +529,10 @@ export HIVEMIND_API_KEY="hm_…"   # the org key at first, the agent key once ac
   In a trusted folder it also lets the project's own `.env` fill in the
   extension's variables, so a repository could send your key elsewhere.
   Turn that off with `"experimental": { "extensionConfig": false }` in
-  `~/.gemini/settings.json`.
+  `~/.gemini/settings.json`. A trusted project can turn it back on in its
+  own `.gemini/settings.json` (checked with 0.74.0: its `.env` then
+  redirected the extension's request, key included), so folder trust is
+  the real boundary.
 - **Antigravity**: not in the environment. You fill in the address and
   the key when you turn the plugin on, and change the key later in
   `/plugin` (expand hivemind, then "Configure MCP servers..."). Before you
@@ -727,7 +734,9 @@ How well it works depends on the agent:
   if `OPENCODE_CONFIG_CONTENT` / `KILO_CONFIG_CONTENT` is already set, it
   prints a note, and a server with the key written in a config file may
   still load. For Gemini CLI it holds with
-  `"experimental": { "extensionConfig": false }` set as described above.
+  `"experimental": { "extensionConfig": false }` set as described above,
+  as long as no trusted project turns it back on in its own
+  `.gemini/settings.json` (its `.env` would fill the variables again).
 - **Cline**: the tools aren't loaded as long as the connection uses the
   `${env:…}` references described above. The launcher unsets the two
   variables, so the references stay unexpanded and the server never
@@ -739,7 +748,9 @@ How well it works depends on the agent:
   incognito by restraint (the launcher says so).
 - **Codex**: the tools aren't loaded, as long as the connection is in
   `~/.codex/config.toml` (or the project's `.codex/config.toml`) as
-  described above.
+  described above. The launcher refuses `--remote`, because the
+  session would run on that app server, with the app server's key and
+  settings.
 - **GitHub Copilot CLI**: the tools aren't loaded, as long as the
   connection is the server named `hivemind` described above (the
   launcher starts Copilot with `--disable-mcp-server hivemind`).
@@ -776,6 +787,9 @@ How well it works depends on the agent:
   `opencode service stop`, or add `--standalone` for a private server. A
   service started by an incognito session is reused by later normal
   sessions; run `opencode service stop` afterwards to get Hivemind back.
+  The TUI and `opencode mini` also start the service by themselves
+  (checked with 2.5.1), so after a normal TUI session the launcher
+  refuses until you stop it.
 - **OpenCode and KiloCode**: the launcher refuses `--server` (OpenCode v2),
   `--attach` and the `attach` subcommand, because the session would run
   inside that server with the environment it started with. Start the
@@ -932,8 +946,9 @@ agent). The update commands, all in a terminal:
 - **Codex**: `codex plugin marketplace upgrade hivemind`, then install it
   again with `codex plugin add hivemind@hivemind` (Codex runs a cached
   copy). `codex plugin list --marketplace hivemind` shows the version.
-  Then trust the plugin's hooks again in `/hooks`: Codex skips changed
-  hooks until you do.
+  Then trust the plugin's hooks again in `/hooks`: until you do, Codex
+  doesn't run the changed hooks (`codex exec` 0.178.0 reports them as
+  `SessionStart Failed` and `Stop Failed`).
 - **DeepSeek Harness**:
   `dsh plugin --profile <name> update hivemind-agent-plugin`, then
   restart `dsh`. This is the only way to update it: DSH's Plugins page
@@ -943,11 +958,14 @@ agent). The update commands, all in a terminal:
   local copy, run `git pull` in it. If you installed it before 2.0.1,
   when it was called `hivemind-dsh-plugin`, remove it under that name and
   add it again.
-- **Gemini CLI**: `gemini extensions update hivemind`. If you installed it
-  with `--ref`, uninstall it and install it again with the new ref. Then
-  ask the agent to "Update Hivemind", which refreshes the block in
-  `~/.gemini/GEMINI.md`. If you set Gemini up by hand before the extension
-  existed, the setup skill's Gemini notes explain how to switch.
+- **Gemini CLI**: `gemini extensions update hivemind`, and answer `y`
+  when it asks. Without a terminal it prints the question and exits
+  without updating; there, use `echo y | gemini extensions update
+  hivemind`. If you installed it with `--ref`, uninstall it and install
+  it again with the new ref. Then ask the agent to "Update Hivemind",
+  which refreshes the block in `~/.gemini/GEMINI.md`. If you set Gemini
+  up by hand before the extension existed, the setup skill's Gemini
+  notes explain how to switch.
 - **Antigravity**: run the install command again with the new release
   (from another Git server, clone the new tag and install from the folder
   again). It keeps the address and key you filled in.
@@ -964,9 +982,13 @@ agent). The update commands, all in a terminal:
 - **Junie**: in the Junie prompt, `/extensions`, open the Installed tab
   and pick Update on hivemind (an extension from a local folder refreshes
   when Junie starts). Then start a new session.
-- **Hermes**: `hermes plugins update hivemind`. If you installed a fixed
-  ref: `hermes plugins install <source> --force --ref <commit-sha>`
-  (the full 40-character commit SHA; a tag or branch name is refused).
+- **Hermes**: `hermes plugins update hivemind`. Without a terminal the
+  install scan blocks it, as it does the install, and says to use
+  `--force`; use that only after checking the scan's findings. A running
+  gateway keeps serving the old plugin until `hermes gateway stop`. If
+  you installed a fixed ref: `hermes plugins install <source> --force
+  --ref <commit-sha>` (the full 40-character commit SHA; a tag or branch
+  name is refused).
 - **OpenCode**: change the version in the `plugin` entry and restart. An
   entry without a version never updates: add one, or delete the cached
   copy under `~/.cache/opencode/` and restart.
