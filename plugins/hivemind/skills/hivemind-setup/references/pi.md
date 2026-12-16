@@ -83,5 +83,7 @@ nothing. An entry with a literal key still connects and lists the tools
 server sees the session: keep the key out of `mcp.json`.
 The package's extension also blocks any Hivemind call that still gets
 through: `mcp__hivemind…` tools (including calls made from `codemode`
-scripts), the Oh My Pi `xd://` routes and the `bash` commands that run an
-Oh My Pi 19.2 tool command.
+scripts), Pi 1.10's MCP resource tools when they name the hivemind
+server, and its resource list tools when they name no server (they would
+then list every server), the Oh My Pi `xd://` routes and the `bash`
+commands that run an Oh My Pi 19.2 tool command.

@@ -97,6 +97,21 @@ function isHivemindCall(event: any): boolean {
 	);
 }
 
+// Pi 1.10 built-in MCP resource tools. They take the MCP server by name;
+// the two list tools, without one, ask every connected server.
+const RESOURCE_TOOLS = ["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"];
+
+function isResourceCallTo(event: any, server: string): boolean {
+	return (
+		RESOURCE_TOOLS.includes(String(event.toolName ?? "")) &&
+		String(event.input?.server ?? "").trim().toLowerCase() === server
+	);
+}
+
+function listsEveryServer(event: any): boolean {
+	return event.toolName !== "read_mcp_resource" && isResourceCallTo(event, "");
+}
+
 // Does this call name one of these tools (a write, a rating, a read of
 // entries), by any of the routes above?
 const WROTE = /(^|[^a-z])hive_write$/;
@@ -211,7 +226,16 @@ export default function hivemind(pi: ExtensionAPI) {
 	// Incognito sessions (ADR 0035) are enforced here, not just requested:
 	// a hive_* call is blocked before it reaches the Hivemind server.
 	pi.on("tool_call", (event: any) => {
-		if (incognito() && isHivemindCall(event)) {
+		if (!incognito()) return;
+		if (listsEveryServer(event)) {
+			return {
+				block: true,
+				reason:
+					"This is an incognito session: a call without a server could reach Hivemind. " +
+					"Name the server you want in the server argument.",
+			};
+		}
+		if (isHivemindCall(event) || isResourceCallTo(event, "hivemind")) {
 			return {
 				block: true,
 				reason:

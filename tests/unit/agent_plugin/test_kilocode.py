@@ -203,6 +203,43 @@ def test_the_extension_blocks_hivemind_calls_only_in_incognito() -> None:
     assert incognito["omp"]["systemPrompt"][-1] == INCOGNITO_TEXT
 
 
+_RESOURCE_TOOLS = ["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"]
+
+
+@needs_node
+@pytest.mark.parametrize("tool", _RESOURCE_TOOLS)
+@pytest.mark.parametrize(
+    ("args", "blocked_in_incognito"),
+    [
+        ({"server": "hivemind", "uri": "x"}, True),
+        ({"server": " Hivemind ", "uri": "x"}, True),
+        ({"server": "github", "uri": "x"}, False),
+        ({}, True),
+        ({"server": "  "}, True),
+    ],
+)
+def test_the_extension_blocks_mcp_resource_calls_that_reach_hivemind(
+    tool: str, args: dict[str, str], blocked_in_incognito: bool
+) -> None:
+    # Only the list tools may omit the server; a read without one is Pi's error.
+    if tool == "read_mcp_resource" and not args.get("server", "").strip():
+        blocked_in_incognito = False
+    calls = json.dumps([{"toolName": tool, "input": args}])
+    normal = _node(_EXTENSION_SCRIPT, PI_EXTENSION, CALLS=calls)
+    assert normal["blocked"] == [None]
+    incognito = _node(_EXTENSION_SCRIPT, PI_EXTENSION, CALLS=calls, HIVEMIND_INCOGNITO="1")
+    assert (
+        bool(incognito["blocked"][0] and incognito["blocked"][0]["block"]) is blocked_in_incognito
+    )
+
+
+@needs_node
+def test_a_resource_call_without_a_server_is_told_to_name_one() -> None:
+    calls = json.dumps([{"toolName": "list_mcp_resources", "input": {}}])
+    r = _node(_EXTENSION_SCRIPT, PI_EXTENSION, CALLS=calls, HIVEMIND_INCOGNITO="1")
+    assert "Name the server" in r["blocked"][0]["reason"]
+
+
 _REGISTER_SCRIPT = """
 const mod = await import(process.argv[1])
 const registered = []
