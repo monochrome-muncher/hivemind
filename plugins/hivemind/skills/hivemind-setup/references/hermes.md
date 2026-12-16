@@ -26,7 +26,9 @@ in the hivemind-setup skill.
   user to confirm, or to run it themselves; use `--force` only after
   they agree. Hermes 1.0 also asks whether to install the plugin's Node
   dependencies (its `package.json` is for Pi and DeepSeek Harness):
-  answer N, Hermes needs none, and without a terminal it skips them.
+  answer N, Hermes needs none, and without a terminal it skips them. Last
+  it asks "Enable now? [y/N]": `y` is the same as the separate `hermes
+  plugins enable hivemind` step.
 - **The MCP server**: add this to `~/.hermes/config.yaml` (the default
   profile) and to each named profile's own
   `~/.hermes/profiles/<name>/config.yaml` (a profile reads only its own),
@@ -40,7 +42,13 @@ in the hivemind-setup skill.
       url: "${HIVEMIND_MCP_URL}"
       headers:
         Authorization: "Bearer ${HIVEMIND_API_KEY}"
+      enabled: ${HIVEMIND_ENABLED}
   ```
+
+  The `enabled` line lets `hivemind-incognito hermes` switch the server
+  off; unset, Hermes keeps it on (and logs a warning about the unexpanded
+  variable). `hermes mcp enable hivemind` and `hermes mcp disable hivemind`
+  replace that line with `true` or `false`, so put it back by hand.
 
 - **Where the key goes:** Hermes's own env file, which is specific to
   Hermes, so its agent identity stays separate from other harnesses:
@@ -85,32 +93,60 @@ other harnesses.
 
 ## Incognito
 
-`hivemind-incognito hermes` sets `HIVEMIND_ENABLED=false`. It needs
-`enabled: ${HIVEMIND_ENABLED}` in the hivemind entry of
-`~/.hermes/config.yaml`. It works on the **default profile only**: the
+`hivemind-incognito hermes` sets `HIVEMIND_ENABLED=false`, which switches
+the server off through the `enabled: ${HIVEMIND_ENABLED}` line of the
+hivemind entry. It works on the **default profile only**: the
 host-wide gateway (below) resolves a named profile's `${VAR}` from that
 profile's own `.env`, never from the launch, so the launcher refuses a
 session whose profile is a named one (`-p <name>`, the one `hermes
 profile use` saved, or a `HERMES_HOME` that leads into one) and says to
-use `-p default`. **Never put
-`HIVEMIND_ENABLED` in the Hermes env file** (`~/.hermes/.env`): Hermes loads that file
-over the environment, so a value there overrides the launcher and the
-server stays on in incognito sessions. For normal sessions leave it unset
-(Hermes then keeps the server on, logging a warning about the unexpanded
-`${HIVEMIND_ENABLED}`), or export `HIVEMIND_ENABLED=true` in the shell
-profile to silence it. The launcher leaves `HIVEMIND_API_KEY` in place
-(Hermes may still resolve it), so this session is incognito by the server
-being disabled, and the key is still in the environment.
+use `-p default`.
+
+Incognito needs Hermes 1.0 or later. Before it starts the session, the
+launcher asks Hermes which MCP servers the session would start
+(`hermes mcp list --json`) and refuses, saying what to change, when the
+hivemind server would be on, or another server with the Hivemind URL.
+That covers an entry without the `enabled` line, a Hermes `.env` that
+turns `HIVEMIND_ENABLED` on (Hermes loads it over the environment) and a
+`config.yaml` that fails to load, where Hermes uses a backup copy. It also
+refuses when `HERMES_TUI_GATEWAY_URL` is set, which it asks Hermes with
+`hermes config get HERMES_TUI_GATEWAY_URL`: chat would attach to the
+gateway it names, which has its own environment. **Never put
+`HIVEMIND_ENABLED` in the Hermes env file**: a value there overrides the
+launcher. For normal sessions leave it unset (Hermes then keeps the
+server on, logging a warning about the unexpanded `${HIVEMIND_ENABLED}`),
+or export `HIVEMIND_ENABLED=true` in the shell profile to silence it. The
+launcher unsets `HIVEMIND_API_KEY` and `HIVEMIND_MCP_URL`, but Hermes
+loads `~/.hermes/.env` over the environment, so a key kept there is still
+in the session's environment; the session is incognito because the
+server is disabled.
 
 Hermes runs chat sessions inside a gateway daemon, one per Hermes home
 (per profile), and one host-wide gateway per OS user that serves every
-profile (each profile with the key from its own `.env`). The first session starts it, later sessions reuse it, and
-it keeps the environment of the launch that started it until it exits
-after being idle (10 minutes by default). So the launcher refuses to start
-while a gateway is running for the profile or for the host, because that session would not
-be incognito: run `hermes gateway stop` (or wait for the gateway to exit)
-and start it again. The reverse holds too: the gateway an incognito launch
-starts is reused by later normal sessions on the default profile, which
-then stay incognito. Run
+profile (each profile with the key from its own `.env`). The first
+session starts it, later sessions reuse it, and a gateway a session
+starts keeps the environment of that launch until it exits after being
+idle (10 minutes by default). So the launcher refuses to start while a
+gateway is running for the profile or for the host, because that session
+would not be incognito: run `hermes gateway stop` (or wait for the gateway to exit)
+and start it again. The old gateway can take a few seconds to exit after
+`hermes gateway stop`, and the launcher refuses until it has. The reverse
+holds too: the gateway an incognito launch starts is reused by later
+normal sessions on the default profile, which then stay incognito. Run
 `hermes gateway stop` after an incognito session to get Hivemind back at
 once.
+
+A gateway service installed with `hermes gateway install` (systemd, launchd
+or s6) is different: Hermes starts it for chat sessions when no gateway is
+running, and it runs with the environment it was installed with, never the
+launch's. So the launcher asks Hermes (`hermes gateway service-status
+--json`) and refuses while a service is installed. Remove it with `hermes
+gateway uninstall` and run the launcher again. Inside Hermes's container
+image, s6 starts the gateway for chat with the container's environment,
+so the launcher refuses there too.
+
+The gateway an incognito session starts serves every profile, so it also
+connects the server of each named profile that mentions Hivemind, with that
+profile's own key, when it starts. No Hivemind tool reaches the incognito
+session, but the server sees those agents connect, and the launcher says
+which profiles. Hermes 1.0.4 has no supported way to turn that off.

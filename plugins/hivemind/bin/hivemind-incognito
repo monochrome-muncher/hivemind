@@ -22,9 +22,9 @@
 # the key only; gemini and the editors: both set empty; omp: the URL set to
 # "off"), so an agent with a shell cannot read the key or call the REST API
 # with it. Antigravity keeps its key in its own config (agy: every Hivemind
-# call is denied instead). Hermes loads the key from its own .env, so it
-# stays there. Any other command keeps both, and the session is incognito by
-# restraint only; the README says so.
+# call is denied instead). Hermes has both unset too, but loads ~/.hermes/.env
+# over the environment, so a key kept there stays. Any other command keeps
+# both, and the session is incognito by restraint only; the README says so.
 set -eu
 
 if [ "$#" -lt 1 ]; then
@@ -374,6 +374,149 @@ codex_awk_defines_hivemind() {
   ' "$1"
 }
 
+# The value .env file $1 gives variable $2 (the last assignment, quotes and a
+# trailing comment removed), else nothing. Reads bytes, skips a UTF-8 BOM and
+# ends a line at a CR as well as a newline.
+hermes_env_file_value() {
+  [ -r "$1" ] || return 0
+  LC_ALL=C tr '\r' '\n' < "$1" | LC_ALL=C awk -v name="$2" '
+    NR == 1 { sub("^\357\273\277", "") }
+    {
+      line = $0
+      sub(/^[ \t]*(export[ \t]+)?/, "", line)
+      if (index(line, name) != 1) next
+      line = substr(line, length(name) + 1)
+      if (line !~ /^[ \t]*=/) next
+      sub(/^[ \t]*=[ \t]*/, "", line)
+      q = substr(line, 1, 1)
+      if (q == "\"" || q == "\047") { line = substr(line, 2); sub(q ".*$", "", line) }
+      else sub(/[ \t]+#.*$/, "", line)
+      gsub(/^[ \t]+|[ \t]+$/, "", line)
+      value = line
+    }
+    END { print value }
+  '
+}
+
+# Refuses (exit 1) while a Hermes gateway is live for the home $1: Hermes
+# sessions run inside it with the environment it started with.
+hermes_refuse_live_gateway() {
+  gateway=$(hermes_gateway "$1")
+  [ -n "$gateway" ] || return 0
+  gateway_pid=${gateway#* }
+  case "${gateway%% *}" in
+    host) found="the host-wide Hermes gateway is running" ;;
+    *) found="a Hermes gateway is running for this profile" ;;
+  esac
+  note "$found (pid $gateway_pid); Hermes sessions run inside it with the environment it started with, so this session would not be incognito. Stop it with \`hermes gateway stop\` (or wait until it exits when idle; it can take a few seconds to exit) and run this again. A gateway started by an incognito session is reused by later normal sessions until it exits; \`hermes gateway stop\` brings Hivemind back at once."
+  exit 1
+}
+
+# Refuses (exit 1) because Hermes could not be asked $1 with the command
+# `hermes [$2] $3`.
+hermes_refuse_unanswered() {
+  note "could not ask Hermes $1: \`hermes${2:+ $2} $3\` failed or printed something unexpected (it needs Hermes 1.0 or later). Run it to see why, then run this again."
+  exit 1
+}
+
+# `-p default` when the arguments before `--` pick a profile, else nothing.
+hermes_profile_flag() {
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --) return 0 ;;
+      -p|--profile|--profile=*) echo "-p default"; return 0 ;;
+    esac
+    shift
+  done
+}
+
+# Asks Hermes which MCP servers a session would start (`hermes mcp list
+# --json`, Hermes 1.0 or later) and answers with one line. $1 is the profile
+# flag, $2 the Hivemind URLs known so far, separated by spaces.
+#   ok            no hivemind server is enabled, and none that has a Hivemind URL
+#   hivemind      the hivemind server is enabled
+#   other <name>  another enabled http server has a Hivemind URL
+#   unclear       Hermes did not answer with a list in the expected format
+# A key a later Hermes may add is skipped when its value fits on its line.
+hermes_mcp_verdict() {
+  list=$("$harness" $1 mcp list --json </dev/null 2>/dev/null) || { echo unclear; return; }
+  printf '%s\n' "$list" | HIVEMIND_KNOWN_URLS=$2 LC_ALL=C awk '
+    function string_value(v) {
+      if (v !~ /^".*"$/ || length(v) < 2) return 0
+      value = substr(v, 2, length(v) - 2)
+      return 1
+    }
+    function without_slashes(u) { sub(/\/+$/, "", u); return u }
+    function finish_row() {
+      if (name == "" || !has_target || !(enabled == "true" || enabled == "false")) return 0
+      rows++
+      row_name[rows] = name; row_target[rows] = target; row_enabled[rows] = enabled
+      row_http[rows] = (transport == "http")
+      return 1
+    }
+    { sub(/\r$/, "") }
+    state == 0 {
+      if ($0 == "[]") state = 4
+      else if ($0 == "[") state = 1
+      next
+    }
+    state == 1 && $0 == "]" && rows == 0 { state = 4; next }
+    state == 1 || state == 5 {
+      if ($0 != "  {") bad = 1
+      name = ""; target = ""; transport = ""; enabled = ""; has_target = 0; state = 2
+      next
+    }
+    state == 2 {
+      if ($0 == "  }" || $0 == "  },") {
+        if (!finish_row()) bad = 1
+        state = ($0 == "  }") ? 3 : 5
+        next
+      }
+      if (!match($0, /^    "[a-z_]+": /)) { bad = 1; next }
+      key = substr($0, 6, RLENGTH - 8)
+      rest = substr($0, RLENGTH + 1)
+      sub(/,$/, "", rest)
+      if (key == "enabled") enabled = rest
+      else if (key == "name" || key == "target" || key == "transport") {
+        if (!string_value(rest)) bad = 1
+        else if (key == "name") name = value
+        else if (key == "transport") transport = value
+        else if (key == "target") { target = value; has_target = 1 }
+      } else if (rest !~ /^("([^"\\]|\\.)*"|-?[0-9][0-9.eE+-]*|true|false|null|\{\}|\[\])$/) bad = 1
+      next
+    }
+    state == 3 && $0 == "]" { state = 4; next }
+    { bad = 1 }
+    END {
+      if (state != 4 || bad) { print "unclear"; exit }
+      n = split(ENVIRON["HIVEMIND_KNOWN_URLS"], list, " ")
+      for (i = 1; i <= n; i++) if (list[i] != "") known[without_slashes(list[i])] = 1
+      for (i = 1; i <= rows; i++) {
+        if (tolower(row_name[i]) != "hivemind") continue
+        if (row_enabled[i] == "true") { print "hivemind"; exit }
+        if (row_http[i] && row_target[i] != "") known[without_slashes(row_target[i])] = 1
+      }
+      for (i = 1; i <= rows; i++) {
+        url = without_slashes(row_target[i])
+        if (row_http[i] && row_enabled[i] == "true" && url != "" && url in known) { print "other " row_name[i]; exit }
+      }
+      print "ok"
+    }
+  '
+}
+
+# The named Hermes profiles under root $1 whose config.yaml mentions hivemind,
+# one name per line.
+hermes_profiles_mentioning_hivemind() {
+  for config in "$1"/profiles/*/config.yaml; do
+    [ -f "$config" ] || continue
+    grep -qis hivemind "$config" || continue
+    name=${config%/config.yaml}
+    echo "${name##*/}"
+  done
+}
+
+
 case "$(basename "$harness")" in
   claude)
     # Deny the server for this session only (--settings outranks user
@@ -477,7 +620,10 @@ PY
   hermes)
     # Hermes interpolates ${VAR} into the server config before reading
     # `enabled`, so a config with `enabled: ${HIVEMIND_ENABLED}` is off here.
+    # The key and URL go too, though Hermes loads ~/.hermes/.env over them.
     export HIVEMIND_ENABLED=false
+    launch_url=${HIVEMIND_MCP_URL:-}
+    unset HIVEMIND_API_KEY HIVEMIND_MCP_URL
     # The host gateway serves every profile from one process and resolves a
     # named profile's ${VAR} from that profile's own .env only, never from
     # the launch environment, so the `false` above cannot reach it.
@@ -490,24 +636,63 @@ PY
     # host-wide) with the environment of the launch that started it, so a
     # live one would keep Hivemind on. A gateway started here stays up until
     # it is idle.
-    gateway=$(hermes_gateway "$root")
-    if [ -n "$gateway" ]; then
-      gateway_pid=${gateway#* }
-      case "${gateway%% *}" in
-        host) found="the host-wide Hermes gateway is running" ;;
-        *) found="a Hermes gateway is running for this profile" ;;
-      esac
-      note "$found (pid $gateway_pid); Hermes sessions run inside it with the environment it started with, so this session would not be incognito. Stop it with \`hermes gateway stop\` (or wait until it exits when idle) and run this again. A gateway started by an incognito session is reused by later normal sessions until it exits; \`hermes gateway stop\` brings Hivemind back at once."
+    hermes_refuse_live_gateway "$root"
+    # Hermes knows its own service, config, backups, managed settings and
+    # .env files, so it is asked rather than read around. Anything but a
+    # clear answer refuses.
+    profile_flag=$(hermes_profile_flag "$@")
+    # An installed gateway service (systemd, launchd, s6) is started for chat
+    # with the environment it was installed with. Hermes's container image
+    # runs s6 as pid 1 (Hermes checks the same two things), and the probe
+    # below does not cover s6.
+    if [ "$(cat /proc/1/comm 2>/dev/null)" = s6-svscan ] && [ -d /run/s6/basedir ]; then
+      note "Hermes runs under s6 here (its container image), and chat asks s6 to start the gateway with the container's environment, not this launch's, so the session would not be incognito."
       exit 1
     fi
-    if ! grep -qs 'HIVEMIND_ENABLED' "$root/config.yaml"; then
-      note "$root/config.yaml does not gate the hivemind server on \${HIVEMIND_ENABLED}; the tools may still load (see the plugin README, Incognito sessions)"
+    service_status=$("$harness" $profile_flag gateway service-status --json </dev/null 2>/dev/null) ||
+      hermes_refuse_unanswered "whether a gateway service is installed" "$profile_flag" "gateway service-status --json"
+    if printf '%s\n' "$service_status" | grep -Eq '"installed" *: *true'; then
+      note "a Hermes gateway service is installed; Hermes starts it for chat sessions and it runs with the environment it was installed with, not this launch's, so the session would not be incognito. Remove it with \`hermes gateway uninstall\` and run this again."
+      exit 1
     fi
-    # Hermes loads its .env over the environment, so a HIVEMIND_ENABLED
-    # there would override the `false` above.
-    if grep -Eq '^[[:space:]]*(export[[:space:]]+)?HIVEMIND_ENABLED[[:space:]]*=' "$root/.env" 2>/dev/null; then
-      note "$root/.env sets HIVEMIND_ENABLED, which overrides this launcher: remove that line, or the tools will load (see the plugin README, Incognito sessions)"
+    printf '%s\n' "$service_status" | grep -Eq '"installed" *: *false' ||
+      hermes_refuse_unanswered "whether a gateway service is installed" "$profile_flag" "gateway service-status --json"
+    # With a gateway URL, chat attaches to the gateway it names, which runs
+    # with the environment it started with.
+    gateway_url_status=0
+    gateway_url=$("$harness" $profile_flag config get HERMES_TUI_GATEWAY_URL </dev/null 2>&1) ||
+      gateway_url_status=$?
+    if [ "$gateway_url_status" -eq 0 ]; then
+      if [ -n "$(printf '%s' "$gateway_url" | tr -d '[:space:]')" ]; then
+        note "HERMES_TUI_GATEWAY_URL is set, so Hermes would attach to the gateway it names, which runs with its own environment, not this one. Unset it, in the environment or in the Hermes .env file that sets it, and run this again."
+        exit 1
+      fi
+    else
+      case "$gateway_url" in
+        *"Config key not set"*) ;;
+        *) hermes_refuse_unanswered "whether HERMES_TUI_GATEWAY_URL is set" "$profile_flag" "config get HERMES_TUI_GATEWAY_URL" ;;
+      esac
     fi
+    verdict=$(hermes_mcp_verdict "$profile_flag" "$launch_url $(hermes_env_file_value "$root/.env" HIVEMIND_MCP_URL)")
+    case "$verdict" in
+      ok) ;;
+      hivemind)
+        note "Hermes would start the hivemind server in this session even with HIVEMIND_ENABLED=false (\`hermes mcp list --json\` shows it enabled). Its entry in $root/config.yaml needs \`enabled: \${HIVEMIND_ENABLED}\` (\`hermes mcp enable\` and \`hermes mcp disable\` replace that line), no Hermes .env may turn HIVEMIND_ENABLED on, and config.yaml must load (Hermes falls back to a backup copy when it does not). Fix that and run this again."
+        exit 1
+        ;;
+      other\ *)
+        note "Hermes would start the MCP server \"${verdict#other }\" in this session, and it points at the Hivemind URL. Give it \`enabled: \${HIVEMIND_ENABLED}\` too, or remove it, and run this again."
+        exit 1
+        ;;
+      *) hermes_refuse_unanswered "which MCP servers this session would start" "$profile_flag" "mcp list --json" ;;
+    esac
+    # The gateway this session starts serves every profile and connects the
+    # servers of the named ones with their own keys.
+    profiles=$(hermes_profiles_mentioning_hivemind "$root" | tr '\n' ' ')
+    if [ -n "$profiles" ]; then
+      note "the Hermes gateway this session starts also serves the named profiles that mention Hivemind in their config (${profiles% }) and connects their servers with their own keys when it starts. No Hivemind tool reaches this session, but the server sees those agents connect."
+    fi
+    hermes_refuse_live_gateway "$root"
     exec "$harness" "$@"
     ;;
   junie)
