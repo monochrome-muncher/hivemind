@@ -24,9 +24,10 @@ plugin add hivemind@hivemind` (Codex runs a cached copy), check with
 
 **Then the user must trust the hooks again in `/hooks`.** Codex trusts a
 plugin's files as they were, so an update that changes them lists the
-hooks as modified and skips them until they are trusted again (checked
-with Codex 0.166.0). Until then there is no `HIVEMIND:` line at session
-start and no stop reminder.
+hooks as modified until they are trusted again (checked with Codex
+0.166.0). On 0.178.0 `codex exec` reports them as `SessionStart Failed`
+and `Stop Failed` in the meantime. Until then there is no `HIVEMIND:`
+line at session start and no stop reminder.
 
 Without the plugin, copy the new skill folders over the ones in
 `~/.agents/skills/`; a hook in `~/.codex/hooks.json` that runs the copied

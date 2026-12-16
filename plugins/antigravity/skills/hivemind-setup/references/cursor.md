@@ -6,15 +6,20 @@ not confirmed that this is your harness, go back to "Which harness am I
 in?" in the hivemind-setup skill.
 
 Checked live in November 2026 with the Cursor CLI 2026.11.05 (local mode
-again with 2026.11.22), signed in
-with a free account, and in its local-model mode (`cursor-agent-local
---authless`, no account), against a test Hivemind server. The MCP server,
-both skills, the `sessionStart` hook and incognito worked in both. The
-plugin's own rule and `stop` hook did not run in either, so setup adds a
-user rule and a user `stop` hook (see "Stay aware"), and those worked. The
-editor was not checked; it shares the CLI's plugin, rule and hook formats.
-If something does not behave as written, check it in Cursor
-(`cursor-agent mcp list` for the server) rather than assuming.
+again with 2026.11.22), signed in with a free account, and in its
+local-model mode (`cursor-agent-local --authless`, no account), against
+a test Hivemind server. The MCP server, both skills, the `sessionStart`
+hook and incognito worked in both. The plugin's own rule and `stop` hook
+did not run in either, so setup adds a user rule and a user `stop` hook
+(see "Stay aware"), and those worked. On 2026.12.15, in local mode, the
+user rule `~/.cursor/rules/hivemind.mdc` (alwaysApply) was not loaded
+(the log said `LocalCursorRulesService load completed ruleCount 0`),
+while the same file in the project's `.cursor/rules/` was; signed-in
+mode was not rechecked. So in local mode on that version the hook's
+session line is the only always-on layer. The editor was not checked; it
+shares the CLI's plugin, rule and hook formats. If something does not
+behave as written, check it in Cursor (`cursor-agent mcp list` for the
+server) rather than assuming.
 
 ## Connect
 
@@ -42,9 +47,17 @@ The server **must be named `hivemind`**. The file stores the text
 can define a `hivemind` server of its own that sends the key to a URL it
 chooses, so read that file before you trust a folder.
 
-The plugin does not add the server. Cursor sets a plugin's MCP variables
-from a team admin's dashboard, so each user configures the server
-themselves as above.
+Do not count on the plugin to add the server. Cursor sets a plugin's MCP
+variables from a team admin's dashboard, so each user configures the
+server themselves as above. One live check (Cursor CLI 2026.12.15, local
+mode without an account, plugin installed through
+`~/.cursor/plugins/local-marketplaces.json`; no other route was checked):
+Cursor also loaded the plugin's own root `.mcp.json` as the server
+`plugin-hivemind-hivemind`, expanding `${HIVEMIND_MCP_URL}` and
+`${HIVEMIND_API_KEY}` from the environment, and it connected (4 requests)
+with the user entry removed and both variables exported.
+`cursor-agent mcp list` did not show it. A `hivemind` entry in
+`~/.cursor/mcp.json` shadows it.
 
 **Where the key goes:** a private key file (hivemind-setup, "Key file",
 `~/.config/hivemind/cursor.env`, mode 600) loaded **only for Cursor** with

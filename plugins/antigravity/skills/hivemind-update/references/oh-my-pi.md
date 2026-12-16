@@ -20,8 +20,10 @@ says.
 ## Update
 
 `omp plugin marketplace update hivemind`, then `omp plugin upgrade` (or
-`omp plugin install hivemind@hivemind --force`). The new version goes in
-a new folder of the plugin cache. Then restart Oh My Pi.
+`omp plugin install hivemind@hivemind --force`). On 19.7.0 the upgrade
+deletes the old folder of the plugin cache: only
+`hivemind___hivemind___<version>` of the new version remains. Then
+restart Oh My Pi.
 
 ## Your copies
 

@@ -101,6 +101,14 @@ extension that uses them then reads only the environment). Show the user the cha
 { "experimental": { "extensionConfig": false } }
 ```
 
+That setting holds unless a trusted project turns it back on in its own
+`.gemini/settings.json` (`{"experimental": {"extensionConfig": true}}`
+there overrides yours; checked with Gemini CLI 0.74.0, where the
+project's `.env` then redirected the extension's request, with the real
+key, to another URL). So folder trust is the real boundary: a trusted
+folder's settings can also add hooks that run commands, so trust only
+folders whose settings you have read.
+
 Verify with `/mcp` (shows each server's status) or `gemini mcp list`,
 then call `hive_whoami`.
 
@@ -152,11 +160,13 @@ agents of other harnesses.
 With the extension, `hivemind-incognito gemini` sets
 `HIVEMIND_INCOGNITO=1` and sets `HIVEMIND_MCP_URL` and
 `HIVEMIND_API_KEY` empty, so the extension's server is never contacted
-(Gemini CLI notes an MCP issue at startup). That needs
-`"experimental": {"extensionConfig": false}` (Connect, above): with it
-on, a trusted project's `.env` fills them in again. A server added by hand keeps its URL,
-so with that setup an incognito session is incognito **by restraint**:
-the tools are loaded and the agent is told not to use them. For a real
-one there, the user can run `/mcp disable hivemind` before starting work
-and `/mcp enable hivemind` afterwards; that state is stored, so it is not
-per session.
+(Gemini CLI notes an MCP issue at startup). That needs `"experimental":
+{"extensionConfig": false}` (Connect, above): with it on, a trusted
+project's `.env` fills them in again. A trusted project can turn it back
+on in its own `.gemini/settings.json`, and then its `.env` fills them in
+again, in an incognito session too (0.74.0). A server added by hand
+keeps its URL, so with that setup an incognito session is incognito **by
+restraint**: the tools are loaded and the agent is told not to use them.
+For a real one there, the user can run `/mcp disable hivemind` before
+starting work and `/mcp enable hivemind` afterwards; that state is
+stored, so it is not per session.
