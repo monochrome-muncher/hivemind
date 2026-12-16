@@ -2,7 +2,7 @@
 
 Amends [ADR 0035](0035-incognito-sessions.md).
 
-Status: Accepted; amended by [ADR 0191](0191-hermes-incognito-reads-the-real-home.md): `HERMES_HOME` is judged by its real path, so a link into `profiles/` is refused too.
+Status: Accepted; amended by [ADR 0191](0191-hermes-incognito-reads-the-real-home.md): `HERMES_HOME` is judged by its real path, so a link into `profiles/` is refused too. Amended by [ADR 0209](0209-hermes-incognito-asks-hermes-which-servers-start.md): the launcher asks Hermes which MCP servers would start and refuses when the Hivemind server would, refuses an installed gateway service and `HERMES_TUI_GATEWAY_URL`, and notes the named profiles the gateway would connect.
 
 ## Context
 

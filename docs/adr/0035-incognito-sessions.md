@@ -3,7 +3,7 @@
 Builds on ADR 0003 (the switch is client-side) and renames its "kill switch"
 to **incognito session**.
 
-Status: Accepted; amended by [ADR 0186](0186-hermes-incognito-default-profile-only.md): Hermes incognito runs on the default profile only.
+Status: Accepted; amended by [ADR 0186](0186-hermes-incognito-default-profile-only.md): Hermes incognito runs on the default profile only; and by [ADR 0209](0209-hermes-incognito-asks-hermes-which-servers-start.md): the launcher asks Hermes which MCP servers would start and refuses, not warns, when the Hivemind server would (this covers a `~/.hermes/.env` that turns `HIVEMIND_ENABLED` on).
 
 ## Context
 
@@ -67,6 +67,6 @@ single session, and some only have in-session toggles that persist.
   so it overrode the launcher's `false` and left the server on. Leave the
   variable unset (Hermes then treats the unexpanded value as enabled) or
   export it in the shell profile; the launcher warns when the env file sets
-  it.*
+  it.* *Amended by ADR 0209: it now refuses.*
 * An incognito Pi session loads only the global and current-project MCP
   configs the launcher merges; other config sources are skipped.

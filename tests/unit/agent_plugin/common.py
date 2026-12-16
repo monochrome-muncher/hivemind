@@ -108,25 +108,82 @@ INCOGNITO_TEXT = (
 LAUNCHER = PLUGIN / "bin" / "hivemind-incognito"
 
 
+# What the fake Hermes does for the three questions the launcher asks. Each one
+# logs the arguments and the incognito environment it saw to <name>.log, prints
+# <name>.out and exits with the number in <name>.rc. The defaults are an empty
+# list (`mcp list --json`), no gateway service installed
+# (`gateway service-status --json`) and no HERMES_TUI_GATEWAY_URL set
+# (`config get HERMES_TUI_GATEWAY_URL`). While a `late-gateway` file holds a
+# pid, answering `mcp list --json` also starts a live gateway record for it.
+_FAKE_HERMES_ORACLE = r"""
+ARGS="$*"
+answer() {
+  printf '%s\n' "args=$ARGS enabled=${HIVEMIND_ENABLED-unset} key=${HIVEMIND_API_KEY+set} url=${HIVEMIND_MCP_URL+set}" >> "$FAKE_DIR/$1.log"
+  if [ -f "$FAKE_DIR/$1.out" ]; then cat "$FAKE_DIR/$1.out"; else printf '%s\n' "$2"; fi
+  exit "$(cat "$FAKE_DIR/$1.rc" 2>/dev/null || echo "$3")"
+}
+case " $* " in
+  *" mcp list --json "*)
+    if [ -f "$FAKE_DIR/late-gateway" ]; then
+      mkdir -p "$HOME/.hermes"
+      printf '{"pid": %s, "kind": "hermes-gateway", "gateway_state": "running"}' "$(cat "$FAKE_DIR/late-gateway")" > "$HOME/.hermes/gateway_state.json"
+    fi
+    answer mcp-list '[]' 0
+    ;;
+  *" gateway service-status --json "*)
+    answer service-status '{"available":true,"backend":"systemd","choice":null,"enabled":false,"installed":false,"managed":false,"reason":null}' 0
+    ;;
+  *" config get HERMES_TUI_GATEWAY_URL "*)
+    answer config-get 'Config key not set: HERMES_TUI_GATEWAY_URL' 1
+    ;;
+esac
+"""
+
+
 def _fake_harness(tmp_path: Path, name: str) -> dict[str, str]:
-    """A stand-in harness on PATH that prints its args and incognito env."""
+    """A stand-in harness on PATH that prints its args and incognito env.
+
+    The fake Hermes also answers the launcher's questions (see _FAKE_HERMES_ORACLE), and
+    the environment has no HERMES_* settings, with a managed folder that does not
+    exist, so the machine's own Hermes setup cannot reach the tests.
+    """
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     script = bindir / name
+    oracle = f'FAKE_DIR="{tmp_path}"{_FAKE_HERMES_ORACLE}' if name == "hermes" else ""
+    key_line = ' "KEY=${HIVEMIND_API_KEY-unset}"' if name == "hermes" else ""
     script.write_text(
-        '#!/bin/sh\nprintf "%s\\n" "INCOGNITO=$HIVEMIND_INCOGNITO" '
-        '"ENABLED=${HIVEMIND_ENABLED:-}" "MODE=${PI_MCP_CONFIG_MODE:-}" "$@"\n'
+        f"#!/bin/sh\n{oracle}"
+        'printf "%s\\n" "INCOGNITO=$HIVEMIND_INCOGNITO" '
+        f'"ENABLED=${{HIVEMIND_ENABLED:-}}"{key_line} '
+        '"MODE=${PI_MCP_CONFIG_MODE:-}" "$@"\n'
     )
     script.chmod(0o755)
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith("HIVEMIND_") and k not in ("XDG_STATE_HOME", "HERMES_GATEWAY_LOCK_DIR")
+        if not k.startswith(("HIVEMIND_", "HERMES_")) and k != "XDG_STATE_HOME"
     }
     env.update(
-        PATH=f"{bindir}:{env['PATH']}", HOME=str(tmp_path), CODEX_HOME=str(tmp_path / "codex")
+        PATH=f"{bindir}:{env['PATH']}",
+        HOME=str(tmp_path),
+        CODEX_HOME=str(tmp_path / "codex"),
+        HERMES_MANAGED_DIR=str(tmp_path / "no-managed-dir"),
     )
     return env
+
+
+def _oracle_runs(tmp_path: Path, question: str = "mcp-list") -> list[str]:
+    """What the fake Hermes logged for each time it answered this question."""
+    log = tmp_path / f"{question}.log"
+    return log.read_text().splitlines() if log.exists() else []
+
+
+def _oracle_args(tmp_path: Path, question: str = "mcp-list") -> list[str]:
+    """The arguments of each time the fake Hermes answered this question."""
+    return [
+        run.split(" enabled=")[0].removeprefix("args=") for run in _oracle_runs(tmp_path, question)
+    ]
 
 
 def _launch(tmp_path: Path, env: dict[str, str], *args: str) -> list[str]:

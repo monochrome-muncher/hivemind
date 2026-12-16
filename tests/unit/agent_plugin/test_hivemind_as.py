@@ -20,6 +20,7 @@ from tests.unit.agent_plugin.common import (
     _fake_harness,
     _json,
     _launch,
+    _oracle_args,
 )
 
 SWITCHER = PLUGIN / "bin" / "hivemind-as"
@@ -1479,7 +1480,8 @@ def test_launcher_runs_a_hermes_home_that_links_to_the_root(tmp_path: Path) -> N
         text=True,
         check=True,
     )
-    assert f"{root.resolve()}/config.yaml does not gate" in out.stderr
+    assert "ENABLED=false" in out.stdout
+    assert _oracle_args(tmp_path) == ["mcp list --json"]
 
 
 def test_launcher_runs_a_profile_hermes_home_with_default_named(tmp_path: Path) -> None:
@@ -1497,7 +1499,8 @@ def test_launcher_runs_a_profile_hermes_home_with_default_named(tmp_path: Path) 
         text=True,
         check=True,
     )
-    assert f"{tmp_path}/.hermes/config.yaml does not gate" in out.stderr
+    assert "ENABLED=false" in out.stdout
+    assert _oracle_args(tmp_path) == ["-p default mcp list --json"]
 
 
 @pytest.mark.parametrize(
@@ -1530,7 +1533,7 @@ def test_launcher_runs_the_default_hermes_profile(
     tmp_path: Path, args: tuple[str, ...], active: str | None
 ) -> None:
     env = _fake_harness(tmp_path, "hermes")
-    root = _hermes_root(tmp_path, active)
+    _hermes_root(tmp_path, active)
     out = subprocess.run(
         ["sh", str(LAUNCHER), "hermes", *args],
         env=env,
@@ -1539,7 +1542,7 @@ def test_launcher_runs_the_default_hermes_profile(
         text=True,
         check=True,
     )
-    assert f"{root}/config.yaml does not gate" in out.stderr
+    assert _oracle_args(tmp_path) == [("-p default " if args else "") + "mcp list --json"]
     lines = out.stdout.splitlines()
     assert lines[len(lines) - len(args) :] == list(args)  # passed through unchanged
 
