@@ -812,6 +812,8 @@ How well it works depends on the agent:
   `opencode service stop`, or add `--standalone` for a private server. A
   service started by an incognito session is reused by later normal
   sessions; run `opencode service stop` afterwards to get Hivemind back.
+  Until you do, a normal TUI session shows a "Hivemind is off" warning,
+  and the agent of any session that service runs tells you once.
   The TUI and `opencode mini` also start the service by themselves
   (checked with 2.5.1), so after a normal TUI session the launcher
   refuses until you stop it.
@@ -824,7 +826,8 @@ How well it works depends on the agent:
   KiloCode session runs inside it, with the environment it started with,
   so the launcher refuses. Run `kilo daemon stop` first. A daemon started
   by an incognito session is reused by later normal sessions; run
-  `kilo daemon stop` afterwards to get Hivemind back.
+  `kilo daemon stop` afterwards to get Hivemind back. Until you do,
+  `kilo run` prints a warning, and the agent tells you once.
 - **Antigravity** (`agy`): the tools stay listed, but every call to them
   is refused for that session. The server still sees a connection at
   startup, with your key, because Antigravity can't switch one plugin off

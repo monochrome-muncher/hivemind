@@ -15,7 +15,8 @@
   ],
   "main": "./plugins/hivemind/opencode/hivemind.js",
   "exports": {
-    "./server": "./plugins/hivemind/opencode/hivemind.js"
+    "./server": "./plugins/hivemind/opencode/hivemind.js",
+    "./tui": "./plugins/hivemind/opencode/tui.js"
   },
   "files": [
     "plugins/hivemind/package.json",
