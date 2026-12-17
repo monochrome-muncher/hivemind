@@ -87,7 +87,10 @@ It also refuses while a KiloCode daemon runs (`kilo daemon start`): every
 session runs inside it, with the environment it started with. Run
 `kilo daemon stop` first. A daemon started by an incognito session is
 reused by later normal sessions, so run `kilo daemon stop` afterwards to
-get Hivemind back.
+get Hivemind back. Until then `kilo run` prints a warning on stderr, and
+the agent of every session the daemon runs is told to tell the user once
+(the TUI loads no plugin of its own, so only the agent says it there;
+checked with 7.9.0, where the TUI does not start the daemon).
 
 The Kilo Code editor extension reads the editor's environment: start the
 editor with `hivemind-incognito code .` (or `codium`), which sets both
