@@ -69,7 +69,7 @@ jobs:
           # signature as an OCI 1.1 referring artifact (on GHCR, under the
           # `sha256-<digest>` referrers tag) instead of the old `.sig` tag.
           # Verify with cosign v3 (or v2.6+ with --new-bundle-format).
-          cosign-release: 'v3.1.6'
+          cosign-release: 'v3.1.7'
 
       # Set up BuildKit Docker container builder to be able to build
       # multi-platform images and export cache
@@ -159,7 +159,7 @@ jobs:
       contents: read
       id-token: write
     env:
-      MCP_PUBLISHER_VERSION: v1.8.16
+      MCP_PUBLISHER_VERSION: v1.8.38
       REGISTRY_URL: https://registry.modelcontextprotocol.io
 
     steps:
@@ -194,7 +194,7 @@ jobs:
         if: steps.check.outputs.publish == 'true'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: 'v3.1.6'
+          cosign-release: 'v3.1.7'
 
       # Pinned release, checked against its Sigstore bundle from the registry
       # project's own release workflow before it runs.
