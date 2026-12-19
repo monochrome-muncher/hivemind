@@ -16,8 +16,8 @@ if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
 fi
 
 # Keep in step with .github/workflows/tests.yml (tests/unit/test_toolchain_pins.py).
-UV_VERSION="0.13.10"
-PYTHON_VERSION="3.14.10"
+UV_VERSION="0.14.0"
+PYTHON_VERSION="3.14.11"
 PGVECTOR_VERSION="0.8.7"
 PG_MAJOR="16"
 PG_DATA="/var/lib/postgresql/hivemind-data"
