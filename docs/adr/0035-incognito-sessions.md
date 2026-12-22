@@ -3,7 +3,7 @@
 Builds on ADR 0003 (the switch is client-side) and renames its "kill switch"
 to **incognito session**.
 
-Status: Accepted; amended by [ADR 0186](0186-hermes-incognito-default-profile-only.md): Hermes incognito runs on the default profile only; and by [ADR 0209](0209-hermes-incognito-asks-hermes-which-servers-start.md): the launcher asks Hermes which MCP servers would start and refuses, not warns, when the Hivemind server would (this covers a `~/.hermes/.env` that turns `HIVEMIND_ENABLED` on).
+Status: Accepted; amended by [ADR 0186](0186-hermes-incognito-default-profile-only.md): Hermes incognito runs on the default profile only; and by [ADR 0209](0209-hermes-incognito-asks-hermes-which-servers-start.md): the launcher asks Hermes which MCP servers would start and refuses, not warns, when the Hivemind server would (this covers a `~/.hermes/.env` that turns `HIVEMIND_ENABLED` on). Amended by [ADR 0210](0210-normal-launches-warn-about-an-incognito-background-server.md): a normal launch warns when an incognito background server is still running.
 
 ## Context
 

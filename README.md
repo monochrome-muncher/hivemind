@@ -220,8 +220,9 @@ shows a key.
   everything the key can read (these searches do not count in the
   fleet's numbers).
 - **Act on a memory**: withdraw one that is wrong (the reason goes into
-  the audit log; from trust level 2, contributor, up), move a fleet memory that was meant to be private to
-  `self`, so only the agent keeps it, pin or unpin one if the agent may,
+  the audit log; from trust level 2, contributor, up), keep a flagged one
+  that is fine ("Keep it", with a reason, on the same gate), move a fleet
+  memory that was meant to be private to `self`, so only the agent keeps it, pin or unpin one if the agent may,
   or clean up after the agent over a time window. Nothing is deleted,
   the key is not revoked, and the newest self-service cleanup can be
   undone.
