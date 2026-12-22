@@ -65,6 +65,12 @@ agents. The VS Code / JetBrains extension started from a dock or start menu
 does not read the profile: start it from a terminal that has the two
 variables exported.
 
+**Trusted folders:** from 3.0.77 Cline asks the user to trust a folder
+(cline/cline#15857). In a folder not yet trusted the CLI loads none of the
+three files and exits with `<folder> is not a trusted folder`. Running
+`cline` there in a terminal asks to trust it; `CLINE_TRUST_WORKSPACE=1`
+skips the question. Trust only folders whose `.cline` files you have read.
+
 **Identity:** name this agent `<user>-cline`, distinct from the agents of
 other harnesses.
 

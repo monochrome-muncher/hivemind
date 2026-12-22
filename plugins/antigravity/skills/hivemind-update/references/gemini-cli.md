@@ -26,6 +26,13 @@ hivemind`, or have the user run it in a terminal. An install pinned with
 install again with the new ref. A linked extension is updated with `git
 pull` in its folder. Start a new session.
 
+If `gemini extensions update` says `Extension "hivemind" not found` and
+Gemini CLI prints `Skipping extension "hivemind" ... no verified
+installation integrity record`, the extension was installed before Gemini
+CLI 0.74.1, which skips such installs: `gemini extensions uninstall
+hivemind`, then install it again (hivemind-setup, Gemini CLI). Checked with
+0.73.0 to 0.74.1.
+
 Gemini CLI 0.70.0 to 0.71.1 cannot update an extension installed from a
 Git URL: the update prints `Failed to check for updates ... Use of
 "GIT_CONFIG_SYSTEM" is not permitted without enabling

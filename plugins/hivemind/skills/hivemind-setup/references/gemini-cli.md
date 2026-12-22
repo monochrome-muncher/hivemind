@@ -35,6 +35,17 @@ git clone https://<git-server>/<owner>/hivemind.git ~/hivemind
 gemini extensions link ~/hivemind
 ```
 
+**Gemini CLI 0.74.1 and later skip an extension installed by an earlier
+version.** They check a signed integrity record that older installs do not
+have, so after the upgrade Hivemind loads nothing (no server, skills or
+hooks) and Gemini CLI prints `Skipping extension "hivemind" ... because it
+has no verified installation integrity record`. `gemini extensions update`
+then says `Extension "hivemind" not found`. The user runs `gemini
+extensions uninstall hivemind` and installs it again with the line above
+(checked with 0.73.0 to 0.74.1). A linked clone keeps loading. Any change
+to a file in `~/.gemini/extensions/hivemind` makes 0.74.1 skip it too
+(`Content signature mismatch`), so never edit the installed copy.
+
 **Moving from a setup by hand:** remove the `hivemind` entry under
 `mcpServers` in `~/.gemini/settings.json` (it would replace the
 extension's server), the two Hivemind hooks there, and the copied
