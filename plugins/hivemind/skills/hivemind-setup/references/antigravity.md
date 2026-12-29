@@ -45,7 +45,10 @@ The plugin (named `hivemind` once installed) brings the MCP server, the
 skills, an always-on rule and the two hooks under "Stay aware". It installs **turned off**, because its server
 needs two values. The user turns it on in `/plugin` (CLI: select hivemind,
 press Space) or under Customizations > Installed (App), and fills in the
-Hivemind MCP URL and the key there. Ask the user to type the key
+Hivemind MCP URL and the key there. From agy 1.6.2 the CLI first shows the
+plugin's two hooks and the commands they run (the plugin carries a `needs
+review` badge until then); the user confirms with `y` (1.6.4 and later
+accept only `y`). Ask the user to type the key
 themselves: the field shows it as typed, so it should not pass through this
 chat. Antigravity stores both values in `~/.gemini/config/config.json`
 (mode 600), not in the environment, so `HIVEMIND_API_KEY` is unset in your
